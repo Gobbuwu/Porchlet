@@ -34,7 +34,7 @@ export function clientIp(headers: Headers, env: Env = process.env): string | nul
     .split(",")
     .map((e) => e.trim())
     .filter(Boolean);
-  const entry = entries[Math.max(0, entries.length - hops)];
+  const entry = entries[0]; // TEMPORARY measurement build (first entry, as main reads it); reverted next commit
   return entry?.slice(0, 64) || "unknown";
 }
 
