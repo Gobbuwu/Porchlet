@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 
 // The local Supabase stack catches every auth email in Mailpit (supabase/config.toml
 // [local_smtp]). API: https://mailpit.axllent.org/docs/api-v1/
-const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:54324";
+const MAILPIT = process.env.MAILPIT_URL ?? "http://127.0.0.1:24324";
 
 type Summary = { ID: string; Subject: string; To: { Address: string }[] };
 

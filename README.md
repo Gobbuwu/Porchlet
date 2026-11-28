@@ -20,7 +20,7 @@ scripts/e2e/make-admin.sh     # a fresh local instance admin for E2E, in .env.e2
 npm run dev
 ```
 
-Emails (sign-up confirmation, password reset, invites) go to the local mail catcher at http://127.0.0.1:54324.
+Emails (sign-up confirmation, password reset, invites) go to the local mail catcher at http://127.0.0.1:24324.
 
 Checks: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:db` (pgTAP, needs `db:start`) and `npm run test:e2e` (Playwright; needs `db:start`, `.env.local` and `.env.e2e-admin`, then `npm run build`; run `npx playwright install` once; `--project=chromium --project=chromium-cap` adds the invite-cap test, which uses up the admin's hourly invitations, so run `make-admin.sh` again before the next run). CI runs these and more on every PR; see [.github/workflows/ci.yml](.github/workflows/ci.yml) and [ADR 0012](docs/adr/0012-ci-pipeline.md).
 

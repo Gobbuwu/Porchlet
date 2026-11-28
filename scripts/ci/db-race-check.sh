@@ -21,7 +21,7 @@
 # rows with fixed ids and deletes them on exit.
 set -euo pipefail
 
-db=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}
+db=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:24322/postgres}
 work=$(mktemp -d)
 fail=0
 check() { if [ "$2" = "true" ]; then echo "ok   $1"; else echo "FAIL $1 ($3)"; fail=1; fi; }

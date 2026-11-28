@@ -1,6 +1,6 @@
 # 0028. CI reserves the local Supabase ports before starting the stack
 
-- Status: Accepted (2026-11-26, after PR 34's Database tests failure; full project check 1 follow-up).
+- Status: Superseded by [ADR 0030](0030-supabase-ports-below-ephemeral-range.md) (2026-11-28: a connection opened before the step held 54324 on main). Accepted 2026-11-26, after PR 34's Database tests failure; full project check 1 follow-up.
 
 ## Context
 
