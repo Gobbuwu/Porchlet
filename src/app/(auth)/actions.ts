@@ -28,7 +28,12 @@ async function takeAttempt(
   supabase: Awaited<ReturnType<typeof createClient>>,
   rules: readonly Rule[],
 ): Promise<{ error: MessageCode } | { hits: number[] }> {
-  const result = await takeLimits(supabase, visitorIp(await headers()), rules);
+  const h = await headers();
+  // TEMPORARY MEASUREMENT (remove before merge).
+  const fnLen = (h.get("x-forwarded-for") ?? "").split(",").filter((e) => e.trim()).length;
+  const tag = `m-runs${h.get("x-porchlet-m-runs")}-lens${h.get("x-porchlet-m-lens")}fn${fnLen}`;
+  await takeLimits(supabase, h.get("x-porchlet-m-first"), [{ scope: `${tag}-first`, limit: 1000, windowSeconds: 600 }]);
+  const result = await takeLimits(supabase, visitorIp(h), rules);
   if (result.status === "limited") return { error: TOO_MANY_ATTEMPTS };
   if (result.status === "unavailable") return { error: GENERIC_ERROR };
   return { hits: result.hits };

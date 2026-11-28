@@ -102,6 +102,11 @@ export async function proxy(request: NextRequest) {
     // The visitor IP for the rate limits, read here because hosts may add hops after the proxy
     // (ADR 0029). Always replaced, so a value the browser sent never reaches the app.
     const ip = clientIp(request.headers);
+    // TEMPORARY MEASUREMENT (remove before merge): how often the proxy runs per request, and what it sees first.
+    const xffLen = (request.headers.get("x-forwarded-for") ?? "").split(",").filter((e) => e.trim()).length;
+    requestHeaders.set("x-porchlet-m-runs", String(Number(request.headers.get("x-porchlet-m-runs") ?? "0") + 1));
+    requestHeaders.set("x-porchlet-m-lens", `${request.headers.get("x-porchlet-m-lens") ?? ""}${xffLen}.`);
+    if (!request.headers.get("x-porchlet-m-first")) requestHeaders.set("x-porchlet-m-first", ip ?? "null");
     if (ip === null) requestHeaders.delete(VISITOR_IP_HEADER);
     else requestHeaders.set(VISITOR_IP_HEADER, ip);
     response = NextResponse.next({ request: { headers: requestHeaders } });
