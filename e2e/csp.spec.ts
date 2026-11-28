@@ -60,6 +60,8 @@ test("the proxy skips only the exact asset paths, and refuses posts outside the 
     expect((await request.post(path, action)).status(), `action POST ${path}`).toBe(405);
   }
   expect((await request.post("/", { multipart: { $ACTION_ID_0: "" } })).status(), "form POST /").toBe(405);
+  // A trailing slash never reaches a page: Next.js redirects it before the proxy runs.
+  expect((await request.post("/login/", { ...action, maxRedirects: 0 })).status(), "action POST /login/").toBe(308);
   for (const path of ["/login", "/signup", "/forgot", "/reset", "/auth/confirm", "/invite", "/w", `/w/${WID}`]) {
     expect((await request.post(path, action)).status(), `action POST ${path}`).not.toBe(405);
   }
