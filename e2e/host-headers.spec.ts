@@ -1,35 +1,31 @@
 import { expect, test } from "@playwright/test";
-import { clientIp, onNetlify, trustedHops } from "../src/lib/auth/rate-limit";
 import { isHttps } from "../src/lib/http";
+import { clientIp, trustedHops, VISITOR_IP_HEADER, visitorIp } from "../src/lib/visitor-ip";
 
 // How the app reads the hosts' forwarding headers (ADR 0029). No browser or server: these call the
-// functions directly, so CI checks the Netlify cases that the local stack can't produce.
+// functions directly, so CI checks the cases that the local stack can't produce.
 
-const NETLIFY = { SITE_ID: "909d21e5-ed9b-4828-901d-34b8d1e26824", SITE_NAME: "porchlet" };
 const xff = (value: string) => new Headers({ "x-forwarded-for": value });
 
-test("the visitor IP is the entry the first trusted host added", () => {
-  // One host (Vercel overwrites the header; an appending nginx): the last entry.
+test("the proxy takes the entry the first trusted host added", () => {
+  // One host in front of the proxy (Vercel overwrites the header; Netlify's CDN and an appending
+  // nginx append the address they saw): the last entry.
   expect(clientIp(xff("198.51.100.1"), {})).toBe("198.51.100.1");
   expect(clientIp(xff("203.0.113.9, 198.51.100.1"), {})).toBe("198.51.100.1");
-  // Netlify: the CDN's entry for the visitor, then the edge function's own (measured, ADR 0029).
-  expect(clientIp(xff("203.0.113.9, 198.51.100.1, 192.0.2.50"), NETLIFY)).toBe("198.51.100.1");
-  expect(clientIp(xff("198.51.100.1, 192.0.2.50"), NETLIFY)).toBe("198.51.100.1");
   // Fewer entries than hops: the first one.
-  expect(clientIp(xff("198.51.100.1"), NETLIFY)).toBe("198.51.100.1");
-  // The setting wins over the detected host; empty entries don't count.
+  expect(clientIp(xff("198.51.100.1"), { TRUSTED_PROXY_HOPS: "2" })).toBe("198.51.100.1");
+  // The setting counts hosts from the end; empty entries don't count.
   expect(clientIp(xff("a, 198.51.100.1, b, c"), { TRUSTED_PROXY_HOPS: "3" })).toBe("198.51.100.1");
   expect(clientIp(xff("203.0.113.9, 198.51.100.1, , "), {})).toBe("198.51.100.1");
   expect(clientIp(new Headers(), {})).toBe("unknown");
+  // Netlify's variables no longer change the count: the proxy runs before Netlify's later hops.
+  expect(trustedHops({ SITE_ID: "909d21e5-ed9b-4828-901d-34b8d1e26824", SITE_NAME: "porchlet" })).toBe(1);
 });
 
-test("only Netlify's own SITE_ID and SITE_NAME count as Netlify", () => {
-  expect(onNetlify(NETLIFY)).toBe(true);
-  expect(onNetlify({ SITE_ID: "main", SITE_NAME: "porchlet" })).toBe(false);
-  expect(onNetlify({ SITE_ID: NETLIFY.SITE_ID })).toBe(false);
-  expect(onNetlify({})).toBe(false);
-  expect(trustedHops(NETLIFY)).toBe(2);
-  expect(trustedHops({ SITE_ID: "main" })).toBe(1);
+test("the app uses only the address the proxy passed on", () => {
+  expect(visitorIp(new Headers({ [VISITOR_IP_HEADER]: "198.51.100.1", "x-forwarded-for": "203.0.113.9" }))).toBe("198.51.100.1");
+  expect(visitorIp(xff("203.0.113.9"))).toBeNull();
+  expect(visitorIp(new Headers({ [VISITOR_IP_HEADER]: "" }))).toBeNull();
 });
 
 test("an invalid TRUSTED_PROXY_HOPS refuses instead of guessing", () => {

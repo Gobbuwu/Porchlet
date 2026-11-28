@@ -4,6 +4,7 @@ import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
 import { isUuid } from "@/lib/workspaces";
+import { clientIp, VISITOR_IP_HEADER } from "@/lib/visitor-ip";
 import {
   authCookieOptions,
   hardenCookie,
@@ -98,6 +99,11 @@ export async function proxy(request: NextRequest) {
   } else {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("content-security-policy", csp);
+    // The visitor IP for the rate limits, read here because hosts may add hops after the proxy
+    // (ADR 0029). Always replaced, so a value the browser sent never reaches the app.
+    const ip = clientIp(request.headers);
+    if (ip === null) requestHeaders.delete(VISITOR_IP_HEADER);
+    else requestHeaders.set(VISITOR_IP_HEADER, ip);
     response = NextResponse.next({ request: { headers: requestHeaders } });
   }
 
