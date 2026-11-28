@@ -1,0 +1,4 @@
+# False positive, reviewed 2026-11-28 and approved by the maintainer: a made-up HMAC key in a unit
+# check (e2e/host-headers.spec.ts) in one commit on the PR #37 branch; 223d135 replaced it. Exact
+# fingerprint only, so the rule still scans every other commit and line.
+7e460b8e4349e93b93f406c6d88fb24bbc131ae8:e2e/host-headers.spec.ts:generic-api-key:26

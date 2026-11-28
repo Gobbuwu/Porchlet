@@ -6,7 +6,8 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
-import { clientIp, releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
+import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
+import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import type { FormState } from "@/lib/auth/types";
@@ -27,7 +28,7 @@ async function takeAttempt(
   supabase: Awaited<ReturnType<typeof createClient>>,
   rules: readonly Rule[],
 ): Promise<{ error: MessageCode } | { hits: number[] }> {
-  const result = await takeLimits(supabase, clientIp(await headers()), rules);
+  const result = await takeLimits(supabase, await visitorIp(await headers()), rules);
   if (result.status === "limited") return { error: TOO_MANY_ATTEMPTS };
   if (result.status === "unavailable") return { error: GENERIC_ERROR };
   return { hits: result.hits };

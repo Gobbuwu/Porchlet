@@ -3,6 +3,8 @@ import { NextResponse, type NextRequest } from "next/server";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
+import { isFormPage } from "@/lib/form-pages";
+import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
   authCookieOptions,
   hardenCookie,
@@ -24,12 +26,21 @@ import {
 const PROTECTED = ["/w", "/settings", "/invite"];
 const SIGNED_OUT_ONLY = ["/login", "/signup"];
 
+// The paths the first matcher in `config` skips, matched the same way.
+const ASSET_PATH = /^\/(?:_next\/static\/|_next\/image$|favicon\.ico$)/;
+
 const under = (path: string, prefixes: string[]) =>
   prefixes.some((p) => path === p || path.startsWith(`${p}/`));
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
-  const https = isHttps(request.headers);
+  if (request.method === "POST" && !isFormPage(path)) {
+    return new NextResponse(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+  }
+  // The asset paths the first matcher skips are reached here only through the Next-Action matcher;
+  // anything but a POST (refused above) gets the asset as if the proxy hadn't run.
+  if (ASSET_PATH.test(path)) return NextResponse.next();
+  const https = isHttps(request.headers, request.nextUrl);
   const nonce = newNonce();
   const csp = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });
 
@@ -83,6 +94,15 @@ export async function proxy(request: NextRequest) {
   } else {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("content-security-policy", csp);
+    // The visitor IP for the rate limits, read here because hosts may add hops after the proxy
+    // (ADR 0029). Kept only if an earlier run of the proxy signed it; anything else, such as a
+    // value the browser sent, is replaced.
+    if ((await visitorIp(request.headers)) === null) {
+      const ip = clientIp(request.headers);
+      const secret = process.env.RATE_LIMIT_KEY;
+      if (ip === null || !secret) requestHeaders.delete(VISITOR_IP_HEADER);
+      else requestHeaders.set(VISITOR_IP_HEADER, await signVisitorIp(ip, secret));
+    }
     response = NextResponse.next({ request: { headers: requestHeaders } });
   }
 
@@ -96,8 +116,12 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Everything except build assets and the favicon (Next.js CSP guide). Link prefetches are
+    // Everything except build assets and the favicon (Next.js CSP guide), each matched exactly so
+    // that look-alike paths such as /favicon.icox still run the proxy. Link prefetches are
     // included: they can carry a refreshed cookie.
-    "/((?!_next/static|_next/image|favicon.ico).*)",
+    "/((?!_next/static/|_next/image$|favicon\\.ico$).*)",
+    // Server Actions can be posted to any path, the skipped ones too: run the proxy for every
+    // action, so that it can refuse those outside FORM_PAGES (ADR 0029, decision 3).
+    { source: "/:path*", has: [{ type: "header", key: "next-action" }] },
   ],
 };
