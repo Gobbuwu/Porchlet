@@ -50,6 +50,9 @@ test("the proxy skips only the exact asset paths, and refuses posts outside the 
     expect(await proxied(path), `GET ${path}`).toBe(true);
   }
   for (const path of ["/favicon.ico", "/_next/image"]) expect(await proxied(path), `GET ${path}`).toBe(false);
+  // A Next-Action header runs the proxy on those paths too, but it leaves a GET alone there.
+  const getWithAction = await request.get("/favicon.ico", { headers: { "next-action": "0".repeat(42) } });
+  expect(getWithAction.headers()["content-security-policy"], "GET /favicon.ico with Next-Action").toBe("frame-ancestors 'none'");
 
   // A Server Action, or a form post without JavaScript, is accepted only on the pages with forms,
   // where the hosts in front of the app were measured (ADR 0029, decision 3). The skipped paths too:

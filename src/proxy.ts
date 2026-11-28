@@ -37,6 +37,9 @@ function isFormPage(path: string): boolean {
   return FORM_PAGES.has(path) || (path.startsWith("/w/") && isUuid(path.slice(3)));
 }
 
+// The paths the first matcher in `config` skips, matched the same way.
+const ASSET_PATH = /^\/(?:_next\/static\/|_next\/image$|favicon\.ico$)/;
+
 const under = (path: string, prefixes: string[]) =>
   prefixes.some((p) => path === p || path.startsWith(`${p}/`));
 
@@ -45,6 +48,9 @@ export async function proxy(request: NextRequest) {
   if (request.method === "POST" && !isFormPage(path)) {
     return new NextResponse(null, { status: 405, headers: { Allow: "GET, HEAD" } });
   }
+  // The asset paths the first matcher skips are reached here only through the Next-Action matcher;
+  // anything but a POST (refused above) gets the asset as if the proxy hadn't run.
+  if (ASSET_PATH.test(path)) return NextResponse.next();
   const https = isHttps(request.headers, request.nextUrl);
   const nonce = newNonce();
   const csp = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });

@@ -35,6 +35,14 @@ test("the app uses only an address the proxy signed", async () => {
   expect(await ip(signed, "")).toBeNull();
   expect(await ip("")).toBeNull();
   expect(await visitorIp(xff("203.0.113.9"), key)).toBeNull();
+  // Old values don't count, so a value that leaked can't be replayed later.
+  const t = Date.UTC(2026, 10, 28, 12);
+  const at = async (now: number) =>
+    visitorIp(new Headers({ [VISITOR_IP_HEADER]: await signVisitorIp("198.51.100.1", key, t) }), key, now);
+  expect(await at(t + 60_000)).toBe("198.51.100.1");
+  expect(await at(t + 61_000)).toBeNull();
+  expect(await at(t - 60_000)).toBe("198.51.100.1");
+  expect(await at(t - 61_000)).toBeNull();
 });
 
 test("an invalid TRUSTED_PROXY_HOPS refuses instead of guessing", () => {

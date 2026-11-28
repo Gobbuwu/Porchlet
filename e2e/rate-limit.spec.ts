@@ -36,7 +36,8 @@ test("five wrong passwords block that account from that IP only", async ({ page,
 // (clientIp): 1 by default, or TRUSTED_PROXY_HOPS. CI runs with 1. To check another
 // count, set the variable in the shell that starts the run (the server started by Playwright gets
 // the same environment), not only in .env.local.
-const HOPS = trustedHops() ?? 1;
+const HOPS = trustedHops();
+if (HOPS === null) throw new Error("TRUSTED_PROXY_HOPS must be a whole number from 1 to 10 for this run");
 
 test("the limit follows the address the first trusted host added, not entries the browser sent", async ({ page }) => {
   // Netlify, and reverse proxies like nginx's $proxy_add_x_forwarded_for, keep the browser's

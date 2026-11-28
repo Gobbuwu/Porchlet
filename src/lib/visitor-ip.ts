@@ -40,31 +40,38 @@ export function clientIp(headers: Headers, env: Env = process.env): string | nul
 
 // The proxy can run more than once for one request: on Netlify, some routes run it at the edge and
 // again in the server function, where hosts have added more hops (measured, ADR 0029). So the first
-// run signs the address with RATE_LIMIT_KEY (HMAC-SHA256), later runs keep a value whose signature
-// checks out, and the app uses only such a value. A browser can't make a valid one: the key is
-// server-only and the signed value is never sent back.
+// run signs the address and the time with RATE_LIMIT_KEY (HMAC-SHA256), later runs keep a value
+// whose signature checks out and whose time is within MAX_AGE_SECONDS of now, and the app uses only such a
+// value. A browser can't make a valid one: the key is server-only and the signed value is never
+// sent back; the age limit keeps a value that leaked somehow from being replayed later.
+const MAX_AGE_SECONDS = 60;
 const encoder = new TextEncoder();
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
   return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
 }
 
-const message = (ip: string) => encoder.encode(`porchlet-visitor-ip:${ip}`);
+const message = (ip: string, issued: string) => encoder.encode(`porchlet-visitor-ip:${issued}:${ip}`);
 
-/** `<ip> <signature>` for VISITOR_IP_HEADER. */
-export async function signVisitorIp(ip: string, secret: string): Promise<string> {
-  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), message(ip)));
-  return `${ip} ${Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+/** `<ip> <issued, Unix seconds> <signature>` for VISITOR_IP_HEADER. */
+export async function signVisitorIp(ip: string, secret: string, now = Date.now()): Promise<string> {
+  const issued = String(Math.floor(now / 1000));
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), message(ip, issued)));
+  return `${ip} ${issued} ${Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** The address in VISITOR_IP_HEADER if its signature checks out, else null. */
-export async function visitorIp(headers: Headers, secret: string | undefined = process.env.RATE_LIMIT_KEY): Promise<string | null> {
-  const value = headers.get(VISITOR_IP_HEADER) ?? "";
-  const space = value.lastIndexOf(" ");
-  if (!secret || space < 1) return null;
-  const ip = value.slice(0, space);
-  const hex = value.slice(space + 1);
-  if (!/^[0-9a-f]{64}$/.test(hex)) return null;
+/** The address in VISITOR_IP_HEADER if its signature checks out and it is recent, else null. */
+export async function visitorIp(
+  headers: Headers,
+  secret: string | undefined = process.env.RATE_LIMIT_KEY,
+  now = Date.now(),
+): Promise<string | null> {
+  const match = /^(\S{1,64}) ([0-9]{1,12}) ([0-9a-f]{64})$/.exec(headers.get(VISITOR_IP_HEADER) ?? "");
+  if (!secret || !match) return null;
+  const [, ip, issued, hex] = match;
+  const age = Math.floor(now / 1000) - Number(issued);
+  // Either way: the edge and the server function may not share a clock to the second.
+  if (Math.abs(age) > MAX_AGE_SECONDS) return null;
   const mac = Uint8Array.from(hex.match(/../g)!, (b) => parseInt(b, 16));
-  return (await crypto.subtle.verify("HMAC", await hmacKey(secret), mac, message(ip))) ? ip : null;
+  return (await crypto.subtle.verify("HMAC", await hmacKey(secret), mac, message(ip, issued))) ? ip : null;
 }
