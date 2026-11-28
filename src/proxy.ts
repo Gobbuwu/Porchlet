@@ -4,7 +4,7 @@ import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
 import { isUuid } from "@/lib/workspaces";
-import { clientIp, VISITOR_IP_HEADER } from "@/lib/visitor-ip";
+import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
   authCookieOptions,
   hardenCookie,
@@ -100,10 +100,14 @@ export async function proxy(request: NextRequest) {
     const requestHeaders = new Headers(request.headers);
     requestHeaders.set("content-security-policy", csp);
     // The visitor IP for the rate limits, read here because hosts may add hops after the proxy
-    // (ADR 0029). Always replaced, so a value the browser sent never reaches the app.
-    const ip = clientIp(request.headers);
-    if (ip === null) requestHeaders.delete(VISITOR_IP_HEADER);
-    else requestHeaders.set(VISITOR_IP_HEADER, ip);
+    // (ADR 0029). Kept only if an earlier run of the proxy signed it; anything else, such as a
+    // value the browser sent, is replaced.
+    if ((await visitorIp(request.headers)) === null) {
+      const ip = clientIp(request.headers);
+      const secret = process.env.RATE_LIMIT_KEY;
+      if (ip === null || !secret) requestHeaders.delete(VISITOR_IP_HEADER);
+      else requestHeaders.set(VISITOR_IP_HEADER, await signVisitorIp(ip, secret));
+    }
     response = NextResponse.next({ request: { headers: requestHeaders } });
   }
 

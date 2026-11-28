@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { isHttps } from "../src/lib/http";
-import { clientIp, trustedHops, VISITOR_IP_HEADER, visitorIp } from "../src/lib/visitor-ip";
+import { clientIp, signVisitorIp, trustedHops, VISITOR_IP_HEADER, visitorIp } from "../src/lib/visitor-ip";
 
 // How the app reads the hosts' forwarding headers (ADR 0029). No browser or server: these call the
 // functions directly, so CI checks the cases that the local stack can't produce.
@@ -22,10 +22,19 @@ test("the proxy takes the entry the first trusted host added", () => {
   expect(trustedHops({ SITE_ID: "909d21e5-ed9b-4828-901d-34b8d1e26824", SITE_NAME: "porchlet" })).toBe(1);
 });
 
-test("the app uses only the address the proxy passed on", () => {
-  expect(visitorIp(new Headers({ [VISITOR_IP_HEADER]: "198.51.100.1", "x-forwarded-for": "203.0.113.9" }))).toBe("198.51.100.1");
-  expect(visitorIp(xff("203.0.113.9"))).toBeNull();
-  expect(visitorIp(new Headers({ [VISITOR_IP_HEADER]: "" }))).toBeNull();
+test("the app uses only an address the proxy signed", async () => {
+  const key = "test-key-0123456789abcdef";
+  const signed = await signVisitorIp("198.51.100.1", key);
+  const ip = (value: string, secret = key) => visitorIp(new Headers({ [VISITOR_IP_HEADER]: value }), secret);
+  expect(await ip(signed)).toBe("198.51.100.1");
+  expect(await ip(await signVisitorIp("2001:db8::1", key))).toBe("2001:db8::1");
+  // A browser's own value, another key, a changed address or a missing key: none count.
+  expect(await ip("198.51.100.1")).toBeNull();
+  expect(await ip(await signVisitorIp("198.51.100.1", "another-key-0123456789"))).toBeNull();
+  expect(await ip(signed.replace("198.51.100.1", "198.51.100.2"))).toBeNull();
+  expect(await ip(signed, "")).toBeNull();
+  expect(await ip("")).toBeNull();
+  expect(await visitorIp(xff("203.0.113.9"), key)).toBeNull();
 });
 
 test("an invalid TRUSTED_PROXY_HOPS refuses instead of guessing", () => {

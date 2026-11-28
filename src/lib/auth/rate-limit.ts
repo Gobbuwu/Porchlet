@@ -37,11 +37,11 @@ export type LimitResult = { status: "ok"; hits: number[] } | { status: "limited"
 
 // Takes one attempt from every rule's bucket in one atomic step (public.rate_limit_take, ADR 0022):
 // either every bucket had room and the attempt is counted in all of them, or nothing is counted and
-// the answer is "limited". Fails closed: an invalid TRUSTED_PROXY_HOPS, a missing key, a refused key
+// the answer is "limited". Fails closed: no signed visitor IP from the proxy, a missing key, a refused key
 // or an RPC error all answer "unavailable".
 export async function takeLimits(supabase: SupabaseClient, ip: string | null, rules: readonly Rule[]): Promise<LimitResult> {
   if (ip === null) {
-    console.error("rate limit unavailable: TRUSTED_PROXY_HOPS must be a whole number from 1 to 10");
+    console.error("rate limit unavailable: no signed visitor IP from the proxy (TRUSTED_PROXY_HOPS must be a whole number from 1 to 10, and RATE_LIMIT_KEY set)");
     return { status: "unavailable" };
   }
   const key = process.env.RATE_LIMIT_KEY;

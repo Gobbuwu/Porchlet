@@ -28,7 +28,7 @@ async function takeAttempt(
   supabase: Awaited<ReturnType<typeof createClient>>,
   rules: readonly Rule[],
 ): Promise<{ error: MessageCode } | { hits: number[] }> {
-  const result = await takeLimits(supabase, visitorIp(await headers()), rules);
+  const result = await takeLimits(supabase, await visitorIp(await headers()), rules);
   if (result.status === "limited") return { error: TOO_MANY_ATTEMPTS };
   if (result.status === "unavailable") return { error: GENERIC_ERROR };
   return { hits: result.hits };
