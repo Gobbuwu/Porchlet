@@ -2,7 +2,7 @@
 -- (decision D4 in docs/milestones/M2.md). For the local stack and the porchlet-test project only,
 -- until the M5 setup wizard replaces it. Never run it on a real deployment.
 --
--- Local:  psql "postgresql://postgres:postgres@127.0.0.1:54322/postgres" -X \
+-- Local:  psql "postgresql://postgres:postgres@127.0.0.1:24322/postgres" -X \
 --           -v admin_email=you@example.com -f scripts/dev/make-admin.sql
 -- Hosted (SQL Editor, porchlet-test): replace :'admin_email' below with the address in quotes,
 --   for example 'you@example.com', then run the whole file.

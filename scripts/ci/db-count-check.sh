@@ -8,7 +8,7 @@
 set -euo pipefail
 
 log=${1:?usage: db-count-check.sh <pg_prove output file>}
-db_url=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:54322/postgres}
+db_url=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:24322/postgres}
 tests_dir=supabase/tests/database
 fail=0
 err() { echo "FAIL: $*"; fail=1; }
