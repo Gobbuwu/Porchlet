@@ -18,7 +18,10 @@ config=${1:-supabase/config.toml}
 mapfile -t ports < <(sed -nE 's/^[[:space:]]*[a-z_]*port[[:space:]]*=[[:space:]]*([0-9]+)[[:space:]]*(#.*)?$/\1/p' "$config" | sort -un)
 [ "${#ports[@]}" -gt 0 ] || { echo "FAIL: no ports found in $config"; exit 1; }
 
-read -r low high < /proc/sys/net/ipv4/ip_local_port_range
+range_file=/proc/sys/net/ipv4/ip_local_port_range
+# macOS and Windows hand out 49152-65535, above every configured port, so only Linux needs checking.
+[ -r "$range_file" ] || { echo "Skipped: $range_file not found (the check is for Linux)"; exit 0; }
+read -r low high < "$range_file"
 echo "Ports in $config: ${ports[*]}"
 echo "Ephemeral range: $low-$high"
 fail=0
