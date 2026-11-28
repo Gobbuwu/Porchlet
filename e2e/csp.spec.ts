@@ -79,7 +79,7 @@ test("the headers the proxy passes to the app never reach the browser", async ({
   ];
   for (const response of responses) {
     for (const name of Object.keys(response.headers())) {
-      expect(name, `response header on ${response.url()}`).not.toMatch(/^x-middleware|porchlet-visitor-ip/);
+      expect(name, `response header on ${response.url()}`).not.toMatch(/^(?:x-middleware.*|.*porchlet-visitor-ip.*)$/);
     }
   }
 });
