@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { expect, test } from "@playwright/test";
 import { FORM_PAGES, isFormPage } from "../src/lib/form-pages";
 import { isHttps } from "../src/lib/http";
@@ -73,22 +73,76 @@ test("HTTPS: the header when a host sends it, else the request URL", () => {
   expect(isHttps(proto("http"), https)).toBe(false);
 });
 
-test("FORM_PAGES lists exactly the pages that render a form", () => {
-  // Every app page whose source passes a Server Action to a form (action={...}) must accept posts
-  // in the proxy, and every listed page must have one (ADR 0029, decision 3).
-  const app = join(__dirname, "../src/app");
-  const pages = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => /(^|[\\/])page\.tsx$/.test(f));
+test("FORM_PAGES lists exactly the pages that can post a form or call a Server Action", () => {
+  // Server Actions and form posts go to the path of the page they run on, and the proxy refuses a
+  // POST anywhere outside FORM_PAGES (ADR 0029, decision 3). So the check starts from what can post
+  // (every "use server" module, and every file that renders a <form> or a formAction button) and
+  // follows the imports up to the files Next.js routes. Each of those must be a page, so that its path
+  // is known: a layout, not-found page or route handler that reaches one runs on other paths, and
+  // fails here until the proxy's rule is extended for it.
+  const src = join(__dirname, "../src");
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => /\.tsx?$/.test(f))
+    .map((f) => f.split(/[\\/]/).join("/"));
+  const text = new Map(files.map((f) => [f, readFileSync(join(src, f), "utf8")]));
+  const known = new Set(files);
+  const resolve = (from: string, spec: string): string | null => {
+    let base: string;
+    if (spec.startsWith("@/")) base = spec.slice(2);
+    else if (spec.startsWith(".")) base = posix.normalize(posix.join(posix.dirname(from), spec));
+    else return null; // a package
+    if (/\.(?:css|json|svg|png|txt)$/.test(spec)) return null; // not code
+    for (const ext of ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]) if (known.has(base + ext)) return base + ext;
+    throw new Error(`${from}: can't resolve ${spec}`);
+  };
+  const importers = new Map<string, string[]>(files.map((f) => [f, []]));
+  for (const [file, body] of text)
+    for (const [, spec] of body.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g)) {
+      const target = resolve(file, spec);
+      if (target) importers.get(target)!.push(file);
+    }
+
+  const directive = /^(?:\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/))*\s*["']use server["']/;
+  const actionModules = files.filter((f) => directive.test(text.get(f)!));
+  expect(actionModules.length, "Server Action modules found").toBeGreaterThan(0);
+  for (const [file, body] of text) {
+    // An action declared inside a component isn't a module the walk can start from.
+    if (!actionModules.includes(file)) expect(body, `${file} declares an inline Server Action`).not.toMatch(/["']use server["']/);
+    // Only GET route handlers: a POST one would be another endpoint the proxy refuses.
+    if (/(^|\/)route\.tsx?$/.test(file))
+      expect(body, `${file} handles more than GET and HEAD`).not.toMatch(/export[^;]*\b(?:POST|PUT|PATCH|DELETE|OPTIONS)\b/);
+  }
+  const seeds = [...actionModules, ...files.filter((f) => /<form\b|\bformAction=/.test(text.get(f)!))];
+
   const route = (file: string) =>
     "/" +
     file
-      .split(/[\\/]/)
-      .slice(0, -1)
+      .split("/")
+      .slice(1, -1) // "app/" and "page.tsx"
       .filter((part) => !/^\(.*\)$/.test(part))
-      .map((part) => (part === "[wid]" ? "00000000-0000-4000-8000-000000000000" : part))
+      .map((part) => {
+        if (part === "[wid]") return "00000000-0000-4000-8000-000000000000";
+        if (part.startsWith("[")) throw new Error(`${file}: no sample value for ${part}`);
+        return part;
+      })
       .join("/");
-  const withForms = pages.filter((f) => /\baction=\{/.test(readFileSync(join(app, f), "utf8"))).map(route);
-  expect(withForms.length, "pages with forms found").toBeGreaterThan(0);
-  for (const path of withForms) expect(isFormPage(path), `${path} renders a form`).toBe(true);
-  const listed = new Set(withForms.map((p) => (p.startsWith("/w/") ? "/w/<uuid>" : p)));
-  for (const path of FORM_PAGES) expect(listed.has(path), `${path} is listed but renders no form`).toBe(true);
+  const posting = new Set<string>();
+  const seen = new Set<string>();
+  const queue = [...seeds];
+  while (queue.length) {
+    const file = queue.shift()!;
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const up = importers.get(file)!;
+    if (/^app\/(.+\/)?page\.tsx$/.test(file)) posting.add(route(file));
+    else if (up.length === 0) {
+      // An unused action module is in no page's bundle; anything else at the top must be a page.
+      if (!actionModules.includes(file)) throw new Error(`${file} can post a form but isn't reached only from pages`);
+    } else queue.push(...up);
+  }
+  expect(posting.size, "pages that post found").toBeGreaterThan(0);
+  for (const path of posting) expect(isFormPage(path), `${path} can post`).toBe(true);
+  const listed = new Set([...posting].map((p) => (p.startsWith("/w/") ? "/w/<uuid>" : p)));
+  for (const path of FORM_PAGES) expect(listed.has(path), `${path} is listed but can't post`).toBe(true);
+  expect(listed.has("/w/<uuid>"), "/w/<uuid> (matched in isFormPage) can post").toBe(true);
 });
