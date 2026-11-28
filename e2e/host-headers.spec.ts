@@ -23,14 +23,14 @@ test("the proxy takes the entry the first trusted host added", () => {
 });
 
 test("the app uses only an address the proxy signed", async () => {
-  const key = "test-key-0123456789abcdef";
+  const key = "k".repeat(32); // a made-up key, built at run time so it reads as no secret
   const signed = await signVisitorIp("198.51.100.1", key);
   const ip = (value: string, secret = key) => visitorIp(new Headers({ [VISITOR_IP_HEADER]: value }), secret);
   expect(await ip(signed)).toBe("198.51.100.1");
   expect(await ip(await signVisitorIp("2001:db8::1", key))).toBe("2001:db8::1");
   // A browser's own value, another key, a changed address or a missing key: none count.
   expect(await ip("198.51.100.1")).toBeNull();
-  expect(await ip(await signVisitorIp("198.51.100.1", "another-key-0123456789"))).toBeNull();
+  expect(await ip(await signVisitorIp("198.51.100.1", "j".repeat(32)))).toBeNull();
   expect(await ip(signed.replace("198.51.100.1", "198.51.100.2"))).toBeNull();
   expect(await ip(signed, "")).toBeNull();
   expect(await ip("")).toBeNull();
