@@ -102,8 +102,18 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
       if (target) importers.get(target)!.push(file);
     }
 
-  const directive = /^(?:\s*(?:\/\/[^\n]*\n|\/\*[\s\S]*?\*\/))*\s*["']use server["']/;
-  const actionModules = files.filter((f) => directive.test(text.get(f)!));
+  // A module whose first statement, after any comments, is "use server". Skipped in a loop rather
+  // than with one regular expression, which could backtrack badly on nested comments.
+  const startsWithUseServer = (body: string) => {
+    let rest = body;
+    for (;;) {
+      rest = rest.trimStart();
+      if (rest.startsWith("//")) rest = rest.slice(rest.indexOf("\n") + 1 || rest.length);
+      else if (rest.startsWith("/*")) rest = rest.includes("*/", 2) ? rest.slice(rest.indexOf("*/", 2) + 2) : "";
+      else return /^["']use server["']/.test(rest);
+    }
+  };
+  const actionModules = files.filter((f) => startsWithUseServer(text.get(f)!));
   expect(actionModules.length, "Server Action modules found").toBeGreaterThan(0);
   for (const [file, body] of text) {
     // An action declared inside a component isn't a module the walk can start from.
