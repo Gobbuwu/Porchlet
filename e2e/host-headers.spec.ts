@@ -1,4 +1,7 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { FORM_PAGES, isFormPage } from "../src/lib/form-pages";
 import { isHttps } from "../src/lib/http";
 import { clientIp, signVisitorIp, trustedHops, VISITOR_IP_HEADER, visitorIp } from "../src/lib/visitor-ip";
 
@@ -68,4 +71,24 @@ test("HTTPS: the header when a host sends it, else the request URL", () => {
   expect(isHttps(proto("http"))).toBe(false);
   // A header that says http wins over the URL, as it does for the Server Actions.
   expect(isHttps(proto("http"), https)).toBe(false);
+});
+
+test("FORM_PAGES lists exactly the pages that render a form", () => {
+  // Every app page whose source passes a Server Action to a form (action={...}) must accept posts
+  // in the proxy, and every listed page must have one (ADR 0029, decision 3).
+  const app = join(__dirname, "../src/app");
+  const pages = readdirSync(app, { recursive: true, encoding: "utf8" }).filter((f) => /(^|[\\/])page\.tsx$/.test(f));
+  const route = (file: string) =>
+    "/" +
+    file
+      .split(/[\\/]/)
+      .slice(0, -1)
+      .filter((part) => !/^\(.*\)$/.test(part))
+      .map((part) => (part === "[wid]" ? "00000000-0000-4000-8000-000000000000" : part))
+      .join("/");
+  const withForms = pages.filter((f) => /\baction=\{/.test(readFileSync(join(app, f), "utf8"))).map(route);
+  expect(withForms.length, "pages with forms found").toBeGreaterThan(0);
+  for (const path of withForms) expect(isFormPage(path), `${path} renders a form`).toBe(true);
+  const listed = new Set(withForms.map((p) => (p.startsWith("/w/") ? "/w/<uuid>" : p)));
+  for (const path of FORM_PAGES) expect(listed.has(path), `${path} is listed but renders no form`).toBe(true);
 });

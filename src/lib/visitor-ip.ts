@@ -47,8 +47,14 @@ export function clientIp(headers: Headers, env: Env = process.env): string | nul
 const MAX_AGE_SECONDS = 60;
 const encoder = new TextEncoder();
 
+// The signing key is derived from RATE_LIMIT_KEY rather than being that key, because the key itself
+// goes to the database with every rate-limit call (ADR 0022): whatever can see those calls must not
+// be able to sign a visitor IP.
 async function hmacKey(secret: string): Promise<CryptoKey> {
-  return crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+  const hmac = { name: "HMAC", hash: "SHA-256" } as const;
+  const root = await crypto.subtle.importKey("raw", encoder.encode(secret), hmac, false, ["sign"]);
+  const derived = await crypto.subtle.sign("HMAC", root, encoder.encode("porchlet visitor-ip signing key v1"));
+  return crypto.subtle.importKey("raw", derived, hmac, false, ["sign", "verify"]);
 }
 
 const message = (ip: string, issued: string) => encoder.encode(`porchlet-visitor-ip:${issued}:${ip}`);

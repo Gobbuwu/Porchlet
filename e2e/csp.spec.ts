@@ -70,6 +70,20 @@ test("the proxy skips only the exact asset paths, and refuses posts outside the 
   }
 });
 
+test("the headers the proxy passes to the app never reach the browser", async ({ request }) => {
+  // The signed visitor IP (ADR 0029) and the CSP travel to the app as request headers; Next.js must
+  // not echo them, or their x-middleware-request-* copies, in the response.
+  const responses = [
+    await request.get("/login"),
+    await request.post("/login", { headers: { "next-action": "0".repeat(42) }, data: "[]" }),
+  ];
+  for (const response of responses) {
+    for (const name of Object.keys(response.headers())) {
+      expect(name, `response header on ${response.url()}`).not.toMatch(/^x-middleware|porchlet-visitor-ip/);
+    }
+  }
+});
+
 test("pages load and run their scripts with no CSP violation", async ({ page }) => {
   await page.addInitScript(() => {
     const w = window as unknown as { cspViolations: string[] };
