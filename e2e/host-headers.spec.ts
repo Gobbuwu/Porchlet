@@ -81,8 +81,12 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
   // is known: a layout, not-found page or route handler that reaches one runs on other paths, and
   // fails here until the proxy's rule is extended for it.
   const src = join(__dirname, "../src");
+  // Every extension TypeScript compiles here (tsconfig.json: allowJs, **/*.mts), so a page or an
+  // action module written in JavaScript is seen too.
+  const EXTS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs"];
+  const CODE = /\.[cm]?[jt]sx?$/;
   const files = readdirSync(src, { recursive: true, encoding: "utf8" })
-    .filter((f) => /\.tsx?$/.test(f))
+    .filter((f) => CODE.test(f))
     .map((f) => f.split(/[\\/]/).join("/"));
   const text = new Map(files.map((f) => [f, readFileSync(join(src, f), "utf8")]));
   const known = new Set(files);
@@ -92,7 +96,7 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
     else if (spec.startsWith(".")) base = posix.normalize(posix.join(posix.dirname(from), spec));
     else return null; // a package
     if (/\.(?:css|json|svg|png|txt)$/.test(spec)) return null; // not code
-    for (const ext of ["", ".ts", ".tsx", "/index.ts", "/index.tsx"]) if (known.has(base + ext)) return base + ext;
+    for (const ext of ["", ...EXTS, ...EXTS.map((e) => `/index${e}`)]) if (known.has(base + ext)) return base + ext;
     throw new Error(`${from}: can't resolve ${spec}`);
   };
   const importers = new Map<string, string[]>(files.map((f) => [f, []]));
@@ -119,7 +123,7 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
     // An action declared inside a component isn't a module the walk can start from.
     if (!actionModules.includes(file)) expect(body, `${file} declares an inline Server Action`).not.toMatch(/["']use server["']/);
     // Only GET route handlers: a POST one would be another endpoint the proxy refuses.
-    if (/(^|\/)route\.tsx?$/.test(file))
+    if (/(^|\/)route\.[cm]?[jt]sx?$/.test(file))
       expect(body, `${file} handles more than GET and HEAD`).not.toMatch(/export[^;]*\b(?:POST|PUT|PATCH|DELETE|OPTIONS)\b/);
   }
   const seeds = [...actionModules, ...files.filter((f) => /<form\b|\bformAction=/.test(text.get(f)!))];
@@ -128,7 +132,7 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
     "/" +
     file
       .split("/")
-      .slice(1, -1) // "app/" and "page.tsx"
+      .slice(1, -1) // "app/" and the page file
       .filter((part) => !/^\(.*\)$/.test(part))
       .map((part) => {
         if (part === "[wid]") return "00000000-0000-4000-8000-000000000000";
@@ -144,7 +148,7 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
     if (seen.has(file)) continue;
     seen.add(file);
     const up = importers.get(file)!;
-    if (/^app\/(.+\/)?page\.tsx$/.test(file)) posting.add(route(file));
+    if (/^app\/(.+\/)?page\.[jt]sx?$/.test(file)) posting.add(route(file));
     else if (up.length === 0) {
       // An unused action module is in no page's bundle; anything else at the top must be a page.
       if (!actionModules.includes(file)) throw new Error(`${file} can post a form but isn't reached only from pages`);
