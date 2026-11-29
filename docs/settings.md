@@ -12,6 +12,6 @@ Each setting a Porchlet deployment has, its secure default and where it is set (
 | Storage per workspace | 200 MiB (209715200 bytes) | `workspaces.storage_quota_bytes` | Counts registered files plus uploads in progress (their declared size) |
 | Uploads per user | 30 per hour | `start_upload` | Counts every upload started, registered or not |
 | Never-registered uploads per user | 30 per 24 hours | `start_upload` | Open or expired slots never registered; bounds orphans to 300 MiB per user per day until M5's cleanup ([ADR 0033](adr/0033-storage-design.md), Consequences) |
-| One member's open reservations | Half the workspace's storage | `start_upload` | So one member can't keep the others from uploading |
+| One member's open reservations | Half the workspace's storage, or one largest file if that is more | `start_upload` | So one member can't keep the others from uploading, and a small quota still takes one file |
 | Upload slot rows kept | 24 hours | `start_upload` deletes older ones | For the daily count; a slot is usable for 2 hours |
 | Upload slot lifetime | 2 hours | `private.upload_slots.expires_at` | Matches Storage's signed upload token (7200 s) |

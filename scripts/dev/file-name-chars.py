@@ -3,26 +3,33 @@
 supabase/tests/database/100_files.test.sql checks it against (ADR 0033, decision 7).
 
 A file name may hold letters, marks, numbers, punctuation, symbols and space separators
-(Unicode general categories L, M, N, P, S, Zs), except the characters below that show nothing
-(fillers and variation selectors), and may not start or end with a space separator or the blank
-Braille pattern. So the refused set is every Cc, Cf, Zl, Zp and Co character plus those blanks.
+(Unicode general categories L, M, N, P, S, Zs), except the default-ignorable code points
+(Default_Ignorable_Code_Point: fillers, variation selectors and the like, which show nothing), and
+may not start or end with a space separator or the blank Braille pattern. So the refused set is
+every Cc, Cf, Zl, Zp and Co character plus every default-ignorable one.
 Unassigned code points (Cn) are refused by Postgres' unicode_assigned(), which uses the Unicode
 version Postgres was built with; surrogates (Cs) can't occur in UTF-8 text.
 
 The data must be Unicode 15.1, the version PostgreSQL 17 reports in unicode_version(); the pgTAP
-test pins both. Run with Python 3.13 (unicodedata 15.1.0):  python3 -I scripts/dev/file-name-chars.py
+test pins both. The Python standard library has no Default_Ignorable_Code_Point, so it comes from
+the `regex` package, pinned to 2023.12.25 (Unicode 15.1 data, checked below):
+  python3 -m venv /tmp/fnc && /tmp/fnc/bin/pip install regex==2023.12.25
+  /tmp/fnc/bin/python -I scripts/dev/file-name-chars.py      (Python 3.13: unicodedata 15.1.0)
 """
 import sys
 import unicodedata as u
 
+import regex
+
 if u.unidata_version != '15.1.0':
     sys.exit(f'need Unicode 15.1.0 data, this Python has {u.unidata_version}')
+# regex has no version attribute for its data: U+2EBF0 is new in 15.1, U+1FAE9 in 16.0.
+if not regex.match(r'\p{Assigned}', chr(0x2EBF0)) or regex.match(r'\p{Assigned}', chr(0x1FAE9)):
+    sys.exit('need the regex package with Unicode 15.1 data (regex==2023.12.25)')
 
 REFUSED_CATEGORIES = {'Cc', 'Cf', 'Zl', 'Zp', 'Co'}
-# Assigned characters outside those categories that show nothing on their own: the combining
-# grapheme joiner, Hangul and halfwidth fillers, and the variation selectors.
-BLANKS = {0x034F, 0x115F, 0x1160, 0x3164, 0xFFA0, *range(0x180B, 0x1810), *range(0xFE00, 0xFE10),
-          *range(0xE0100, 0xE01F0)}
+DEFAULT_IGNORABLE = regex.compile(r'\p{Default_Ignorable_Code_Point}')
+BLANKS = {c for c in range(0x110000) if DEFAULT_IGNORABLE.match(chr(c))}
 EDGE = {c for c in range(0x110000) if u.category(chr(c)) == 'Zs'} | {0x2800}
 
 def assigned(c):

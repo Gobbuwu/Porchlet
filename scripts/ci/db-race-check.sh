@@ -14,8 +14,8 @@
 #   6. an owner withdrawing an invitation while it is being accepted: the delete waits on the
 #      accept's row lock, then re-checks the row, so the accepted invitation stays (ADR 0026:
 #      owners may delete only invitations not yet accepted);
-#   7. two parallel register_file calls by two members of one workspace when only one file fits
-#      its quota: exactly one registers, the other gets quota_exceeded (M3 threat model T6);
+#   7. two parallel register_file calls by two members of one workspace at the quota edge: the
+#      second waits and counts the first one's file, not its larger reservation (M3 threat model T6);
 #   8. two parallel start_upload calls by the two members when only one declared size fits:
 #      exactly one gets a slot, the other gets quota_exceeded (open slots are reserved);
 #   9. two parallel start_upload calls by one user in two workspaces with 29 slots made this hour:
@@ -83,12 +83,13 @@ race() { # $1 user, $2 SQL for session 1, $3 user, $4 SQL for session 2, $5 $6 o
 }
 
 delete_rows() {
-  # files restrict project deletes (ADR 0033), and Supabase's trigger refuses SQL object deletes
+  # files and upload slots restrict project deletes (ADR 0033), and Supabase's trigger refuses SQL object deletes
   # unless storage.allow_delete_query is set.
   sql "begin; set local storage.allow_delete_query = 'true';
        delete from storage.objects where bucket_id = 'deliverables' and name like '$ws%';
        delete from storage.objects where bucket_id = 'deliverables' and name like '$ws2%'; commit;
        delete from public.files where workspace_id in ('$ws', '$ws2');
+       delete from private.upload_slots where workspace_id in ('$ws', '$ws2');
        delete from public.workspaces where id in ('$ws', '$ws2');
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from auth.users where id in ('$owner', '$owner2', '$invitee', '$reinvited');" >/dev/null
@@ -204,9 +205,12 @@ check "withdrawing an invitation while it is accepted waits, then deletes nothin
   "$([ "$waited" = waited ] && [ "$joined" = 1 ] && [ "$kept" = 1 ] && grep -qx 'deleted=0' "$work/w2" && echo true)" \
   "$waited joined=$joined kept=$kept; session 1: $(tr '\n' ' ' <"$work/w1"); session 2: $(tr '\n' ' ' <"$work/w2")"
 
-# 7. Two registrations at once at the quota edge. The owner's and invitee's 600-byte slots are
-# made while the workspace holds 2000 bytes, then its quota drops to 1000, so the uploads each fit
-# alone, not together, and only register_file's lock keeps the count in order.
+# 7. Two registrations at once at the quota edge. register_file counts every other open
+# reservation, so two open slots can't both register past the quota; the workspace lock instead
+# makes the second registration read the first one's result. The owner reserves 900 bytes and
+# stores 400, the invitee reserves and stores 600, both while the workspace holds 2000, then the
+# quota drops to 1000. The owner's registration fits (600 reserved + 400). The invitee's fits only
+# once it waits and sees the owner's 400-byte file instead of the 900-byte reservation.
 sql "update public.workspaces set storage_quota_bytes = 2000 where id = '$ws';
      insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'race'), ('$proj2', '$ws2', 'race 2');
      insert into public.workspace_members (workspace_id, user_id, role) values ('$ws2', '$invitee', 'client')
@@ -218,21 +222,22 @@ put() { # $1 path, $2 owner, $3 size
   sql "insert into storage.objects (bucket_id, name, owner_id, metadata)
        values ('deliverables', '$1', '$2', '{\"size\": $3}');" >/dev/null
 }
-p1=$(slot "$owner" "$proj" 600); p2=$(slot "$invitee" "$proj" 600)
+p1=$(slot "$owner" "$proj" 900); p2=$(slot "$invitee" "$proj" 600)
 sql "update public.workspaces set storage_quota_bytes = 1000 where id = '$ws';" >/dev/null
 [[ $p1 == "$ws/$proj/"* && $p2 == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slots: $p1 $p2"; exit 1; }
-put "$p1" "$owner" 600; put "$p2" "$invitee" 600
+put "$p1" "$owner" 400; put "$p2" "$invitee" 600
 waited=$(race "$owner" "select 'registered' from public.register_file('$p1');" \
   "$invitee" "select 'registered' from public.register_file('$p2');" "$work/f1" "$work/f2")
 registered=$(count '^registered$' "$work/f1" "$work/f2")
 capped=$(count 'quota_exceeded' "$work/f1" "$work/f2")
 used=$(sql "select coalesce(sum(size_bytes), 0) from public.files where workspace_id = '$ws'")
-check "parallel registrations at the quota edge: the second waits, one registers, the other gets quota_exceeded" \
-  "$([ "$waited" = waited ] && [ "$registered" = 1 ] && [ "$capped" = 1 ] && [ "$used" = 600 ] && echo true)" \
+check "parallel registrations at the quota edge: the second waits, sees the first file, and both register" \
+  "$([ "$waited" = waited ] && [ "$registered" = 2 ] && [ "$capped" = 0 ] && [ "$used" = 1000 ] && echo true)" \
   "$waited registered=$registered capped=$capped used=$used; session 1: $(tr '\n' ' ' <"$work/f1"); session 2: $(tr '\n' ' ' <"$work/f2")"
 
-# 8. Two upload starts at once by the two members, 600 bytes used of 1000, 300 declared each.
-sql "delete from private.upload_slots where workspace_id = '$ws' and registered_at is null;" >/dev/null
+# 8. Two upload starts at once by the two members, 1000 bytes used of 1300, 300 declared each.
+sql "delete from private.upload_slots where workspace_id = '$ws' and registered_at is null;
+     update public.workspaces set storage_quota_bytes = 1300 where id = '$ws';" >/dev/null
 waited=$(race "$owner" "select 'started' from public.start_upload('$proj', 'a.pdf', 300);" \
   "$invitee" "select 'started' from public.start_upload('$proj', 'b.pdf', 300);" "$work/s1" "$work/s2")
 started=$(count '^started$' "$work/s1" "$work/s2")
@@ -312,6 +317,7 @@ restore="update public.projects set status = 'active' where id = '$proj';
          insert into public.workspace_members (workspace_id, user_id, role) values ('$ws', '$invitee', 'client')
            on conflict do nothing;"
 n=12
+declare -A what=([archive]="the project's archive" [remove]="the member's removal")
 for change in archive remove; do
   for rpc in start_upload register_file set_approval; do
     case $rpc in
@@ -335,7 +341,7 @@ SQL
     as_user "$invitee" "$call" 0 porchlet-race-s2 >"$work/z2" &
     if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
     wait
-    check "$n. $rpc during a $change in progress: waits, then gets $want" \
+    check "$n. $rpc while ${what[$change]} is in progress: waits, then gets $want" \
       "$([ "$waited" = waited ] && grep -q "$want" "$work/z2" && echo true)" \
       "$waited; session 2: $(tr '\n' ' ' <"$work/z2")"
     sql "$restore" >/dev/null

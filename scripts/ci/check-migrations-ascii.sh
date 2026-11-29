@@ -4,12 +4,15 @@
 # Editor flags or strips some of them, which would change a pasted rollout. Write such characters
 # as escapes instead (\uXXXX or \UXXXXXXXX in a regex, U&'\XXXX' or E'\uXXXX' in a string).
 set -euo pipefail
+shopt -s nullglob
+files=(supabase/migrations/*.sql)
+[ "${#files[@]}" -gt 0 ] || { echo "FAIL: no migrations found (run from the repo root)"; exit 1; }
 status=0
-for f in supabase/migrations/*.sql; do
-  if LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" >/dev/null; then
-    echo "non-ASCII characters in $f, lines: $(LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | cut -d: -f1 | paste -sd, -)"
-    status=1
-  fi
+for f in "${files[@]}"; do
+  # grep exits 0 on a match, 1 on none, 2 on a read error; a read error must fail, not pass.
+  rc=0; lines=$(LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | cut -d: -f1 | paste -sd, -) || rc=$?
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "FAIL: can't read $f"; exit 1; fi
+  if [ -n "$lines" ]; then echo "non-ASCII characters in $f, lines: $lines"; status=1; fi
 done
-[ "$status" -eq 0 ] && echo "migrations: ASCII only ($(ls supabase/migrations/*.sql | wc -l) files)"
+[ "$status" -eq 0 ] && echo "migrations: ASCII only (${#files[@]} files)"
 exit "$status"

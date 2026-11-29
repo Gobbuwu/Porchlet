@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(146);
+select plan(155);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -168,6 +168,8 @@ select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0
 select pg_temp.login('00000000-0000-4000-a000-00000000000e');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', 'a.pdf', 1) $$,
   '42501', 'not_allowed', 'outsider E cannot start an upload into X');
+select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', '', 10485761) $$,
+  '42501', 'not_allowed', 'outsider E gets not_allowed before the name and size checks (nothing learned about X)');
 select pg_temp.login('00000000-0000-4000-a000-00000000000b');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', 'a.pdf', 1) $$,
   '42501', 'not_allowed', 'B, owner of another workspace, cannot start an upload into X');
@@ -204,11 +206,11 @@ select ok(private.valid_file_name(e'a\u00A0b\u3000c.pdf'), 'a no-break or ideogr
 -- Every code point, against the counts printed by scripts/dev/file-name-chars.py (Unicode 15.1).
 select is(unicode_version(), '15.1', 'Postgres uses Unicode 15.1, the version the refused class was generated from');
 select is((select count(*)::int from generate_series(1, 1114111) c
-            where c not between 55296 and 57343 and private.valid_file_name('a' || chr(c) || 'b')), 149376,
-  'exactly the 149376 assigned L, M, N, P, S and Zs code points (less the blanks) are accepted inside a name');
+            where c not between 55296 and 57343 and private.valid_file_name('a' || chr(c) || 'b')), 149374,
+  'exactly the 149374 assigned L, M, N, P, S and Zs code points (less the default-ignorable ones) are accepted inside a name');
 select is((select count(*)::int from generate_series(1, 1114111) c
-            where c not between 55296 and 57343 and private.valid_file_name(chr(c))), 149358,
-  'exactly 149358 code points are accepted as a one-character name (no space separators or blank Braille)');
+            where c not between 55296 and 57343 and private.valid_file_name(chr(c))), 149356,
+  'exactly 149356 code points are accepted as a one-character name (no space separators or blank Braille)');
 select is_empty($$ select c from generate_series(1, 1114111) c where c not between 55296 and 57343
                      and private.valid_file_name('a' || chr(c) || 'b')
                       is distinct from private.valid_file_name(('a' || chr(c) || 'b') collate "C") $$,
@@ -504,6 +506,8 @@ set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select is_empty($$ select 1 from storage.objects where name = pg_temp.path('c6') $$,
   'C, removed from X, cannot read their old upload');
+select is_empty($$ select 1 from public.files where uploaded_by = '00000000-0000-4000-a000-00000000000c' $$,
+  'C, removed from X, cannot read their old files rows');
 select is_empty($$ select * from private.open_upload_paths() $$,
   'open_upload_paths is empty for C once removed from X');
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
@@ -651,23 +655,48 @@ select lives_ok($$ select pg_temp.slot('q7', '00000000-0000-4000-a000-0000000000
 reset role;
 insert into public.workspace_members (workspace_id, user_id, role)
 values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-0000000000c2', 'client');
--- One member's open slots: at most half the quota. At 4000, X holds 550 registered and 1450 open
--- (A 450, C 500, G 500 again now G is back), C's half is 2000.
-update public.workspaces set storage_quota_bytes = 4000 where id = '00000000-0000-4000-c000-0000000000f1';
+-- One member's open slots: at most half the quota (at least one file of the size limit; ADR 0033).
+-- At 100 MiB the half is 50 MiB, above the 10 MiB limit. C holds 500 bytes open (q7) and reserves
+-- four more slots of 10 MiB.
+update public.workspaces set storage_quota_bytes = 104857600 where id = '00000000-0000-4000-c000-0000000000f1';
 set local role authenticated;
-select throws_ok($$ select pg_temp.slot('q8', '00000000-0000-4000-a000-00000000000c', 1501) $$,
-  'P0001', 'member_reservation_limit', 'C may not hold more than half the quota in open slots (500 + 1501 > 2000)');
-select lives_ok($$ select pg_temp.slot('q9', '00000000-0000-4000-a000-00000000000c', 1500) $$, 'C may hold exactly half (500 + 1500 = 2000)');
+select pg_temp.slot('q9a', '00000000-0000-4000-a000-00000000000c', 10485760);
+select pg_temp.slot('q9b', '00000000-0000-4000-a000-00000000000c', 10485760);
+select pg_temp.slot('q9c', '00000000-0000-4000-a000-00000000000c', 10485760);
+select pg_temp.slot('q9d', '00000000-0000-4000-a000-00000000000c', 10485760);
+select throws_ok($$ select pg_temp.slot('q8', '00000000-0000-4000-a000-00000000000c', 10485760) $$,
+  'P0001', 'member_reservation_limit', 'C may not hold more than half the quota in open slots (500 + 5 x 10 MiB > 50 MiB)');
+select lives_ok($$ select pg_temp.slot('q9', '00000000-0000-4000-a000-00000000000c', 10485260) $$, 'C may hold exactly half (500 + 4 x 10 MiB + 10485260 = 50 MiB)');
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select lives_ok($$ select pg_temp.slot('a3', '00000000-0000-4000-a000-00000000000a', 500) $$,
   'the owner can still reserve while a client holds half the quota');
 reset role;
-
+-- register_file counts the other current members' open reservations too, so they still hold.
+select pg_temp.put(pg_temp.path('a3'), '00000000-0000-4000-a000-00000000000a', 500);
+update public.workspaces set storage_quota_bytes =
+    (select sum(size_bytes) from public.files where workspace_id = '00000000-0000-4000-c000-0000000000f1')
+  + (select sum(s.declared_bytes) from private.upload_slots s
+       join public.workspace_members m on m.workspace_id = s.workspace_id and m.user_id = s.user_id
+      where s.workspace_id = '00000000-0000-4000-c000-0000000000f1' and s.registered_at is null and s.expires_at > now()
+        and s.object_path <> pg_temp.path('a3'))
+  + 499
+ where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select throws_ok($$ select public.register_file(pg_temp.path('a3')) $$, 'P0001', 'quota_exceeded',
+  'registering counts the other members'' open reservations: one byte short, refused');
+reset role;
+update public.workspaces set storage_quota_bytes = storage_quota_bytes + 1 where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select lives_ok($$ select public.register_file(pg_temp.path('a3')) $$,
+  'with the byte back, a3 registers and every open reservation still fits');
+reset role;
 -- Helpers -------------------------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select results_eq($$ select * from private.open_upload_paths() order by 1 $$,
-  $$ select path from slots where name in ('q5', 'q7', 'q9') order by 1 $$,
+  $$ select path from slots where name in ('q5', 'q7', 'q9', 'q9a', 'q9b', 'q9c', 'q9d') order by 1 $$,
   'open_upload_paths gives C only their open, unexpired slots');
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select results_eq($$ select * from private.deletable_object_ids() order by 1 $$,
@@ -678,6 +707,53 @@ select results_eq($$ select * from private.deletable_object_ids() $$,
   $$ select f.object_id from public.files f where f.object_path = pg_temp.path('q3') $$,
   'deletable_object_ids gives client G only their own registered upload (q3)');
 reset role;
+
+-- A small quota: one file of the size limit is always allowed, even above half the quota.
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where workspace_id = '00000000-0000-4000-c000-0000000000f1' and registered_at is null;
+update public.workspaces set storage_quota_bytes =
+  (select sum(size_bytes) from public.files where workspace_id = '00000000-0000-4000-c000-0000000000f1') + 10485760 where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select lives_ok($$ select pg_temp.slot('a4', '00000000-0000-4000-a000-00000000000a', 10485760) $$,
+  'with room for exactly one 10 MiB file, the owner may reserve it, though that is over half the quota');
+reset role;
+-- Without the bucket's size limit start_upload stops rather than letting any size through.
+update storage.buckets set file_size_limit = null where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-00000000000a', 1) $$, 'P0001',
+  'deliverables bucket or its file_size_limit is missing', 'start_upload stops when the bucket has no size limit');
+reset role;
+update storage.buckets set file_size_limit = 10485760 where id = 'deliverables';
+-- Upload slot rows keep the cap history, so a project with slot rows can't be deleted.
+insert into public.projects (id, workspace_id, name) values ('00000000-0000-4000-d000-0000000000f9', '00000000-0000-4000-c000-0000000000f1', 'P9');
+set local role authenticated;
+select pg_temp.slot('p9', '00000000-0000-4000-a000-00000000000a', 0, '00000000-0000-4000-d000-0000000000f9');
+select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f9' $$, '23503', null,
+  'owner A cannot delete a project whose upload slots the caps still count');
+reset role;
+-- register_file, like start_upload, counts only current members' open reservations.
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where workspace_id = '00000000-0000-4000-c000-0000000000f1' and registered_at is null;
+set local role authenticated;
+select pg_temp.slot('g5', '00000000-0000-4000-a000-0000000000c2', 500);
+reset role;
+delete from public.workspace_members where user_id = '00000000-0000-4000-a000-0000000000c2';
+update public.workspaces set storage_quota_bytes =
+  (select sum(size_bytes) from public.files where workspace_id = '00000000-0000-4000-c000-0000000000f1') + 500 where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select pg_temp.slot('a6', '00000000-0000-4000-a000-00000000000a', 500);
+reset role;
+select pg_temp.put(pg_temp.path('a6'), '00000000-0000-4000-a000-00000000000a', 500);
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select lives_ok($$ select public.register_file(pg_temp.path('a6')) $$,
+  'registering ignores the open slot of G, removed from X: the file fills the quota exactly');
+reset role;
+-- Files keep their objects reachable, so a project with files can't be deleted (no cascade).
+delete from private.upload_slots where project_id = '00000000-0000-4000-d000-0000000000f1';
+select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f1' $$, '23503',
+  'update or delete on table "projects" violates foreign key constraint "files_project_id_workspace_id_fkey" on table "files"',
+  'a project with files cannot be deleted, even with no upload slots left');
 
 select * from finish();
 rollback;
