@@ -73,7 +73,7 @@ immutable
 set search_path = ''
 as $$
   select p is not null and char_length(p) between 1 and 200 and p = btrim(p) and p !~ '[[:cntrl:]]'
-     and p !~ '[­͏؀-؅؜۝܏࢐-࢑࣢ᅟ-ᅠ᠋-᠏​-‏ -‮⁠-⁤⁦-⁯ㅤ︀-️﻿ﾠ￹-￻\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F\U000E0100-\U000E01EF]';
+     and p !~ '[\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u115F-\u1160\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F\U000E0100-\U000E01EF]';
 $$;
 
 create table public.files (

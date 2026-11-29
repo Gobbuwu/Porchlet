@@ -116,6 +116,8 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: npm ci
+      - name: Migrations are ASCII only
+        run: scripts/ci/check-migrations-ascii.sh
       - name: Start the local database and apply migrations
         run: npx supabase db start
       - name: Record versions
