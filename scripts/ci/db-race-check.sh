@@ -24,6 +24,9 @@
 #  10. start_upload and register_file refuse repeatable read;
 #  11. register_file takes the workspace row lock before the slot row, the order start_upload uses
 #      (workspace, then the caller's old slots), so the two can't deadlock.
+#  12-17. start_upload, register_file and set_approval while an archive of the project, or the
+#      caller's removal from the workspace, is in progress: each call waits, then gets
+#      project_archived or not_allowed (they read membership and the project with a share lock).
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -293,5 +296,54 @@ check "register_file waits on the workspace lock, then finds the slot gone; no d
   "$([ "$waited" = waited ] && ! grep -q deadlock "$work/l1" "$work/l2" && grep -q not_allowed "$work/l2" && echo true)" \
   "$waited; session 1: $(tr '\n' ' ' <"$work/l1"); session 2: $(tr '\n' ' ' <"$work/l2")"
 sql "begin; set local storage.allow_delete_query = 'true'; delete from storage.objects where name = '$p3'; commit;" >/dev/null
+
+# 12-17. Session 1 (postgres) archives the project or removes the caller, holding its transaction
+# 2 seconds. Session 2 calls the RPC, whose plain checks still see the old rows: it must wait on
+# its share lock, then see the change. With plain reads it wouldn't wait and the write would go in.
+sql "update public.workspaces set storage_quota_bytes = 209715200 where id = '$ws';
+     delete from private.upload_slots where user_id = '$invitee';
+     insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
+       values ('00000000-0000-4000-e000-0000000000aa', '$ws', '$proj', '$ws/$proj/00000000-0000-4000-e000-0000000000aa',
+               gen_random_uuid(), 'd.pdf', 1, 'deliverable', '$owner')
+       on conflict (id) do nothing;" >/dev/null
+archive="update public.projects set status = 'archived' where id = '$proj';"
+remove="delete from public.workspace_members where workspace_id = '$ws' and user_id = '$invitee';"
+restore="update public.projects set status = 'active' where id = '$proj';
+         insert into public.workspace_members (workspace_id, user_id, role) values ('$ws', '$invitee', 'client')
+           on conflict do nothing;"
+n=12
+for change in archive remove; do
+  for rpc in start_upload register_file set_approval; do
+    case $rpc in
+      start_upload) call="select object_path from public.start_upload('$proj', 'late.pdf', 0);" ;;
+      register_file)
+        pr=$(slot "$invitee" "$proj" 0)
+        [[ $pr == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slot: $pr"; exit 1; }
+        put "$pr" "$invitee" 0
+        call="select public.register_file('$pr');" ;;
+      set_approval) call="select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" ;;
+    esac
+    if [ $change = archive ]; then sql1=$archive; want=project_archived; else sql1=$remove; want=not_allowed; fi
+    PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/z1" 2>&1 <<SQL &
+begin;
+$sql1
+select pg_sleep(2);
+commit;
+SQL
+    wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
+      || { echo "FAIL session 1 never reached its sleep"; exit 1; }
+    as_user "$invitee" "$call" 0 porchlet-race-s2 >"$work/z2" &
+    if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
+    wait
+    check "$n. $rpc during a $change in progress: waits, then gets $want" \
+      "$([ "$waited" = waited ] && grep -q "$want" "$work/z2" && echo true)" \
+      "$waited; session 2: $(tr '\n' ' ' <"$work/z2")"
+    sql "$restore" >/dev/null
+    n=$((n + 1))
+  done
+done
+sql "begin; set local storage.allow_delete_query = 'true';
+     delete from storage.objects where bucket_id = 'deliverables' and owner_id = '$invitee'; commit;
+     delete from public.approvals where user_id = '$invitee';" >/dev/null
 
 exit "$fail"
