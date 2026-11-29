@@ -1,6 +1,6 @@
 # 0030. The local Supabase ports sit below the ephemeral port range
 
-- Status: Accepted (2026-11-28, Gobbu chose it at 23:09 UTC after main's CI run 46198143917 at 9489000). Supersedes [ADR 0028](0028-reserve-supabase-ports-in-ci.md).
+- Status: Accepted (2026-11-28, Gobbu chose it at 23:09 UTC after main's CI run 46198143917 at 9489000). Supersedes [ADR 0028](0028-reserve-supabase-ports-in-ci.md). The check is amended by [ADR 0032](0032-port-check-fails-closed.md): a port already in use now fails it.
 
 ## Context
 
