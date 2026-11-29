@@ -59,13 +59,17 @@ $$;
 -- Tables -----------------------------------------------------------------------------------------
 
 -- A file name is shown to people and sent as the download name, never used in a path. Control
--- characters (CR, LF, NUL and the rest) are refused so a name can't break a header (M3.md T9).
+-- characters (CR, LF, NUL and the rest) are refused so a name can't break a header (M3.md T9),
+-- and so are the invisible format characters that reorder or hide text (bidi embeddings,
+-- overrides and isolates, zero-width characters, word joiners, the byte order mark), so the name
+-- people see is the name the file is saved under ("invoice<RLO>fdp.exe" shows as "invoiceexe.pdf").
 create function private.valid_file_name(p text) returns boolean
 language sql
 immutable
 set search_path = ''
 as $$
-  select p is not null and char_length(p) between 1 and 200 and p !~ '[[:cntrl:]]';
+  select p is not null and char_length(p) between 1 and 200 and p !~ '[[:cntrl:]]'
+     and p !~ '[\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]';
 $$;
 
 create table public.files (
@@ -73,6 +77,10 @@ create table public.files (
   workspace_id uuid not null,
   project_id uuid not null,
   object_path text not null unique,
+  -- The storage.objects row that was registered. An object stored at the same path later (the
+  -- upload token stays valid for 2 hours and isn't checked against RLS again, M3.md S6) has a new
+  -- id, so it isn't readable as this file (ADR 0033, measured).
+  object_id uuid not null unique,
   file_name text not null check (private.valid_file_name(file_name)),
   size_bytes bigint not null check (size_bytes >= 0), -- from storage.objects, not from the client
   kind text not null check (kind in ('deliverable', 'client_upload')),
@@ -151,54 +159,56 @@ as $$
    where s.user_id = (select auth.uid()) and s.registered_at is null and s.expires_at > now();
 $$;
 
--- Paths of registered files in workspaces the caller belongs to (M3.md D3.2: reads need a
--- registered file, so an object without a files row can't be read or signed by anyone).
-create function private.readable_object_paths() returns setof text
+-- Ids of the registered objects of files in workspaces the caller belongs to (M3.md D3.2: reads
+-- need a registered file, so an object without a files row, or stored at a file's path after it
+-- was registered, can't be read or signed by anyone).
+create function private.readable_object_ids() returns setof uuid
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select f.object_path from public.files f
+  select f.object_id from public.files f
    where f.workspace_id in (select private.member_workspace_ids());
 $$;
 
--- Paths of registered files the caller may delete: ones they uploaded, and any in workspaces they
--- own (M3.md T10). The same rule as files' delete policy. A delete only reaches rows the select
--- policy shows, so an uploader who left the workspace can't delete (tested; a membership check
--- here would be redundant and couldn't fail any test). Objects never registered aren't included:
--- Storage reads an object before removing it, so the select policy hides them (ADR 0033).
-create function private.deletable_object_paths() returns setof text
+-- Ids of the registered objects the caller may delete: files they uploaded, and any in workspaces
+-- they own (M3.md T10). The same rule as files' delete policy. A delete only reaches rows the
+-- select policy shows, so an uploader who left the workspace can't delete (tested; a membership
+-- check here would be redundant and couldn't fail any test). Objects never registered aren't
+-- included: Storage reads an object before removing it, so the select policy hides them (ADR 0033).
+create function private.deletable_object_ids() returns setof uuid
 language sql
 stable
 security definer
 set search_path = ''
 as $$
-  select f.object_path from public.files f
+  select f.object_id from public.files f
    where f.uploaded_by = (select auth.uid()) or f.workspace_id in (select private.owner_workspace_ids());
 $$;
 
 -- valid_file_name is used only by check constraints and the functions below, which run as postgres.
 revoke all on function private.valid_file_name(text), private.open_upload_paths(),
-  private.readable_object_paths(), private.deletable_object_paths() from public, anon, authenticated;
-grant execute on function private.open_upload_paths(), private.readable_object_paths(),
-  private.deletable_object_paths() to authenticated;
+  private.readable_object_ids(), private.deletable_object_ids() from public, anon, authenticated;
+grant execute on function private.open_upload_paths(), private.readable_object_ids(),
+  private.deletable_object_ids() to authenticated;
 
 -- Policies (all permissive, to authenticated) ----------------------------------------------------
 
 create policy files_select_member on public.files
   for select to authenticated
   using (workspace_id in (select private.member_workspace_ids()));
--- The uploader or an owner of the workspace (M3.md T10), and only once the object is gone. The
--- select policy limits a delete to members' rows, so an uploader who left can't delete. Storage removes an object only while its row makes it readable, so the object
--- is removed first (through the Storage API with the user's session) and the row after; this
--- rule makes that order the only one, so no delete can leave an object nobody can remove
--- (ADR 0033). A member can read every registered object of their workspace, so `not in` sees it.
+-- The uploader or an owner of the workspace (M3.md T10), and only once the registered object is
+-- gone. The select policy limits a delete to members' rows, so an uploader who left can't
+-- delete. Storage removes an object only while its row makes it readable, so the object is
+-- removed first (through the Storage API with the user's session) and the row after; this rule
+-- makes that order the only one, so no delete can leave an object nobody can remove (ADR 0033).
+-- A member can read every registered object of their workspace, so `not in` sees it.
 create policy files_delete_uploader_or_owner on public.files
   for delete to authenticated
   using (
     (uploaded_by = (select auth.uid()) or workspace_id in (select private.owner_workspace_ids()))
-    and object_path not in (select o.name from storage.objects o where o.bucket_id = 'deliverables'));
+    and object_id not in (select o.id from storage.objects o where o.bucket_id = 'deliverables'));
 
 create policy approvals_select_member on public.approvals
   for select to authenticated
@@ -208,13 +218,13 @@ create policy approvals_select_member on public.approvals
 -- overwritten, moved or upserted. No policy for anon.
 create policy deliverables_select_registered on storage.objects
   for select to authenticated
-  using (bucket_id = 'deliverables' and name in (select private.readable_object_paths()));
+  using (bucket_id = 'deliverables' and id in (select private.readable_object_ids()));
 create policy deliverables_insert_open_slot on storage.objects
   for insert to authenticated
   with check (bucket_id = 'deliverables' and name in (select private.open_upload_paths()));
 create policy deliverables_delete_allowed on storage.objects
   for delete to authenticated
-  using (bucket_id = 'deliverables' and name in (select private.deletable_object_paths()));
+  using (bucket_id = 'deliverables' and id in (select private.deletable_object_ids()));
 
 -- Functions the app calls (RPC) ------------------------------------------------------------------
 -- security definer, empty search_path, execute for authenticated only. Errors as in M2: P0001
@@ -272,6 +282,7 @@ begin
 
   v_used := (select coalesce(sum(f.size_bytes), 0) from public.files f where f.workspace_id = v_ws)
           + (select coalesce(sum(s.declared_bytes), 0) from private.upload_slots s
+               join public.workspace_members m on m.workspace_id = s.workspace_id and m.user_id = s.user_id
               where s.workspace_id = v_ws and s.registered_at is null and s.expires_at > now());
   if v_used + p_size_bytes > v_quota then
     raise exception 'quota_exceeded' using errcode = 'P0001';
@@ -287,10 +298,13 @@ begin
 end;
 $$;
 
--- After the upload, the uploader registers the file. The size comes from storage.objects, the kind
--- from the caller's role, the name from the slot. The slot row is locked first, so two calls for
--- one slot run one after the other; the workspace row lock makes two registrations at the quota
--- edge count one after the other (M3.md T6). Returns the file id.
+-- After the upload, the uploader registers the file. The size and object id come from
+-- storage.objects, the kind from the caller's role, the name from the slot. The stored size may
+-- not exceed the size declared to start_upload, so a slot's reservation holds. Locks are taken
+-- workspace row first, then the slot row, the same order as start_upload (which locks the
+-- workspace, then deletes the caller's old slots), so the two can't deadlock; the workspace lock
+-- also makes two registrations at the quota edge count one after the other (M3.md T6). Returns
+-- the file id.
 create function public.register_file(p_object_path text) returns uuid
 language plpgsql
 security definer
@@ -300,7 +314,9 @@ declare
   v_uid uuid := (select auth.uid());
   v_slot record;
   v_role text;
+  v_ws uuid;
   v_size bigint;
+  v_object uuid;
   v_quota bigint;
 begin
   if v_uid is null then
@@ -309,7 +325,14 @@ begin
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'register_file needs read committed, not %', current_setting('transaction_isolation');
   end if;
-  select s.id, s.workspace_id, s.project_id, s.file_name, s.expires_at, s.registered_at into v_slot
+  select s.workspace_id into v_ws from private.upload_slots s
+   where s.object_path = p_object_path and s.user_id = v_uid;
+  if v_ws is null then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  select w.storage_quota_bytes into v_quota from public.workspaces w where w.id = v_ws for no key update;
+  select s.id, s.workspace_id, s.project_id, s.file_name, s.declared_bytes, s.expires_at, s.registered_at
+    into v_slot
     from private.upload_slots s
    where s.object_path = p_object_path and s.user_id = v_uid
      for update;
@@ -331,22 +354,23 @@ begin
     raise exception 'project_archived' using errcode = 'P0001';
   end if;
 
-  select (o.metadata ->> 'size')::bigint into v_size
+  select (o.metadata ->> 'size')::bigint, o.id into v_size, v_object
     from storage.objects o
    where o.bucket_id = 'deliverables' and o.name = p_object_path and o.owner_id = v_uid::text;
   if v_size is null then
     raise exception 'upload_missing' using errcode = 'P0001';
   end if;
+  if v_size > v_slot.declared_bytes then
+    raise exception 'upload_larger_than_declared' using errcode = 'P0001';
+  end if;
 
-  select w.storage_quota_bytes into v_quota from public.workspaces w
-   where w.id = v_slot.workspace_id for no key update;
   if (select coalesce(sum(f.size_bytes), 0) from public.files f
        where f.workspace_id = v_slot.workspace_id) + v_size > v_quota then
     raise exception 'quota_exceeded' using errcode = 'P0001';
   end if;
 
-  insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by)
-  values (v_slot.id, v_slot.workspace_id, v_slot.project_id, p_object_path, v_slot.file_name, v_size,
+  insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
+  values (v_slot.id, v_slot.workspace_id, v_slot.project_id, p_object_path, v_object, v_slot.file_name, v_size,
           case v_role when 'owner' then 'deliverable' else 'client_upload' end, v_uid);
   update private.upload_slots set registered_at = now() where id = v_slot.id;
   return v_slot.id;
@@ -375,6 +399,10 @@ begin
   end if;
   if v_kind <> 'deliverable' then
     raise exception 'not_a_deliverable' using errcode = 'P0001';
+  end if;
+  if (select p.status from public.files f join public.projects p on p.id = f.project_id
+       where f.id = p_file_id) <> 'active' then
+    raise exception 'project_archived' using errcode = 'P0001';
   end if;
   if p_decision is null or p_decision not in ('approved', 'changes_requested') then
     raise exception 'invalid_decision' using errcode = 'P0001';

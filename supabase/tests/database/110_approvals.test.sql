@@ -2,7 +2,7 @@
 -- one current decision per client per file).
 -- Covers: public.approvals
 begin;
-select plan(31);
+select plan(32);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -26,16 +26,16 @@ insert into public.projects (id, workspace_id, name) values
   ('00000000-0000-4000-d000-0000000000f2', '00000000-0000-4000-c000-0000000000f2', 'PY');
 -- F1: A's deliverable in X; F2: C's own upload in X; F3: B's deliverable in Y. Rows are made
 -- directly here (register_file is tested in 100_files.test.sql).
-insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by) values
+insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by) values
   ('00000000-0000-4000-e000-0000000000f1', '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1',
    '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-0000000000f1',
-   'design.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a'),
+   gen_random_uuid(), 'design.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a'),
   ('00000000-0000-4000-e000-0000000000f2', '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1',
    '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-0000000000f2',
-   'brief.pdf', 1, 'client_upload', '00000000-0000-4000-a000-00000000000c'),
+   gen_random_uuid(), 'brief.pdf', 1, 'client_upload', '00000000-0000-4000-a000-00000000000c'),
   ('00000000-0000-4000-e000-0000000000f3', '00000000-0000-4000-c000-0000000000f2', '00000000-0000-4000-d000-0000000000f2',
    '00000000-0000-4000-c000-0000000000f2/00000000-0000-4000-d000-0000000000f2/00000000-0000-4000-e000-0000000000f3',
-   'y.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000b');
+   gen_random_uuid(), 'y.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000b');
 
 create function pg_temp.login(p uuid) returns void language sql as $$
   select set_config('request.jwt.claims',
@@ -99,6 +99,15 @@ select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-00000000
   'P0001', 'invalid_decision', 'a missing decision is refused');
 select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', repeat('x', 2001)) $$,
   'P0001', 'comment_too_long', 'a comment over 2000 characters is refused');
+reset role;
+update public.projects set status = 'archived' where id = '00000000-0000-4000-d000-0000000000f1';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'changes_requested', null) $$,
+  'P0001', 'project_archived', 'no decisions on a deliverable in an archived project');
+reset role;
+update public.projects set status = 'active' where id = '00000000-0000-4000-d000-0000000000f1';
+set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000d');
 select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', null) $$,
   '42501', 'not_allowed', 'D, client of Y, cannot approve X''s deliverable');

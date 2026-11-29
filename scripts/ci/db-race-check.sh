@@ -21,7 +21,9 @@
 #   9. two parallel start_upload calls by one user in two workspaces with 29 slots made this hour:
 #      exactly one gets a slot, the other gets hourly_upload_limit (only the per-user lock orders
 #      them);
-#  10. start_upload and register_file refuse repeatable read.
+#  10. start_upload and register_file refuse repeatable read;
+#  11. register_file takes the workspace row lock before the slot row, the order start_upload uses
+#      (workspace, then the caller's old slots), so the two can't deadlock.
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -199,10 +201,10 @@ check "withdrawing an invitation while it is accepted waits, then deletes nothin
   "$([ "$waited" = waited ] && [ "$joined" = 1 ] && [ "$kept" = 1 ] && grep -qx 'deleted=0' "$work/w2" && echo true)" \
   "$waited joined=$joined kept=$kept; session 1: $(tr '\n' ' ' <"$work/w1"); session 2: $(tr '\n' ' ' <"$work/w2")"
 
-# 7. Two registrations at once at the quota edge. The workspace holds 1000 bytes; the owner's and
-# invitee's 600-byte uploads each fit alone, not together. The slots are made with their sizes
-# declared as 0 so start_upload's reservation doesn't decide; only register_file's lock can.
-sql "update public.workspaces set storage_quota_bytes = 1000 where id = '$ws';
+# 7. Two registrations at once at the quota edge. The owner's and invitee's 600-byte slots are
+# made while the workspace holds 2000 bytes, then its quota drops to 1000, so the uploads each fit
+# alone, not together, and only register_file's lock keeps the count in order.
+sql "update public.workspaces set storage_quota_bytes = 2000 where id = '$ws';
      insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'race'), ('$proj2', '$ws2', 'race 2');
      insert into public.workspace_members (workspace_id, user_id, role) values ('$ws2', '$invitee', 'client')
        on conflict do nothing;" >/dev/null
@@ -213,7 +215,8 @@ put() { # $1 path, $2 owner, $3 size
   sql "insert into storage.objects (bucket_id, name, owner_id, metadata)
        values ('deliverables', '$1', '$2', '{\"size\": $3}');" >/dev/null
 }
-p1=$(slot "$owner" "$proj" 0); p2=$(slot "$invitee" "$proj" 0)
+p1=$(slot "$owner" "$proj" 600); p2=$(slot "$invitee" "$proj" 600)
+sql "update public.workspaces set storage_quota_bytes = 1000 where id = '$ws';" >/dev/null
 [[ $p1 == "$ws/$proj/"* && $p2 == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slots: $p1 $p2"; exit 1; }
 put "$p1" "$owner" 600; put "$p2" "$invitee" 600
 waited=$(race "$owner" "select 'registered' from public.register_file('$p1');" \
@@ -264,5 +267,31 @@ SQL
   check "$fn refuses repeatable read" \
     "$(grep -q "$fn needs read committed, not repeatable read" <<<"$rr" && echo true)" "$rr"
 done
+
+# 11. Lock order. Session 1 stands in for start_upload: it takes the workspace row lock, holds it
+# 2 seconds, then deletes one of the caller's slots (as start_upload's cleanup does). Session 2
+# registers that slot. With the slot locked first, session 2 would hold the slot and wait for the
+# workspace while session 1 waits for the slot: a deadlock. Locking the workspace first, session 2
+# waits, then finds the slot gone.
+sql "delete from private.upload_slots where user_id = '$invitee';" >/dev/null # check 9 left the hourly cap full
+p3=$(slot "$invitee" "$proj" 0)
+[[ $p3 == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slot: $p3"; exit 1; }
+put "$p3" "$invitee" 0
+PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/l1" 2>&1 <<SQL &
+begin;
+select 1 from public.workspaces where id = '$ws' for no key update;
+select pg_sleep(2);
+delete from private.upload_slots where object_path = '$p3';
+commit;
+SQL
+wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
+  || { echo "FAIL session 1 never reached its sleep"; exit 1; }
+as_user "$invitee" "select public.register_file('$p3');" 0 porchlet-race-s2 >"$work/l2" &
+if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
+wait
+check "register_file waits on the workspace lock, then finds the slot gone; no deadlock" \
+  "$([ "$waited" = waited ] && ! grep -q deadlock "$work/l1" "$work/l2" && grep -q not_allowed "$work/l2" && echo true)" \
+  "$waited; session 1: $(tr '\n' ' ' <"$work/l1"); session 2: $(tr '\n' ' ' <"$work/l2")"
+sql "begin; set local storage.allow_delete_query = 'true'; delete from storage.objects where name = '$p3'; commit;" >/dev/null
 
 exit "$fail"

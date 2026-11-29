@@ -25,13 +25,14 @@ insert into public.projects (id, workspace_id, name)
   select ('00000000-0000-4000-d000-' || lpad(g::text, 12, '0'))::uuid,
          ('00000000-0000-4000-c000-' || lpad(g::text, 12, '0'))::uuid, 'p'
     from generate_series(1, 1000) g;
-insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by)
-  select f.id, f.workspace_id, f.project_id, f.workspace_id || '/' || f.project_id || '/' || f.id, 'f.pdf', 1,
-         'deliverable', f.created_by
-    from (select gen_random_uuid() id, p.workspace_id, p.id project_id, w.created_by
+insert into storage.objects (id, bucket_id, name, owner_id, metadata)
+  select f.object_id, 'deliverables', f.workspace_id || '/' || f.project_id || '/' || f.id, f.created_by::text, '{"size": 1}'
+    from (select gen_random_uuid() id, gen_random_uuid() object_id, p.workspace_id, p.id project_id, w.created_by
             from public.projects p join public.workspaces w on w.id = p.workspace_id, generate_series(1, 20)) f;
-insert into storage.objects (bucket_id, name, owner_id, metadata)
-  select 'deliverables', f.object_path, f.uploaded_by::text, '{"size": 1}' from public.files f;
+insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
+  select split_part(o.name, '/', 3)::uuid, split_part(o.name, '/', 1)::uuid, split_part(o.name, '/', 2)::uuid,
+         o.name, o.id, 'f.pdf', 1, 'deliverable', o.owner_id::uuid
+    from storage.objects o where o.bucket_id = 'deliverables';
 insert into public.approvals (file_id, user_id, decision)
   select f.id, '00000000-0000-4000-b000-000000000001', 'approved'
     from public.files f where f.workspace_id <> '00000000-0000-4000-c000-000000000001';
@@ -83,6 +84,7 @@ create function private.perf_is_member_path(p text) returns boolean language sql
   set search_path = '' as $$
   select exists (select 1 from public.workspace_members m join public.files f on f.object_path = p
                   where m.workspace_id::text = (storage.foldername(p))[1] and m.user_id = (select auth.uid())); $$;
+-- (Measured on the path; the migration matches on the object id, which costs the same per row.)
 grant execute on function private.perf_is_member_path(text) to authenticated;
 alter policy deliverables_select_registered on storage.objects
   using (bucket_id = 'deliverables' and private.perf_is_member_path(name));

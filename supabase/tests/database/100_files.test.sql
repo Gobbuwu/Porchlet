@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(113);
+select plan(122);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -91,26 +91,33 @@ select is_empty(
       where c.oid in ('public.files'::regclass, 'private.upload_slots'::regclass) and not c.relrowsecurity $$,
   'row level security is on for files and upload_slots');
 select throws_ok(
-  $$ insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by)
+  $$ insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
      values ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-c000-0000000000f1',
              '00000000-0000-4000-d000-0000000000f2',
              '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f2/00000000-0000-4000-e000-000000000001',
-             'x.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
+             gen_random_uuid(), 'x.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
   '23503', null, 'a file row cannot name a project of another workspace (composite foreign key)');
 select throws_ok(
-  $$ insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by)
+  $$ insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
      values ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-c000-0000000000f1',
              '00000000-0000-4000-d000-0000000000f1',
              '00000000-0000-4000-c000-0000000000f2/00000000-0000-4000-d000-0000000000f2/00000000-0000-4000-e000-000000000001',
-             'x.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
+             gen_random_uuid(), 'x.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
   '23514', null, 'a file row''s path must be made of its own workspace, project and id');
 select throws_ok(
-  $$ insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by)
+  $$ insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
      values ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-c000-0000000000f1',
              '00000000-0000-4000-d000-0000000000f1',
              '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-000000000001',
-             e'x\r\nSet-Cookie: a=b', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
+             gen_random_uuid(), e'x\r\nSet-Cookie: a=b', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
   '23514', null, 'a file name with CR or LF is rejected');
+select throws_ok(
+  $$ insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
+     values ('00000000-0000-4000-e000-000000000001', '00000000-0000-4000-c000-0000000000f1',
+             '00000000-0000-4000-d000-0000000000f1',
+             '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-000000000001',
+             gen_random_uuid(), e'invoice\u202Efdp.exe', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
+  '23514', null, 'a file name with a right-to-left override is rejected');
 
 -- Policies and grants -----------------------------------------------------------------------------
 select results_eq(
@@ -139,8 +146,8 @@ select ok(not has_table_privilege('authenticated', 'private.upload_slots', 'sele
   'authenticated has no privileges on private.upload_slots');
 select is_empty(
   $$ select p.oid::regprocedure::text from pg_proc p
-      where p.oid in ('private.open_upload_paths()'::regprocedure, 'private.readable_object_paths()'::regprocedure,
-                      'private.deletable_object_paths()'::regprocedure,
+      where p.oid in ('private.open_upload_paths()'::regprocedure, 'private.readable_object_ids()'::regprocedure,
+                      'private.deletable_object_ids()'::regprocedure,
                       'public.start_upload(uuid,text,bigint)'::regprocedure,
                       'public.register_file(text)'::regprocedure, 'public.set_approval(uuid,text,text)'::regprocedure)
         and (not p.prosecdef or p.proconfig is distinct from array['search_path=""']) $$,
@@ -177,6 +184,8 @@ select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0
   'P0001', 'invalid_file_name', 'a file name over 200 characters is refused');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', e'a\nb.pdf', 1) $$,
   'P0001', 'invalid_file_name', 'a file name with a line break is refused');
+select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', e'a\u200Bb.pdf', 1) $$,
+  'P0001', 'invalid_file_name', 'a file name with a zero-width space is refused');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', 'a.pdf', 10485761) $$,
   'P0001', 'file_too_large', 'a file over the bucket''s 10 MiB limit is refused');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', 'a.pdf', -1) $$,
@@ -303,6 +312,9 @@ select results_eq(
             ((select file_id from slots where name = 'a1'), 'a1.pdf'::text, 10::bigint, 'deliverable'::text,
              '00000000-0000-4000-a000-00000000000a'::uuid) $$,
   'the rows take the id and name from the slot, the size from storage, the kind from the role, the uploader from the JWT');
+select is((select count(*)::int from public.files f join storage.objects o on o.id = f.object_id and o.name = f.object_path
+            where f.object_path in (pg_temp.path('c1'), pg_temp.path('a1'))), 2,
+  'each row records the id of the object that was registered');
 select is((select count(*)::int from private.upload_slots
             where id in (select file_id from slots where name in ('c1', 'a1')) and registered_at is not null), 2,
   'registering closes both slots');
@@ -355,7 +367,7 @@ select is_empty($$ select 1 from storage.objects where bucket_id = 'deliverables
 select pg_temp.login('00000000-0000-4000-a000-00000000000e');
 select is_empty($$ select 1 from storage.objects where bucket_id = 'deliverables' $$, 'outsider E reads no object');
 select is_empty($$ select 1 from public.files $$, 'outsider E sees no file row');
-select is_empty($$ select * from private.readable_object_paths() $$, 'readable_object_paths is empty for E');
+select is_empty($$ select * from private.readable_object_ids() $$, 'readable_object_ids is empty for E');
 select pg_temp.login(null);
 select is_empty($$ select 1 from storage.objects where bucket_id = 'deliverables' $$, 'a JWT with no sub reads no object');
 reset role;
@@ -368,11 +380,11 @@ reset role;
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select throws_ok(
-  $$ insert into public.files (id, workspace_id, project_id, object_path, file_name, size_bytes, kind, uploaded_by)
+  $$ insert into public.files (id, workspace_id, project_id, object_path, object_id, file_name, size_bytes, kind, uploaded_by)
      values ('00000000-0000-4000-e000-000000000002', '00000000-0000-4000-c000-0000000000f1',
              '00000000-0000-4000-d000-0000000000f1',
              '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-000000000002',
-             'forged.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
+             gen_random_uuid(), 'forged.pdf', 1, 'deliverable', '00000000-0000-4000-a000-00000000000a') $$,
   '42501', null, 'files cannot be inserted directly, even by the owner');
 select throws_ok($$ update public.files set size_bytes = 0 $$, '42501', null, 'size_bytes cannot be changed');
 select throws_ok($$ update public.files set kind = 'deliverable' $$, '42501', null, 'kind cannot be changed');
@@ -462,6 +474,28 @@ select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d
 insert into public.workspace_members (workspace_id, user_id, role)
 values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-00000000000c', 'client');
 
+-- An object stored at a registered file's path after registration is not that file -------------
+-- (the upload token stays valid for 2 hours and Storage doesn't check RLS again, M3.md S6).
+select pg_temp.slot('c7', '00000000-0000-4000-a000-00000000000c');
+reset role;
+select pg_temp.put(pg_temp.path('c7'), '00000000-0000-4000-a000-00000000000c', 10);
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select public.register_file(pg_temp.path('c7'));
+select results_eq($$ delete from storage.objects where name = pg_temp.path('c7') returning name $$,
+  $$ select path from slots where name = 'c7' $$, 'C removes their registered object');
+reset role;
+select pg_temp.put(pg_temp.path('c7'), '00000000-0000-4000-a000-00000000000c', 99999);
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select is_empty($$ select 1 from storage.objects where name = pg_temp.path('c7') $$,
+  'owner A cannot read a new object stored at the registered path (it has another id)');
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select results_eq($$ delete from public.files where object_path = pg_temp.path('c7') returning file_name $$,
+  $$ values ('c7.pdf') $$, 'the row is still deletable, since its registered object is gone');
+reset role;
+delete from storage.objects where name = pg_temp.path('c7');
+
 -- Caps and quota --------------------------------------------------------------------------------------
 -- G has made 1 slot (g1). 29 more this hour reach the cap of 30; one from 3 hours ago is cleared.
 insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at)
@@ -493,16 +527,24 @@ select throws_ok($$ select pg_temp.slot('q2', '00000000-0000-4000-a000-000000000
 select lives_ok($$ select pg_temp.slot('q3', '00000000-0000-4000-a000-00000000000c', 80) $$,
   '80 more bytes fit exactly (20 + 900 + 80 = 1000)');
 reset role;
--- q1's object turns out bigger than declared: registering checks the real size.
-select pg_temp.put(pg_temp.path('q1'), '00000000-0000-4000-a000-00000000000c', 981);
+-- q1's object turns out bigger than declared: refused, so the reservations of others hold.
+select pg_temp.put(pg_temp.path('q1'), '00000000-0000-4000-a000-00000000000c', 901);
 select pg_temp.put(pg_temp.path('q3'), '00000000-0000-4000-a000-00000000000c', 80);
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
-select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'quota_exceeded',
-  'registering checks the stored size: 20 + 981 is over 1000');
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'upload_larger_than_declared',
+  'an object of 901 bytes cannot be registered on a 900-byte slot');
 select lives_ok($$ select public.register_file(pg_temp.path('q3')) $$, 'q3 registers: 20 + 80 = 100');
 reset role;
 update storage.objects set metadata = jsonb_set(metadata, '{size}', '900') where name = pg_temp.path('q1');
+-- The quota was lowered after q1 started: registering checks the stored size against it.
+update public.workspaces set storage_quota_bytes = 999 where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'quota_exceeded',
+  'registering checks the stored size against the quota: 100 + 900 is over 999');
+reset role;
+update public.workspaces set storage_quota_bytes = 1000 where id = '00000000-0000-4000-c000-0000000000f1';
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select lives_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'q1 at 900 bytes registers: 100 + 900 = 1000');
@@ -511,19 +553,34 @@ select throws_ok($$ select pg_temp.slot('q4', '00000000-0000-4000-a000-000000000
 select lives_ok($$ select pg_temp.slot('q5', '00000000-0000-4000-a000-00000000000c', 0) $$,
   'a 0-byte file still fits a full workspace');
 reset role;
+-- A removed member's open slot no longer reserves quota.
+update public.workspaces set storage_quota_bytes = 1500 where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select pg_temp.slot('g2', '00000000-0000-4000-a000-0000000000c2', 500);
+select throws_ok($$ select pg_temp.slot('q6', '00000000-0000-4000-a000-00000000000c', 1) $$,
+  'P0001', 'quota_exceeded', 'G''s open 500-byte slot fills the 1500-byte quota');
+reset role;
+delete from public.workspace_members where user_id = '00000000-0000-4000-a000-0000000000c2';
+set local role authenticated;
+select lives_ok($$ select pg_temp.slot('q7', '00000000-0000-4000-a000-00000000000c', 500) $$,
+  'once G is removed, their open slot no longer counts against the quota');
+reset role;
+insert into public.workspace_members (workspace_id, user_id, role)
+values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-0000000000c2', 'client');
 
 -- Helpers -------------------------------------------------------------------------------------------
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
-select results_eq($$ select * from private.open_upload_paths() $$, $$ select path from slots where name = 'q5' $$,
-  'open_upload_paths gives C only their open, unexpired slot');
+select results_eq($$ select * from private.open_upload_paths() order by 1 $$,
+  $$ select path from slots where name in ('q5', 'q7') order by 1 $$,
+  'open_upload_paths gives C only their open, unexpired slots');
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
-select results_eq($$ select * from private.deletable_object_paths() order by 1 $$,
-  $$ select f.object_path from public.files f order by 1 $$,
-  'deletable_object_paths gives owner A every registered file in X');
+select results_eq($$ select * from private.deletable_object_ids() order by 1 $$,
+  $$ select f.object_id from public.files f order by 1 $$,
+  'deletable_object_ids gives owner A every registered file in X');
 select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
-select is_empty($$ select * from private.deletable_object_paths() $$,
-  'deletable_object_paths gives client G nothing (G has registered nothing)');
+select is_empty($$ select * from private.deletable_object_ids() $$,
+  'deletable_object_ids gives client G nothing (G has registered nothing)');
 reset role;
 
 select * from finish();

@@ -34,8 +34,8 @@ select results_eq(
   $$ select p.oid::regprocedure::text
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute') order by 1 $$,
-  $$ values ('private.co_member_ids()'), ('private.deletable_object_paths()'), ('private.member_workspace_ids()'),
-            ('private.open_upload_paths()'), ('private.owner_workspace_ids()'), ('private.readable_object_paths()') $$,
+  $$ values ('private.co_member_ids()'), ('private.deletable_object_ids()'), ('private.member_workspace_ids()'),
+            ('private.open_upload_paths()'), ('private.owner_workspace_ids()'), ('private.readable_object_ids()') $$,
   'authenticated can execute only the six policy helpers in private (three from M2, three from M3)');
 -- With usage on private, a grant on a private table or sequence would take effect, so none may exist.
 select is_empty(
