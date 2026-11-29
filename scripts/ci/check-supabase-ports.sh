@@ -8,8 +8,8 @@
 # below the range (2432x), where no automatic pick lands, and this check keeps it that way: a port
 # added later inside the range fails here, before `supabase start`.
 #
-# The ports come from every uncommented `port = ...` or `<name>_port = ...` line in
-# supabase/config.toml. A value that isn't a plain number (such as "env(...)") fails, since the
+# The ports come from every uncommented `port` or `<name>_port` key in supabase/config.toml.
+# A value that isn't a plain port number (such as "env(...)") fails, since the
 # check can't know the port it stands for. On Linux, /proc must be readable: without it the check
 # fails instead of passing unchecked.
 # Usage: scripts/ci/check-supabase-ports.sh [config.toml]   (reads /proc only, no sudo)
@@ -20,18 +20,35 @@ config=${1:-supabase/config.toml}
 
 fail=0
 ports=()
-# Every port key, whatever its value: a line the number pattern below can't read fails rather
-# than being left out (ADR 0030).
-while IFS= read -r line; do
-  value=$(sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]*(#.*)?$//' <<<"$line")
-  if [[ $value =~ ^[0-9]+$ ]]; then
-    ports+=("$((10#$value))")
+# Every port key, whatever its value or spelling (`port`, `<name>_port`, dotted or quoted keys, in an
+# inline table): a value that isn't a port number from 1 to 65535 fails rather than being left out
+# (ADR 0032). Remote ports (`[auth.email.smtp]`) are checked too, which can only fail, never pass.
+while read -r kind rest; do
+  if [ "$kind" = PORT ]; then
+    ports+=("$rest")
   else
-    echo "FAIL: can't read the port in '$line' ($config); write it as a plain number (ADR 0030)"
+    echo "FAIL: can't read the port in '$rest' ($config); write it as a plain number from 1 to 65535 (ADR 0032)"
     fail=1
   fi
-done < <(grep -E '^[[:space:]]*([a-z0-9_]+_)?port[[:space:]]*=' "$config" || true)
-[ "${#ports[@]}" -gt 0 ] || [ "$fail" = 1 ] || { echo "FAIL: no ports found in $config"; exit 1; }
+done < <(awk '
+  function trim(x) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", x); return x }
+  { line = trim($0) }
+  line == "" || line ~ /^#/ { next }
+  line ~ /^\[/ { section = tolower(line); gsub(/[][[:space:]"'\'']/, "", section); next }
+  {
+    eq = index(line, "="); if (!eq) next
+    key = tolower(substr(line, 1, eq - 1)); gsub(/[[:space:]"'\'']/, "", key)
+    value = trim(substr(line, eq + 1)); sub(/[[:space:]]*#.*$/, "", value)
+    last = key; sub(/.*\./, "", last)
+    if (last ~ /^([a-z0-9_]+_)?port$/) {
+      if (value ~ /^[0-9][0-9]?[0-9]?[0-9]?[0-9]?$/ && value + 0 >= 1 && value + 0 <= 65535) print "PORT", value + 0
+      else print "BAD", line
+    } else if (value ~ /^\{/ && tolower(value) ~ /[{,[:space:]"'\'']([a-z0-9_]+_)?port["'\'']?[[:space:]]*=/) print "BAD", line
+  }' "$config")
+if [ "${#ports[@]}" = 0 ]; then
+  [ "$fail" = 1 ] || echo "FAIL: no ports found in $config"
+  exit 1
+fi
 mapfile -t ports < <(printf '%s\n' "${ports[@]}" | sort -un)
 
 # macOS and Windows hand out 49152-65535, above every configured port, so only Linux needs checking.
@@ -85,6 +102,10 @@ done
 [ "$waited" -gt 0 ] && echo "Waited ${waited} s for TIME_WAIT"
 while read -r file port state; do
   [ -n "$file" ] || continue
+  if [ "$state" = 06 ] && [ "$waited" -lt 75 ]; then
+    echo "Note: port $port in TIME_WAIT ($file), not waited for since another port already fails"
+    continue
+  fi
   echo "FAIL: port $port is already in use ($file, TCP state $state), so supabase start can't bind it; free it first (a local stack that is still running: npx supabase stop)"
   fail=1
 done <<<"$sockets"
