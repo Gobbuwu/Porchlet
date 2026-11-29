@@ -595,7 +595,7 @@ insert into private.upload_slots (id, workspace_id, project_id, user_id, object_
   select g.id, '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1',
          '00000000-0000-4000-a000-0000000000c2',
          '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/' || g.id, 'old.pdf', 0,
-         now() - g.age, now() - g.age + interval '2 hours'
+         now() - g.age, now() - g.age + interval '2 hours 10 minutes'
     from (select gen_random_uuid() id, interval '1 minute' age from generate_series(1, 28)
           union all select gen_random_uuid(), interval '25 hours') g;
 set local role authenticated;

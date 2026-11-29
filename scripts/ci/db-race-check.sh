@@ -28,7 +28,7 @@
 #      caller's removal from the workspace, is in progress: each call waits, then gets
 #      project_archived or not_allowed (they read membership and the project with a share lock).
 #  18-20. set_approval while its file is deleted, register_file while its object is removed, and
-#      start_upload while the bucket's size limit is lowered: each waits, then sees the change
+#      start_upload while the bucket's size limit is being changed: each waits for the change
 #      (every row an RPC reads before writing is read with a share lock).
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
@@ -97,11 +97,7 @@ delete_rows() {
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from auth.users where id in ('$owner', '$owner2', '$invitee', '$reinvited');" >/dev/null
 }
-# Check 20 lowers the bucket's size limit; the trap puts back the limit read here, whatever happens.
-bucket_limit=$(sql "select file_size_limit from storage.buckets where id = 'deliverables'")
-[ -n "$bucket_limit" ] || { echo "FAIL the deliverables bucket has no size limit"; exit 1; }
-restore_bucket() { sql "update storage.buckets set file_size_limit = $bucket_limit where id = 'deliverables';" >/dev/null; }
-trap 'restore_bucket || true; delete_rows || true; rm -rf "$work"' EXIT
+trap 'delete_rows || true; rm -rf "$work"' EXIT
 delete_rows
 
 sql "insert into auth.users (id, email, email_confirmed_at) values
@@ -323,20 +319,21 @@ remove="delete from public.workspace_members where workspace_id = '$ws' and user
 restore="update public.projects set status = 'active' where id = '$proj';
          insert into public.workspace_members (workspace_id, user_id, role) values ('$ws', '$invitee', 'client')
            on conflict do nothing;"
-# held $1 label, $2 SQL session 1 runs and holds for 2 s, $3 the caller's call, $4 the expected error
+# held $1 label, $2 SQL session 1 runs and holds for 2 s, $3 the caller's call, $4 the expected
+# output, $5 how session 1 ends (commit, or rollback to leave nothing changed)
 held() {
   PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/z1" 2>&1 <<SQL &
 begin;
 $2
 select pg_sleep(2);
-commit;
+${5:-commit};
 SQL
   wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
     || { echo "FAIL session 1 never reached its sleep: $(tr '\n' ' ' <"$work/z1")"; exit 1; }
   as_user "$invitee" "$3" 0 porchlet-race-s2 >"$work/z2" &
   if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
   wait
-  check "$1: waits, then gets $4" \
+  check "$1: waits, then gets ${6:-$4}" \
     "$([ "$waited" = waited ] && grep -q "$4" "$work/z2" && echo true)" \
     "$waited; session 2: $(tr '\n' ' ' <"$work/z2")"
 }
@@ -370,10 +367,12 @@ call=$(register_call); pr=$(sed -E "s/.*register_file\('([^']+)'\).*/\1/" <<<"$c
 held "19. register_file while its object's removal is in progress" \
   "set local storage.allow_delete_query = 'true'; delete from storage.objects where name = '$pr';" \
   "$call" upload_missing
-held "20. start_upload while the bucket's size limit is lowered" \
+# Session 1 rolls back, so the bucket is never left changed (even if this script is killed); the
+# check is that the call waited for it, then went on with the limit as it is.
+held "20. start_upload while a change to the bucket's size limit is in progress" \
   "update storage.buckets set file_size_limit = 10 where id = 'deliverables';" \
-  "select object_path from public.start_upload('$proj', 'big.pdf', 100);" file_too_large
-restore_bucket
+  "select object_path from public.start_upload('$proj', 'big.pdf', 100);" "^$ws/$proj/" rollback "a slot (the change was rolled back)"
+
 sql "begin; set local storage.allow_delete_query = 'true';
      delete from storage.objects where bucket_id = 'deliverables' and owner_id = '$invitee'; commit;
      delete from public.approvals where user_id = '$invitee';" >/dev/null

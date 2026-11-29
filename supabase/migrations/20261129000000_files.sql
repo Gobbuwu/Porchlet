@@ -120,9 +120,10 @@ create index approvals_user_id_idx on public.approvals (user_id);
 -- One slot gives at most one object (ADR 0033). Storage checks RLS when a signed upload link is
 -- made, not when it is used (M3.md S6), and the link writes to its path while the path is free.
 -- So a link can be made only in a slot's first 5 minutes (open_upload_paths), the slot lives
--- those 5 minutes plus the link's 7200 s plus 5 minutes for any difference between Storage's clock
--- (which dates the link) and the database's, so every link dies before its slot (resumable
--- uploads too: measured, ADR 0033), and nobody can remove the
+-- those 5 minutes plus the link's 7200 s plus a 5-minute margin, so every link dies before its
+-- slot (Storage dates and checks a link on its own clock, so its offset from the database's
+-- cancels out; the margin is for drift between Storage instances; resumable uploads too,
+-- measured, ADR 0033), and nobody can remove the
 -- slot's object while the slot lives (deletable_object_ids): the path is never free again for a
 -- live link. Rows stay for 24 hours so closed slots still count
 -- towards the hourly cap and expired, never-registered ones towards the daily cap; start_upload
@@ -137,7 +138,7 @@ create table private.upload_slots (
   declared_bytes bigint not null check (declared_bytes >= 0),
   created_at timestamptz not null default now(),
   -- the signing window (5 minutes), the signed upload token's 7200 s (M3.md S5) and a 5-minute
-  -- margin for clock differences between Storage and the database
+  -- margin for clock drift between Storage instances
   expires_at timestamptz not null default now() + interval '2 hours 10 minutes',
   registered_at timestamptz,
   -- No foreign key to projects: the rows are the history both upload caps count, so deleting a
