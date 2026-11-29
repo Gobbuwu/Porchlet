@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(127);
+select plan(129);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -193,6 +193,14 @@ select is_empty(
       where private.valid_file_name('a' || c || 'b') $$,
   'line and paragraph separators, soft hyphen, tag, annotation, joiner, filler, variation and bidi characters are refused');
 select ok(private.valid_file_name('Résumé – Q3 (v2) 日本語 ✓.pdf'), 'ordinary accented, CJK and symbol names are accepted');
+select is_empty(
+  $$ select c from unnest(array[e'\u0020', e'\u00A0', e'\u1680', e'\u2000', e'\u2001', e'\u2002', e'\u2003', e'\u2004',
+                                e'\u2005', e'\u2006', e'\u2007', e'\u2008', e'\u2009', e'\u200A', e'\u202F', e'\u205F',
+                                e'\u3000', e'\u2800']) c
+      where private.valid_file_name(c) or private.valid_file_name(c || c) or private.valid_file_name(c || 'a.pdf')
+         or private.valid_file_name('a.pdf' || c) $$,
+  'every Unicode space separator and the blank Braille pattern is refused alone, doubled, leading or trailing');
+select ok(private.valid_file_name(e'a\u00A0b\u3000c.pdf'), 'a no-break or ideographic space inside a name is accepted');
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', '   ', 1) $$,

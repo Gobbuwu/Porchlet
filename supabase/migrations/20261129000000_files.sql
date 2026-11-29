@@ -66,13 +66,15 @@ $$;
 -- character of Unicode 15.1 (bidi controls, zero-width characters, soft hyphen, tag characters
 -- and the rest), plus the variation selectors and the invisible fillers (U+034F, U+115F, U+1160,
 -- U+3164, U+FFA0, U+180B to U+180F). The list was generated from Python 3's unicodedata (15.1.0).
--- A name may not start or end with a space either, so it can't look empty.
+-- A name may not start or end with a space either, so it can't look empty: any Unicode 15.1
+-- space separator (Zs: U+0020, U+00A0, U+1680, U+2000 to U+200A, U+202F, U+205F, U+3000) or the
+-- blank Braille pattern U+2800, which also shows as a space. btrim alone strips only U+0020.
 create function private.valid_file_name(p text) returns boolean
 language sql
 immutable
 set search_path = ''
 as $$
-  select p is not null and char_length(p) between 1 and 200 and p = btrim(p) and p !~ '[[:cntrl:]]'
+  select p is not null and char_length(p) between 1 and 200 and p !~ '^[\u0020\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u2800]' and p !~ '[\u0020\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u2800]$' and p !~ '[[:cntrl:]]'
      and p !~ '[\u00AD\u034F\u0600-\u0605\u061C\u06DD\u070F\u0890-\u0891\u08E2\u115F-\u1160\u180B-\u180F\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u206F\u3164\uFE00-\uFE0F\uFEFF\uFFA0\uFFF9-\uFFFB\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F\U000E0100-\U000E01EF]';
 $$;
 
