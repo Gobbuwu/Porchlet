@@ -60,16 +60,20 @@ $$;
 
 -- A file name is shown to people and sent as the download name, never used in a path. Control
 -- characters (CR, LF, NUL and the rest) are refused so a name can't break a header (M3.md T9),
--- and so are the invisible format characters that reorder or hide text (bidi embeddings,
--- overrides and isolates, zero-width characters, word joiners, the byte order mark), so the name
--- people see is the name the file is saved under ("invoice<RLO>fdp.exe" shows as "invoiceexe.pdf").
+-- and so are characters that are invisible or change how the text around them shows, so the name
+-- people see is the name the file is saved under ("invoice<RLO>fdp.exe" shows as
+-- "invoiceexe.pdf"): every format (Cf), line separator (Zl) and paragraph separator (Zp)
+-- character of Unicode 15.1 (bidi controls, zero-width characters, soft hyphen, tag characters
+-- and the rest), plus the variation selectors and the invisible fillers (U+034F, U+115F, U+1160,
+-- U+3164, U+FFA0, U+180B to U+180F). The list was generated from Python 3's unicodedata (15.1.0).
+-- A name may not start or end with a space either, so it can't look empty.
 create function private.valid_file_name(p text) returns boolean
 language sql
 immutable
 set search_path = ''
 as $$
-  select p is not null and char_length(p) between 1 and 200 and p !~ '[[:cntrl:]]'
-     and p !~ '[\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]';
+  select p is not null and char_length(p) between 1 and 200 and p = btrim(p) and p !~ '[[:cntrl:]]'
+     and p !~ '[­͏؀-؅؜۝܏࢐-࢑࣢ᅟ-ᅠ᠋-᠏​-‏ -‮⁠-⁤⁦-⁯ㅤ︀-️﻿ﾠ￹-￻\U000110BD\U000110CD\U00013430-\U0001343F\U0001BCA0-\U0001BCA3\U0001D173-\U0001D17A\U000E0001\U000E0020-\U000E007F\U000E0100-\U000E01EF]';
 $$;
 
 create table public.files (
@@ -109,7 +113,7 @@ create index approvals_user_id_idx on public.approvals (user_id);
 -- Every upload start_upload allowed (M3.md D3.1). The storage insert policy accepts only the path
 -- of one of the caller's open slots, so nobody uploads outside a slot, even straight to the
 -- Storage API. register_file closes the slot. Rows stay for 2 hours so closed slots still count
--- towards the hourly cap; start_upload deletes the caller's older ones. The slot id becomes the
+-- towards the hourly cap; start_upload deletes older ones of the caller and of the workspace. The slot id becomes the
 -- file id. Private: no grants, RLS with no policies (ADR 0017).
 create table private.upload_slots (
   id uuid primary key default gen_random_uuid(),
@@ -274,7 +278,10 @@ begin
   select w.storage_quota_bytes into v_quota from public.workspaces w where w.id = v_ws for no key update;
   perform pg_advisory_xact_lock(hashtextextended('porchlet.upload_slots:' || v_uid::text, 0));
 
-  delete from private.upload_slots s where s.user_id = v_uid and s.created_at <= now() - interval '2 hours';
+  -- The caller's and this workspace's slots older than 2 hours (expired, and past the hourly cap).
+  -- Other users' slots here can be deleted too: registering one takes this workspace's lock first.
+  delete from private.upload_slots s
+   where (s.user_id = v_uid or s.workspace_id = v_ws) and s.created_at <= now() - interval '2 hours';
   if (select count(*) from private.upload_slots s
        where s.user_id = v_uid and s.created_at > now() - interval '1 hour') >= 30 then
     raise exception 'hourly_upload_limit' using errcode = 'P0001';
@@ -378,8 +385,10 @@ end;
 $$;
 
 -- A client of the file's workspace records their decision on a deliverable (M3.md T11). The
--- caller's own id is used; owners and clients' own uploads are refused. One row per client per
--- file, replaced on each call.
+-- caller's own id is used; owners, clients' own uploads and archived projects are refused. One row
+-- per client per file, replaced on each call. The comment is stored trimmed; it may hold line
+-- breaks and any other text, so the approvals UI (PR 3) must show it in its own bidi-isolated
+-- element (ADR 0033).
 create function public.set_approval(p_file_id uuid, p_decision text, p_comment text)
 returns void
 language plpgsql
@@ -389,6 +398,7 @@ as $$
 declare
   v_uid uuid := (select auth.uid());
   v_kind text;
+  v_comment text := nullif(btrim(p_comment), '');
 begin
   select f.kind into v_kind from public.files f
    where f.id = p_file_id and exists (
@@ -407,11 +417,11 @@ begin
   if p_decision is null or p_decision not in ('approved', 'changes_requested') then
     raise exception 'invalid_decision' using errcode = 'P0001';
   end if;
-  if char_length(p_comment) > 2000 then
+  if char_length(v_comment) > 2000 then
     raise exception 'comment_too_long' using errcode = 'P0001';
   end if;
   insert into public.approvals (file_id, user_id, decision, comment)
-  values (p_file_id, v_uid, p_decision, nullif(btrim(p_comment), ''))
+  values (p_file_id, v_uid, p_decision, v_comment)
   on conflict (file_id, user_id) do update
     set decision = excluded.decision, comment = excluded.comment, updated_at = now();
 end;

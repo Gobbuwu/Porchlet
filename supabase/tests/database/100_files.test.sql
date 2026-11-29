@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(122);
+select plan(127);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -186,6 +186,19 @@ select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0
   'P0001', 'invalid_file_name', 'a file name with a line break is refused');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', e'a\u200Bb.pdf', 1) $$,
   'P0001', 'invalid_file_name', 'a file name with a zero-width space is refused');
+reset role;
+select is_empty(
+  $$ select c from unnest(array[e'\u2028', e'\u2029', e'\u00AD', e'\U000E0041', e'\uFFF9', e'\u034F', e'\u180B',
+                                e'\u3164', e'\uFE0F', e'\u2066', e'\u202D', e'\uFEFF']) c
+      where private.valid_file_name('a' || c || 'b') $$,
+  'line and paragraph separators, soft hyphen, tag, annotation, joiner, filler, variation and bidi characters are refused');
+select ok(private.valid_file_name('Résumé – Q3 (v2) 日本語 ✓.pdf'), 'ordinary accented, CJK and symbol names are accepted');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', '   ', 1) $$,
+  'P0001', 'invalid_file_name', 'a name of only spaces is refused');
+select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', ' a.pdf', 1) $$,
+  'P0001', 'invalid_file_name', 'a name with a leading space is refused');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', 'a.pdf', 10485761) $$,
   'P0001', 'file_too_large', 'a file over the bucket''s 10 MiB limit is refused');
 select throws_ok($$ select * from public.start_upload('00000000-0000-4000-d000-0000000000f1', 'a.pdf', -1) $$,
@@ -514,6 +527,17 @@ reset role;
 select is((select count(*)::int from private.upload_slots
             where user_id = '00000000-0000-4000-a000-0000000000c2' and created_at < now() - interval '2 hours'), 0,
   'start_upload deleted G''s slot rows older than 2 hours');
+-- An old slot of another member of X goes too when anyone starts an upload in X.
+insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at)
+values ('00000000-0000-4000-e000-0000000000ee', '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1',
+        '00000000-0000-4000-a000-00000000000a',
+        '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-0000000000ee',
+        'old.pdf', 0, now() - interval '3 hours', now() - interval '1 hour');
+set local role authenticated;
+select pg_temp.slot('c8', '00000000-0000-4000-a000-00000000000c', 0);
+reset role;
+select is((select count(*)::int from private.upload_slots where id = '00000000-0000-4000-e000-0000000000ee'), 0,
+  'C''s start_upload in X deleted owner A''s 3-hour-old slot in X');
 -- Quota: X has 10 bytes registered (a1) and c6's 10. Open slots count as reserved, expired ones don't.
 delete from private.upload_slots where user_id = '00000000-0000-4000-a000-0000000000c2';
 update public.workspaces set storage_quota_bytes = 1000 where id = '00000000-0000-4000-c000-0000000000f1';

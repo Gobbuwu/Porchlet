@@ -2,7 +2,7 @@
 -- one current decision per client per file).
 -- Covers: public.approvals
 begin;
-select plan(32);
+select plan(33);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -83,6 +83,11 @@ select lives_ok($$ select public.set_approval('00000000-0000-4000-e000-000000000
 reset role;
 select is((select comment from public.approvals where user_id = '00000000-0000-4000-a000-0000000000c2'), 'Bigger logo',
   'the comment is stored trimmed');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
+select lives_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'changes_requested', repeat('x', 2000) || '   ') $$,
+  'a 2000-character comment with trailing spaces fits (the length is checked after trimming)');
+reset role;
 select is((select count(*)::int from public.approvals), 2, 'two clients, two rows');
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
