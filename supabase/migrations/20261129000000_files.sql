@@ -131,10 +131,10 @@ create table private.upload_slots (
   -- the signed upload token lives 7200 s (M3.md S5); the slot lives as long
   expires_at timestamptz not null default now() + interval '2 hours',
   registered_at timestamptz,
-  -- restrict, not cascade: the rows are the history both upload caps count, so deleting a project
-  -- must not erase them. A project with slot rows can be deleted once start_upload has cleared
-  -- them (24 hours), as a project with files can be once its files are deleted.
-  foreign key (project_id, workspace_id) references public.projects (id, workspace_id) on delete restrict,
+  -- No foreign key to projects: the rows are the history both upload caps count, so deleting a
+  -- project must neither erase them (cascade) nor wait on them (restrict). Only start_upload writes
+  -- here, with the workspace taken from the project, and start_upload and register_file refuse a
+  -- slot whose project is gone.
   check (object_path = workspace_id::text || '/' || project_id::text || '/' || id::text)
 );
 create index upload_slots_user_id_created_at_idx on private.upload_slots (user_id, created_at);
@@ -282,7 +282,7 @@ begin
   select b.file_size_limit into v_limit from storage.buckets b where b.id = 'deliverables';
   if v_limit is null then
     -- The migration creates the bucket with a limit; without one the size check would pass anything.
-    raise exception 'deliverables bucket or its file_size_limit is missing';
+    raise exception 'bucket_misconfigured' using errcode = 'P0001';
   end if;
   if p_size_bytes is null or p_size_bytes < 0 or p_size_bytes > v_limit then
     raise exception 'file_too_large' using errcode = 'P0001';
@@ -297,7 +297,8 @@ begin
   if not found then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  if (select p.status from public.projects p where p.id = p_project_id for share) <> 'active' then
+  -- A project deleted since the first read has no status and is refused the same way.
+  if (select p.status from public.projects p where p.id = p_project_id for share) is distinct from 'active' then
     raise exception 'project_archived' using errcode = 'P0001';
   end if;
 
@@ -398,7 +399,8 @@ begin
   if v_slot.expires_at <= now() then
     raise exception 'upload_expired' using errcode = 'P0001';
   end if;
-  if (select p.status from public.projects p where p.id = v_slot.project_id for share) <> 'active' then
+  -- A project deleted after the slot was made has no status and is refused the same way.
+  if (select p.status from public.projects p where p.id = v_slot.project_id for share) is distinct from 'active' then
     raise exception 'project_archived' using errcode = 'P0001';
   end if;
 
@@ -462,7 +464,7 @@ begin
   if v_kind <> 'deliverable' then
     raise exception 'not_a_deliverable' using errcode = 'P0001';
   end if;
-  if (select p.status from public.projects p where p.id = v_project for share) <> 'active' then
+  if (select p.status from public.projects p where p.id = v_project for share) is distinct from 'active' then
     raise exception 'project_archived' using errcode = 'P0001';
   end if;
   if p_decision is null or p_decision not in ('approved', 'changes_requested') then

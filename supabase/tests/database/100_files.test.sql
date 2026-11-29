@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(155);
+select plan(156);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -527,7 +527,8 @@ set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 reset role;
 select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f1' $$,
-  '23503', null, 'a project with files cannot be deleted (its objects would be left unremovable)');
+  '23503', 'update or delete on table "projects" violates foreign key constraint "files_project_id_workspace_id_fkey" on table "files"',
+  'a project with files cannot be deleted (its objects would be left unremovable)');
 insert into public.workspace_members (workspace_id, user_id, role)
 values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-00000000000c', 'client');
 
@@ -721,15 +722,24 @@ reset role;
 update storage.buckets set file_size_limit = null where id = 'deliverables';
 set local role authenticated;
 select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-00000000000a', 1) $$, 'P0001',
-  'deliverables bucket or its file_size_limit is missing', 'start_upload stops when the bucket has no size limit');
+  'bucket_misconfigured', 'start_upload stops when the bucket has no size limit');
 reset role;
 update storage.buckets set file_size_limit = 10485760 where id = 'deliverables';
--- Upload slot rows keep the cap history, so a project with slot rows can't be deleted.
+-- A project with upload slots can be deleted; the slot rows stay, as the caps' history, and the
+-- slot can no longer be registered.
 insert into public.projects (id, workspace_id, name) values ('00000000-0000-4000-d000-0000000000f9', '00000000-0000-4000-c000-0000000000f1', 'P9');
 set local role authenticated;
 select pg_temp.slot('p9', '00000000-0000-4000-a000-00000000000a', 0, '00000000-0000-4000-d000-0000000000f9');
-select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f9' $$, '23503', null,
-  'owner A cannot delete a project whose upload slots the caps still count');
+select lives_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f9' $$,
+  'owner A can delete a project with an open upload slot');
+reset role;
+select is((select count(*) from private.upload_slots where project_id = '00000000-0000-4000-d000-0000000000f9'), 1::bigint,
+  'the deleted project''s slot row stays, so the caps still count it');
+select pg_temp.put(pg_temp.path('p9'), '00000000-0000-4000-a000-00000000000a', 0);
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select throws_ok($$ select public.register_file(pg_temp.path('p9')) $$, 'P0001', 'project_archived',
+  'a slot whose project was deleted cannot be registered');
 reset role;
 -- register_file, like start_upload, counts only current members' open reservations.
 update private.upload_slots set expires_at = now() - interval '1 second'
@@ -749,11 +759,6 @@ select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select lives_ok($$ select public.register_file(pg_temp.path('a6')) $$,
   'registering ignores the open slot of G, removed from X: the file fills the quota exactly');
 reset role;
--- Files keep their objects reachable, so a project with files can't be deleted (no cascade).
-delete from private.upload_slots where project_id = '00000000-0000-4000-d000-0000000000f1';
-select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f1' $$, '23503',
-  'update or delete on table "projects" violates foreign key constraint "files_project_id_workspace_id_fkey" on table "files"',
-  'a project with files cannot be deleted, even with no upload slots left');
 
 select * from finish();
 rollback;

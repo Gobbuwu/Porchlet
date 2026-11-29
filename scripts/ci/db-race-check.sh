@@ -83,8 +83,8 @@ race() { # $1 user, $2 SQL for session 1, $3 user, $4 SQL for session 2, $5 $6 o
 }
 
 delete_rows() {
-  # files and upload slots restrict project deletes (ADR 0033), and Supabase's trigger refuses SQL object deletes
-  # unless storage.allow_delete_query is set.
+  # files restrict project deletes and slot rows outlive them (ADR 0033), so both go first, and
+  # Supabase's trigger refuses SQL object deletes unless storage.allow_delete_query is set.
   sql "begin; set local storage.allow_delete_query = 'true';
        delete from storage.objects where bucket_id = 'deliverables' and name like '$ws%';
        delete from storage.objects where bucket_id = 'deliverables' and name like '$ws2%'; commit;
