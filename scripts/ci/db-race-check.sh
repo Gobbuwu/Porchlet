@@ -13,7 +13,15 @@
 #      section 7: the open-invitation check takes a fresh snapshot);
 #   6. an owner withdrawing an invitation while it is being accepted: the delete waits on the
 #      accept's row lock, then re-checks the row, so the accepted invitation stays (ADR 0026:
-#      owners may delete only invitations not yet accepted).
+#      owners may delete only invitations not yet accepted);
+#   7. two parallel register_file calls by two members of one workspace when only one file fits
+#      its quota: exactly one registers, the other gets quota_exceeded (M3 threat model T6);
+#   8. two parallel start_upload calls by the two members when only one declared size fits:
+#      exactly one gets a slot, the other gets quota_exceeded (open slots are reserved);
+#   9. two parallel start_upload calls by one user in two workspaces with 29 slots made this hour:
+#      exactly one gets a slot, the other gets hourly_upload_limit (only the per-user lock orders
+#      them);
+#  10. start_upload and register_file refuse repeatable read.
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -34,6 +42,8 @@ invitee=00000000-0000-4000-a000-0000000000cc
 reinvited=00000000-0000-4000-a000-0000000000dd
 ws=00000000-0000-4000-c000-0000000000aa
 ws2=00000000-0000-4000-c000-0000000000ab
+proj=00000000-0000-4000-d000-0000000000aa
+proj2=00000000-0000-4000-d000-0000000000ab
 as_user() { # $1 user id, $2 SQL, $3 seconds to hold the transaction, $4 application_name
   PGAPPNAME=${4:-porchlet-race} psql "$db" -X -q -tA -v ON_ERROR_STOP=1 2>&1 <<SQL || true
 begin;
@@ -68,7 +78,13 @@ race() { # $1 user, $2 SQL for session 1, $3 user, $4 SQL for session 2, $5 $6 o
 }
 
 delete_rows() {
-  sql "delete from public.workspaces where id in ('$ws', '$ws2');
+  # files restrict project deletes (ADR 0033), and Supabase's trigger refuses SQL object deletes
+  # unless storage.allow_delete_query is set.
+  sql "begin; set local storage.allow_delete_query = 'true';
+       delete from storage.objects where bucket_id = 'deliverables' and name like '$ws%';
+       delete from storage.objects where bucket_id = 'deliverables' and name like '$ws2%'; commit;
+       delete from public.files where workspace_id in ('$ws', '$ws2');
+       delete from public.workspaces where id in ('$ws', '$ws2');
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from auth.users where id in ('$owner', '$owner2', '$invitee', '$reinvited');" >/dev/null
 }
@@ -182,5 +198,71 @@ kept=$(sql "select count(*) from public.invitations where workspace_id = '$ws2' 
 check "withdrawing an invitation while it is accepted waits, then deletes nothing; the accepted row stays" \
   "$([ "$waited" = waited ] && [ "$joined" = 1 ] && [ "$kept" = 1 ] && grep -qx 'deleted=0' "$work/w2" && echo true)" \
   "$waited joined=$joined kept=$kept; session 1: $(tr '\n' ' ' <"$work/w1"); session 2: $(tr '\n' ' ' <"$work/w2")"
+
+# 7. Two registrations at once at the quota edge. The workspace holds 1000 bytes; the owner's and
+# invitee's 600-byte uploads each fit alone, not together. The slots are made with their sizes
+# declared as 0 so start_upload's reservation doesn't decide; only register_file's lock can.
+sql "update public.workspaces set storage_quota_bytes = 1000 where id = '$ws';
+     insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'race'), ('$proj2', '$ws2', 'race 2');
+     insert into public.workspace_members (workspace_id, user_id, role) values ('$ws2', '$invitee', 'client')
+       on conflict do nothing;" >/dev/null
+slot() { # $1 user, $2 project, $3 declared size; prints the object path
+  as_user "$1" "select object_path from public.start_upload('$2', 'race.pdf', $3);" | sed -n 2p
+}
+put() { # $1 path, $2 owner, $3 size
+  sql "insert into storage.objects (bucket_id, name, owner_id, metadata)
+       values ('deliverables', '$1', '$2', '{\"size\": $3}');" >/dev/null
+}
+p1=$(slot "$owner" "$proj" 0); p2=$(slot "$invitee" "$proj" 0)
+[[ $p1 == "$ws/$proj/"* && $p2 == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slots: $p1 $p2"; exit 1; }
+put "$p1" "$owner" 600; put "$p2" "$invitee" 600
+waited=$(race "$owner" "select 'registered' from public.register_file('$p1');" \
+  "$invitee" "select 'registered' from public.register_file('$p2');" "$work/f1" "$work/f2")
+registered=$(count '^registered$' "$work/f1" "$work/f2")
+capped=$(count 'quota_exceeded' "$work/f1" "$work/f2")
+used=$(sql "select coalesce(sum(size_bytes), 0) from public.files where workspace_id = '$ws'")
+check "parallel registrations at the quota edge: the second waits, one registers, the other gets quota_exceeded" \
+  "$([ "$waited" = waited ] && [ "$registered" = 1 ] && [ "$capped" = 1 ] && [ "$used" = 600 ] && echo true)" \
+  "$waited registered=$registered capped=$capped used=$used; session 1: $(tr '\n' ' ' <"$work/f1"); session 2: $(tr '\n' ' ' <"$work/f2")"
+
+# 8. Two upload starts at once by the two members, 600 bytes used of 1000, 300 declared each.
+sql "delete from private.upload_slots where workspace_id = '$ws' and registered_at is null;" >/dev/null
+waited=$(race "$owner" "select 'started' from public.start_upload('$proj', 'a.pdf', 300);" \
+  "$invitee" "select 'started' from public.start_upload('$proj', 'b.pdf', 300);" "$work/s1" "$work/s2")
+started=$(count '^started$' "$work/s1" "$work/s2")
+capped=$(count 'quota_exceeded' "$work/s1" "$work/s2")
+open=$(sql "select count(*) from private.upload_slots where workspace_id = '$ws' and registered_at is null")
+check "parallel upload starts when one fits the quota: the second waits, one gets a slot, the other gets quota_exceeded" \
+  "$([ "$waited" = waited ] && [ "$started" = 1 ] && [ "$capped" = 1 ] && [ "$open" = 1 ] && echo true)" \
+  "$waited started=$started capped=$capped open=$open; session 1: $(tr '\n' ' ' <"$work/s1"); session 2: $(tr '\n' ' ' <"$work/s2")"
+
+# 9. One user, two workspaces (so the workspace row locks differ), 29 slots this hour.
+sql "delete from private.upload_slots where user_id = '$invitee';
+     insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes)
+       select g.id, '$ws2', '$proj2', '$invitee', '$ws2/$proj2/' || g.id, 'old.pdf', 0
+         from (select gen_random_uuid() id from generate_series(1, 29)) g;" >/dev/null
+waited=$(race "$invitee" "select 'started' from public.start_upload('$proj', 'c.pdf', 0);" \
+  "$invitee" "select 'started' from public.start_upload('$proj2', 'd.pdf', 0);" "$work/u1" "$work/u2")
+started=$(count '^started$' "$work/u1" "$work/u2")
+capped=$(count 'hourly_upload_limit' "$work/u1" "$work/u2")
+slots=$(sql "select count(*) from private.upload_slots where user_id = '$invitee'")
+check "parallel upload starts in two workspaces at 29 this hour: the second waits, one gets a slot, the other gets hourly_upload_limit" \
+  "$([ "$waited" = waited ] && [ "$started" = 1 ] && [ "$capped" = 1 ] && [ "$slots" = 30 ] && echo true)" \
+  "$waited started=$started capped=$capped slots=$slots; session 1: $(tr '\n' ' ' <"$work/u1"); session 2: $(tr '\n' ' ' <"$work/u2")"
+
+# 10. Repeatable read is refused by both (their counts would come from an old snapshot).
+for call in "select * from public.start_upload('$proj', 'rr.pdf', 0)" "select public.register_file('$p2')"; do
+  fn=${call#select * from public.}; fn=${fn#select public.}; fn=${fn%%(*}
+  rr=$(psql "$db" -X -tA 2>&1 <<SQL || true
+begin isolation level repeatable read;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"$owner","role":"authenticated"}', true);
+$call;
+rollback;
+SQL
+)
+  check "$fn refuses repeatable read" \
+    "$(grep -q "$fn needs read committed, not repeatable read" <<<"$rr" && echo true)" "$rr"
+done
 
 exit "$fail"

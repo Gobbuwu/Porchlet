@@ -32,5 +32,7 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0030](0030-supabase-ports-below-ephemeral-range.md) | The local Supabase ports sit below the ephemeral port range | Accepted |
 | [0031](0031-keep-clear-unconfirmed-signup.md) | `clear_unconfirmed_signup` stays as a second layer after ADR 0027 | Accepted |
 | [0032](0032-port-check-fails-closed.md) | The Supabase port check fails closed | Accepted |
+| [0033](0033-storage-design.md) | File storage: signed upload links, upload slots, registered-only reads, bucket in a migration | Accepted |
+| [0034](0034-accepted-file-types.md) | Accepted file types: a bucket allowlist without SVG, HTML, XHTML or XML | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

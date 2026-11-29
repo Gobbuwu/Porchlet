@@ -118,8 +118,9 @@ select results_eq(
       where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') order by 1 $$,
   $$ values ('accept_invitation(text)'), ('clear_unconfirmed_signup(uuid)'), ('create_invitation(uuid,text)'), ('create_workspace(text)'),
             ('is_instance_admin()'), ('list_workspace_members(uuid)'), ('rate_limit_release(text,bigint[])'),
-            ('rate_limit_take(text,text,text[],integer[],integer[])') $$,
-  'authenticated can execute exactly the four M2 RPCs, is_instance_admin (ADR 0025), clear_unconfirmed_signup (ADR 0024) and the two limiter functions in public');
+            ('rate_limit_take(text,text,text[],integer[],integer[])'), ('register_file(text)'),
+            ('set_approval(uuid,text,text)'), ('start_upload(uuid,text,bigint)') $$,
+  'authenticated can execute exactly the four M2 RPCs, the three M3 RPCs, is_instance_admin (ADR 0025), clear_unconfirmed_signup (ADR 0024) and the two limiter functions in public');
 select ok(not has_function_privilege('authenticated', 'private.is_owner(uuid)', 'execute'),
   'authenticated cannot execute private.is_owner (used only inside the RPCs)');
 
