@@ -108,6 +108,8 @@ The same review found that the cleanup could delete an account being invited aga
 
 Since [ADR 0027](0027-password-chosen-after-confirmation.md), the trigger `clear_password_on_confirm` drops such a password on every account's confirmation, not only for addresses a Porchlet invitation names; `clear_invited_password_on_confirm` is gone.
 
+`clear_unconfirmed_signup` stays, as a second layer for the password since ADR 0027: [ADR 0031](0031-keep-clear-unconfirmed-signup.md).
+
 Withdrawing is limited to invitations not yet accepted: [ADR 0026](0026-withdraw-only-unaccepted-invitations.md).
 
 ## Consequences
