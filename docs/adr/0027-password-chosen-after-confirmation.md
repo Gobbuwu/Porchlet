@@ -1,6 +1,6 @@
 # 0027. Sign-up asks only for the email; the password is chosen after the address is confirmed
 
-- Status: Accepted (2026-11-25, M2). Changes the sign-up form from M1 ([ADR 0014](0014-server-only-auth-httponly-cookie.md)), widens the confirm trigger of [ADR 0024](0024-invite-delivery.md) section 7 to every account, and extends the "emailed-link sessions must save a password" rule of [ADR 0023](0023-current-password-to-change-it.md) to confirmation links.
+- Status: Accepted (2026-11-25, M2). Changes the sign-up form from M1 ([ADR 0014](0014-server-side-auth.md)), widens the confirm trigger of [ADR 0024](0024-invite-delivery.md) section 7 to every account, and extends the "emailed-link sessions must save a password" rule of [ADR 0023](0023-current-password-to-change-it.md) to confirmation links.
 
 ## Context
 
