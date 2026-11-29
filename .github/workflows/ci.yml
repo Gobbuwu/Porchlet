@@ -108,7 +108,7 @@ jobs:
         with:
           persist-credentials: false
       # The Supabase host ports must sit below the ephemeral range, where no outgoing connection
-      # can take one before Docker binds it; also names any port already in use (ADR 0030).
+      # can take one before Docker binds it; also fails on a port already in use (ADR 0030, 0032).
       - name: Check the Supabase ports
         run: scripts/ci/check-supabase-ports.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -156,7 +156,7 @@ jobs:
         with:
           persist-credentials: false
       # The Supabase host ports must sit below the ephemeral range, where no outgoing connection
-      # can take one before Docker binds it; also names any port already in use (ADR 0030).
+      # can take one before Docker binds it; also fails on a port already in use (ADR 0030, 0032).
       - name: Check the Supabase ports
         run: scripts/ci/check-supabase-ports.sh
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0

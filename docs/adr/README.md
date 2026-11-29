@@ -31,5 +31,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0029](0029-visitor-ip-and-https-behind-netlify.md) | The proxy reads the visitor IP behind the first host and signs it, and also reads HTTPS from its URL | Accepted |
 | [0030](0030-supabase-ports-below-ephemeral-range.md) | The local Supabase ports sit below the ephemeral port range | Accepted |
 | [0031](0031-keep-clear-unconfirmed-signup.md) | `clear_unconfirmed_signup` stays as a second layer after ADR 0027 | Accepted |
+| [0032](0032-port-check-fails-closed.md) | The Supabase port check fails closed | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
