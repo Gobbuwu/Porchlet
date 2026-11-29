@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(156);
+select plan(160);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -243,8 +243,8 @@ reset role;
 select results_eq(
   $$ select user_id, file_name, declared_bytes, registered_at is null, expires_at - created_at
        from private.upload_slots where id = (select file_id from slots where name = 'c1') $$,
-  $$ values ('00000000-0000-4000-a000-00000000000c'::uuid, 'c1.pdf'::text, 100::bigint, true, interval '2 hours') $$,
-  'the slot records the caller, the name and the declared size, is open, and lives 2 hours');
+  $$ values ('00000000-0000-4000-a000-00000000000c'::uuid, 'c1.pdf'::text, 100::bigint, true, interval '2 hours 5 minutes') $$,
+  'the slot records the caller, the name and the declared size, is open, and lives 2 hours 5 minutes (signing window plus the link''s 7200 s)');
 
 -- Storage insert policy (an upload is an insert into storage.objects as the user) ----------------
 set local role authenticated;
@@ -280,6 +280,18 @@ select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select throws_ok(
   $$ insert into storage.objects (bucket_id, name) values ('deliverables', pg_temp.path('c2')) $$,
   '42501', null, 'C cannot upload to their own expired slot');
+select pg_temp.slot('w1', '00000000-0000-4000-a000-00000000000c');
+reset role;
+update private.upload_slots set created_at = now() - interval '5 minutes 1 second'
+ where id = (select file_id from slots where name = 'w1');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select throws_ok(
+  $$ insert into storage.objects (bucket_id, name) values ('deliverables', pg_temp.path('w1')) $$,
+  '42501', null, 'C cannot upload to (or get a link for) their open slot after its first 5 minutes');
+reset role;
+delete from private.upload_slots where id = (select file_id from slots where name = 'w1');
+set local role authenticated;
 select pg_temp.slot('c3', '00000000-0000-4000-a000-00000000000c');
 reset role;
 update private.upload_slots set registered_at = now() where id = (select file_id from slots where name = 'c3');
@@ -460,8 +472,15 @@ set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select is_empty($$ delete from public.files where object_path = pg_temp.path('c1') returning 1 $$,
   'owner A cannot delete a files row while its object exists (the object goes first)');
+select is_empty($$ delete from storage.objects where name = pg_temp.path('c1') returning 1 $$,
+  'owner A cannot remove client C''s upload while its slot lives (its link could write the path again)');
+reset role;
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where id = (select file_id from slots where name = 'c1');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select results_eq($$ delete from storage.objects where name = pg_temp.path('c1') returning name $$,
-  $$ select path from slots where name = 'c1' $$, 'owner A removes client C''s upload');
+  $$ select path from slots where name = 'c1' $$, 'owner A removes client C''s upload once its slot has expired');
 select results_eq($$ delete from public.files where object_path = pg_temp.path('c1') returning file_name $$,
   $$ values ('c1.pdf') $$, 'then deletes its row');
 select is_empty($$ delete from storage.objects where name = pg_temp.path('g1') returning 1 $$,
@@ -474,8 +493,15 @@ select pg_temp.put(pg_temp.path('c5'), '00000000-0000-4000-a000-00000000000c', 1
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select lives_ok($$ select public.register_file(pg_temp.path('c5')) $$, 'C registers c5');
+select is_empty($$ delete from storage.objects where name = pg_temp.path('c5') returning 1 $$,
+  'C cannot remove their own registered upload while its slot lives');
+reset role;
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where id = (select file_id from slots where name = 'c5');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select results_eq($$ delete from storage.objects where name = pg_temp.path('c5') returning name $$,
-  $$ select path from slots where name = 'c5' $$, 'C removes their own upload');
+  $$ select path from slots where name = 'c5' $$, 'C removes their own upload once its slot has expired');
 select results_eq($$ delete from public.files where object_path = pg_temp.path('c5') returning file_name $$,
   $$ values ('c5.pdf') $$, 'then deletes its row');
 reset role;
@@ -488,6 +514,9 @@ select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select public.register_file(pg_temp.path('c6'));
 reset role;
 delete from public.workspace_members where user_id = '00000000-0000-4000-a000-00000000000c';
+-- c6's slot has expired, so only membership stands between C and the object.
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where id = (select file_id from slots where name = 'c6');
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select is_empty($$ delete from storage.objects where name = pg_temp.path('c6') returning 1 $$,
@@ -514,6 +543,7 @@ select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select results_eq($$ select file_name from public.files where object_path = pg_temp.path('c6') $$,
   $$ values ('c6.pdf') $$, 'owner A still sees the upload of a client who left');
 -- Even once the object is gone, the uploader who left can't delete the row (the owner can).
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select results_eq($$ delete from storage.objects where name = pg_temp.path('c6') returning name $$,
   $$ select path from slots where name = 'c6' $$, 'owner A removes the object of the client who left');
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
@@ -540,6 +570,11 @@ select pg_temp.put(pg_temp.path('c7'), '00000000-0000-4000-a000-00000000000c', 1
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select public.register_file(pg_temp.path('c7'));
+reset role;
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where id = (select file_id from slots where name = 'c7');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select results_eq($$ delete from storage.objects where name = pg_temp.path('c7') returning name $$,
   $$ select path from slots where name = 'c7' $$, 'C removes their registered object');
 reset role;
@@ -700,9 +735,17 @@ select results_eq($$ select * from private.open_upload_paths() order by 1 $$,
   $$ select path from slots where name in ('q5', 'q7', 'q9', 'q9a', 'q9b', 'q9c', 'q9d') order by 1 $$,
   'open_upload_paths gives C only their open, unexpired slots');
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select is_empty($$ select 1 from private.deletable_object_ids() d (id) join public.files f on f.object_id = d.id
+                    where f.object_path = pg_temp.path('q3') $$,
+  'deletable_object_ids leaves out q3 while its slot lives, even for owner A');
+reset role;
+update private.upload_slots set expires_at = now() - interval '1 second'
+ where workspace_id = '00000000-0000-4000-c000-0000000000f1' and registered_at is not null;
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select results_eq($$ select * from private.deletable_object_ids() order by 1 $$,
   $$ select f.object_id from public.files f order by 1 $$,
-  'deletable_object_ids gives owner A every registered file in X');
+  'deletable_object_ids gives owner A every registered file in X once their slots have expired');
 select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
 select results_eq($$ select * from private.deletable_object_ids() $$,
   $$ select f.object_id from public.files f where f.object_path = pg_temp.path('q3') $$,

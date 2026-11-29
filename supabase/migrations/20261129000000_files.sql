@@ -85,9 +85,9 @@ create table public.files (
   workspace_id uuid not null,
   project_id uuid not null,
   object_path text not null unique,
-  -- The storage.objects row that was registered. An object stored at the same path later (the
-  -- upload token stays valid for 2 hours and isn't checked against RLS again, M3.md S6) has a new
-  -- id, so it isn't readable as this file (ADR 0033, measured).
+  -- The storage.objects row that was registered. Reads go by this id, not the path, so even an
+  -- object stored at the path later (which one object per slot rules out) would not be this file
+  -- (ADR 0033, measured).
   object_id uuid not null unique,
   file_name text not null check (private.valid_file_name(file_name)),
   size_bytes bigint not null check (size_bytes >= 0), -- from storage.objects, not from the client
@@ -116,7 +116,13 @@ create index approvals_user_id_idx on public.approvals (user_id);
 
 -- Every upload start_upload allowed (M3.md D3.1). The storage insert policy accepts only the path
 -- of one of the caller's open slots, so nobody uploads outside a slot, even straight to the
--- Storage API. register_file closes the slot. Rows stay for 24 hours so closed slots still count
+-- Storage API. register_file closes the slot.
+-- One slot gives at most one object (ADR 0033). Storage checks RLS when a signed upload link is
+-- made, not when it is used (M3.md S6), and the link writes to its path while the path is free.
+-- So a link can be made only in a slot's first 5 minutes (open_upload_paths), the slot lives
+-- 5 minutes plus the link's 7200 s, so every link dies before its slot, and nobody can remove the
+-- slot's object while the slot lives (deletable_object_ids): the path is never free again for a
+-- live link. Rows stay for 24 hours so closed slots still count
 -- towards the hourly cap and expired, never-registered ones towards the daily cap; start_upload
 -- deletes older ones of the caller and of the workspace. The slot id becomes the file id. Private: no grants, RLS with no policies (ADR 0017).
 create table private.upload_slots (
@@ -128,8 +134,8 @@ create table private.upload_slots (
   file_name text not null check (private.valid_file_name(file_name)),
   declared_bytes bigint not null check (declared_bytes >= 0),
   created_at timestamptz not null default now(),
-  -- the signed upload token lives 7200 s (M3.md S5); the slot lives as long
-  expires_at timestamptz not null default now() + interval '2 hours',
+  -- the signing window (5 minutes) plus the signed upload token's 7200 s (M3.md S5)
+  expires_at timestamptz not null default now() + interval '2 hours 5 minutes',
   registered_at timestamptz,
   -- No foreign key to projects: the rows are the history both upload caps count, so deleting a
   -- project must neither erase them (cascade) nor wait on them (restrict). Only start_upload writes
@@ -157,7 +163,9 @@ grant select on public.approvals to authenticated;
 -- Set-returning, as M2's (ADR 0006: computed once per statement and hashed). security definer
 -- so they read the tables without the policies; execute for authenticated only.
 
--- Paths of the caller's open upload slots in workspaces the caller still belongs to.
+-- Paths of the caller's open upload slots in workspaces the caller still belongs to, in their
+-- first 5 minutes: Storage checks this when a signed upload link is made, and a link made later
+-- could outlive the slot.
 create function private.open_upload_paths() returns setof text
 language sql
 stable
@@ -167,7 +175,8 @@ as $$
   select s.object_path
     from private.upload_slots s
     join public.workspace_members m on m.workspace_id = s.workspace_id and m.user_id = s.user_id
-   where s.user_id = (select auth.uid()) and s.registered_at is null and s.expires_at > now();
+   where s.user_id = (select auth.uid()) and s.registered_at is null and s.expires_at > now()
+     and s.created_at > now() - interval '5 minutes';
 $$;
 
 -- Ids of the registered objects of files in workspaces the caller belongs to (M3.md D3.2: reads
@@ -184,7 +193,7 @@ as $$
 $$;
 
 -- Ids of the registered objects the caller may delete: files they uploaded in a workspace they still
--- belong to, and any in workspaces they own (M3.md T10). The same rule as files' delete policy.
+-- belong to, and any in workspaces they own (M3.md T10), once the file's upload slot has expired.
 -- Every delete rule checks membership itself: Postgres applies select policies to a DELETE only
 -- when it reads columns (a WHERE or RETURNING), so a select policy can't stand in for it.
 -- Objects never registered aren't included: Storage reads an object before removing it, so the
@@ -196,8 +205,10 @@ security definer
 set search_path = ''
 as $$
   select f.object_id from public.files f
-   where (f.uploaded_by = (select auth.uid()) and f.workspace_id in (select private.member_workspace_ids()))
-      or f.workspace_id in (select private.owner_workspace_ids());
+   where ((f.uploaded_by = (select auth.uid()) and f.workspace_id in (select private.member_workspace_ids()))
+          or f.workspace_id in (select private.owner_workspace_ids()))
+     -- Not while the file's slot lives: its upload link could write to the freed path again.
+     and not exists (select 1 from private.upload_slots s where s.id = f.id and s.expires_at > now());
 $$;
 
 -- valid_file_name is used only by check constraints and the functions below, which run as postgres.
@@ -279,7 +290,7 @@ begin
   if not private.valid_file_name(p_file_name) then
     raise exception 'invalid_file_name' using errcode = 'P0001';
   end if;
-  select b.file_size_limit into v_limit from storage.buckets b where b.id = 'deliverables';
+  select b.file_size_limit into v_limit from storage.buckets b where b.id = 'deliverables' for share;
   if v_limit is null then
     -- The migration creates the bucket with a limit; without one the size check would pass anything.
     raise exception 'bucket_misconfigured' using errcode = 'P0001';
@@ -406,7 +417,8 @@ begin
 
   select (o.metadata ->> 'size')::bigint, o.id into v_size, v_object
     from storage.objects o
-   where o.bucket_id = 'deliverables' and o.name = p_object_path and o.owner_id = v_uid::text;
+   where o.bucket_id = 'deliverables' and o.name = p_object_path and o.owner_id = v_uid::text
+     for share;
   if v_size is null then
     raise exception 'upload_missing' using errcode = 'P0001';
   end if;
@@ -452,10 +464,12 @@ declare
   v_project uuid;
   v_comment text := nullif(btrim(p_comment), '');
 begin
+  -- Every row this reads is read with a share lock (the file, then the caller's membership, then
+  -- the project), so a delete, removal or archive in progress makes this wait, and one that
+  -- committed is seen: a deleted file gives not_allowed, not a foreign key error.
   select f.kind, f.workspace_id, f.project_id into v_kind, v_ws, v_project from public.files f
-   where f.id = p_file_id;
-  -- The caller's membership and the project's status are read with a share lock, so a removal or
-  -- archive in progress makes this wait, and one that committed is seen.
+   where f.id = p_file_id
+     for share;
   if v_uid is null or v_kind is null or not exists (
        select 1 from public.workspace_members m
         where m.workspace_id = v_ws and m.user_id = v_uid and m.role = 'client' for share) then

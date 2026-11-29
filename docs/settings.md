@@ -13,5 +13,7 @@ Each setting a Porchlet deployment has, its secure default and where it is set (
 | Uploads per user | 30 per hour | `start_upload` | Counts every upload started, registered or not |
 | Never-registered uploads per user | 30 per 24 hours | `start_upload` | Open or expired slots never registered; bounds orphans to 300 MiB per user per day until M5's cleanup ([ADR 0033](adr/0033-storage-design.md), Consequences) |
 | One member's open reservations | Half the workspace's storage, or one largest file if that is more | `start_upload` | So one member can't keep the others from uploading, and a small quota still takes one file. Keep the quota at least twice the largest file, or one member can hold it all for 2 hours |
-| Upload slot rows kept | 24 hours | `start_upload` deletes older ones | For the daily count; a slot is usable for 2 hours |
-| Upload slot lifetime | 2 hours | `private.upload_slots.expires_at` | Matches Storage's signed upload token (7200 s) |
+| Upload slot rows kept | 24 hours | `start_upload` deletes older ones | For the daily count; a slot is usable for 2 hours 5 minutes |
+| Upload link window | 5 minutes | `private.open_upload_paths` | A signed upload link can be made only in a slot's first 5 minutes |
+| Upload slot lifetime | 2 hours 5 minutes | `private.upload_slots.expires_at` | The link window plus Storage's signed upload token (7200 s), so every link dies before its slot ([ADR 0033](adr/0033-storage-design.md)) |
+| Earliest file removal | 2 hours 5 minutes after its upload started | `private.deletable_object_ids` | While the slot lives its link could write the freed path again |

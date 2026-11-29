@@ -27,6 +27,9 @@
 #  12-17. start_upload, register_file and set_approval while an archive of the project, or the
 #      caller's removal from the workspace, is in progress: each call waits, then gets
 #      project_archived or not_allowed (they read membership and the project with a share lock).
+#  18-20. set_approval while its file is deleted, register_file while its object is removed, and
+#      start_upload while the bucket's size limit is lowered: each waits, then sees the change
+#      (every row an RPC reads before writing is read with a share lock).
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -316,38 +319,57 @@ remove="delete from public.workspace_members where workspace_id = '$ws' and user
 restore="update public.projects set status = 'active' where id = '$proj';
          insert into public.workspace_members (workspace_id, user_id, role) values ('$ws', '$invitee', 'client')
            on conflict do nothing;"
+# held $1 label, $2 SQL session 1 runs and holds for 2 s, $3 the caller's call, $4 the expected error
+held() {
+  PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/z1" 2>&1 <<SQL &
+begin;
+$2
+select pg_sleep(2);
+commit;
+SQL
+  wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
+    || { echo "FAIL session 1 never reached its sleep: $(tr '\n' ' ' <"$work/z1")"; exit 1; }
+  as_user "$invitee" "$3" 0 porchlet-race-s2 >"$work/z2" &
+  if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
+  wait
+  check "$1: waits, then gets $4" \
+    "$([ "$waited" = waited ] && grep -q "$4" "$work/z2" && echo true)" \
+    "$waited; session 2: $(tr '\n' ' ' <"$work/z2")"
+}
+register_call() { # makes a 0-byte upload for the invitee; prints the register_file call
+  local pr; pr=$(slot "$invitee" "$proj" 0)
+  [[ $pr == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slot: $pr" >&2; exit 1; }
+  put "$pr" "$invitee" 0
+  echo "select public.register_file('$pr');"
+}
 n=12
 declare -A what=([archive]="the project's archive" [remove]="the member's removal")
 for change in archive remove; do
   for rpc in start_upload register_file set_approval; do
     case $rpc in
       start_upload) call="select object_path from public.start_upload('$proj', 'late.pdf', 0);" ;;
-      register_file)
-        pr=$(slot "$invitee" "$proj" 0)
-        [[ $pr == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slot: $pr"; exit 1; }
-        put "$pr" "$invitee" 0
-        call="select public.register_file('$pr');" ;;
+      register_file) call=$(register_call) ;;
       set_approval) call="select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" ;;
     esac
     if [ $change = archive ]; then sql1=$archive; want=project_archived; else sql1=$remove; want=not_allowed; fi
-    PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/z1" 2>&1 <<SQL &
-begin;
-$sql1
-select pg_sleep(2);
-commit;
-SQL
-    wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
-      || { echo "FAIL session 1 never reached its sleep"; exit 1; }
-    as_user "$invitee" "$call" 0 porchlet-race-s2 >"$work/z2" &
-    if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
-    wait
-    check "$n. $rpc while ${what[$change]} is in progress: waits, then gets $want" \
-      "$([ "$waited" = waited ] && grep -q "$want" "$work/z2" && echo true)" \
-      "$waited; session 2: $(tr '\n' ' ' <"$work/z2")"
+    held "$n. $rpc while ${what[$change]} is in progress" "$sql1" "$call" "$want"
     sql "$restore" >/dev/null
     n=$((n + 1))
   done
 done
+
+# 18-20. The other rows the RPCs read before writing, each held by session 1 the same way.
+held "18. set_approval while the file's delete is in progress" \
+  "delete from public.files where id = '00000000-0000-4000-e000-0000000000aa';" \
+  "select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" not_allowed
+call=$(register_call); pr=$(sed -E "s/.*register_file\('([^']+)'\).*/\1/" <<<"$call")
+held "19. register_file while its object's removal is in progress" \
+  "set local storage.allow_delete_query = 'true'; delete from storage.objects where name = '$pr';" \
+  "$call" upload_missing
+held "20. start_upload while the bucket's size limit is lowered" \
+  "update storage.buckets set file_size_limit = 10 where id = 'deliverables';" \
+  "select object_path from public.start_upload('$proj', 'big.pdf', 100);" file_too_large
+sql "update storage.buckets set file_size_limit = 10485760 where id = 'deliverables';" >/dev/null
 sql "begin; set local storage.allow_delete_query = 'true';
      delete from storage.objects where bucket_id = 'deliverables' and owner_id = '$invitee'; commit;
      delete from public.approvals where user_id = '$invitee';" >/dev/null
