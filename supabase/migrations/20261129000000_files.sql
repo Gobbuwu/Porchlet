@@ -120,7 +120,9 @@ create index approvals_user_id_idx on public.approvals (user_id);
 -- One slot gives at most one object (ADR 0033). Storage checks RLS when a signed upload link is
 -- made, not when it is used (M3.md S6), and the link writes to its path while the path is free.
 -- So a link can be made only in a slot's first 5 minutes (open_upload_paths), the slot lives
--- 5 minutes plus the link's 7200 s, so every link dies before its slot, and nobody can remove the
+-- those 5 minutes plus the link's 7200 s plus 5 minutes for any difference between Storage's clock
+-- (which dates the link) and the database's, so every link dies before its slot (resumable
+-- uploads too: measured, ADR 0033), and nobody can remove the
 -- slot's object while the slot lives (deletable_object_ids): the path is never free again for a
 -- live link. Rows stay for 24 hours so closed slots still count
 -- towards the hourly cap and expired, never-registered ones towards the daily cap; start_upload
@@ -134,8 +136,9 @@ create table private.upload_slots (
   file_name text not null check (private.valid_file_name(file_name)),
   declared_bytes bigint not null check (declared_bytes >= 0),
   created_at timestamptz not null default now(),
-  -- the signing window (5 minutes) plus the signed upload token's 7200 s (M3.md S5)
-  expires_at timestamptz not null default now() + interval '2 hours 5 minutes',
+  -- the signing window (5 minutes), the signed upload token's 7200 s (M3.md S5) and a 5-minute
+  -- margin for clock differences between Storage and the database
+  expires_at timestamptz not null default now() + interval '2 hours 10 minutes',
   registered_at timestamptz,
   -- No foreign key to projects: the rows are the history both upload caps count, so deleting a
   -- project must neither erase them (cascade) nor wait on them (restrict). Only start_upload writes
@@ -337,7 +340,7 @@ begin
     raise exception 'quota_exceeded' using errcode = 'P0001';
   end if;
   -- One member's open reservations may hold at most half the quota, so a member can't keep the
-  -- others (the owner included) from uploading for the 2 hours their slots stay open. At least one
+  -- others (the owner included) from uploading for the 2 hours 10 minutes their slots stay open. At least one
   -- file of the size limit is always allowed, so a small quota doesn't stop a sole member.
   if (select coalesce(sum(s.declared_bytes), 0) from private.upload_slots s
        where s.workspace_id = v_ws and s.user_id = v_uid and s.registered_at is null and s.expires_at > now())

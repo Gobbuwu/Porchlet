@@ -97,7 +97,11 @@ delete_rows() {
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from auth.users where id in ('$owner', '$owner2', '$invitee', '$reinvited');" >/dev/null
 }
-trap 'delete_rows || true; rm -rf "$work"' EXIT
+# Check 20 lowers the bucket's size limit; the trap puts back the limit read here, whatever happens.
+bucket_limit=$(sql "select file_size_limit from storage.buckets where id = 'deliverables'")
+[ -n "$bucket_limit" ] || { echo "FAIL the deliverables bucket has no size limit"; exit 1; }
+restore_bucket() { sql "update storage.buckets set file_size_limit = $bucket_limit where id = 'deliverables';" >/dev/null; }
+trap 'restore_bucket || true; delete_rows || true; rm -rf "$work"' EXIT
 delete_rows
 
 sql "insert into auth.users (id, email, email_confirmed_at) values
@@ -369,7 +373,7 @@ held "19. register_file while its object's removal is in progress" \
 held "20. start_upload while the bucket's size limit is lowered" \
   "update storage.buckets set file_size_limit = 10 where id = 'deliverables';" \
   "select object_path from public.start_upload('$proj', 'big.pdf', 100);" file_too_large
-sql "update storage.buckets set file_size_limit = 10485760 where id = 'deliverables';" >/dev/null
+restore_bucket
 sql "begin; set local storage.allow_delete_query = 'true';
      delete from storage.objects where bucket_id = 'deliverables' and owner_id = '$invitee'; commit;
      delete from public.approvals where user_id = '$invitee';" >/dev/null

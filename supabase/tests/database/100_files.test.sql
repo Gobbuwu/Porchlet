@@ -243,8 +243,8 @@ reset role;
 select results_eq(
   $$ select user_id, file_name, declared_bytes, registered_at is null, expires_at - created_at
        from private.upload_slots where id = (select file_id from slots where name = 'c1') $$,
-  $$ values ('00000000-0000-4000-a000-00000000000c'::uuid, 'c1.pdf'::text, 100::bigint, true, interval '2 hours 5 minutes') $$,
-  'the slot records the caller, the name and the declared size, is open, and lives 2 hours 5 minutes (signing window plus the link''s 7200 s)');
+  $$ values ('00000000-0000-4000-a000-00000000000c'::uuid, 'c1.pdf'::text, 100::bigint, true, interval '2 hours 10 minutes') $$,
+  'the slot records the caller, the name and the declared size, is open, and lives 2 hours 10 minutes (signing window, the link''s 7200 s and a clock margin)');
 
 -- Storage insert policy (an upload is an insert into storage.objects as the user) ----------------
 set local role authenticated;
@@ -563,7 +563,7 @@ insert into public.workspace_members (workspace_id, user_id, role)
 values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-00000000000c', 'client');
 
 -- An object stored at a registered file's path after registration is not that file -------------
--- (the upload token stays valid for 2 hours and Storage doesn't check RLS again, M3.md S6).
+-- (one object per slot rules this out; the id binding is the second line, ADR 0033).
 select pg_temp.slot('c7', '00000000-0000-4000-a000-00000000000c');
 reset role;
 select pg_temp.put(pg_temp.path('c7'), '00000000-0000-4000-a000-00000000000c', 10);
