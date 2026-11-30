@@ -7,7 +7,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(195);
+select plan(196);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -408,6 +408,8 @@ set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select throws_ok($$ select public.register_file(pg_temp.path('a1')) $$, 'P0001', 'upload_missing',
   'A cannot register an upload at their path that another user stored');
+select throws_ok($$ select public.check_upload(pg_temp.path('a1')) $$, 'P0001', 'upload_missing',
+  'nor have the server copy it (check_upload wants the caller''s own upload)');
 reset role;
 -- Make it A's own upload for the rest of the test.
 update storage.objects set owner_id = '00000000-0000-4000-a000-00000000000a'
