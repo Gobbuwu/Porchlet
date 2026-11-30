@@ -29,14 +29,16 @@ select results_eq(
 
 -- 4-6. The private schema is closed to anon; authenticated reaches only the policy helpers.
 select ok(not has_schema_privilege('anon', 'private', 'usage'), 'anon has no usage on schema private');
--- M2 grants authenticated usage on private for the policy helpers, and execute on them only.
+-- M2 grants authenticated usage on private for the policy helpers, and execute on them only; M3
+-- adds valid_text, which check constraints on tables the API writes run as the user.
 select results_eq(
   $$ select p.oid::regprocedure::text
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute') order by 1 $$,
   $$ values ('private.co_member_ids()'), ('private.deletable_object_ids()'), ('private.member_workspace_ids()'),
-            ('private.open_upload_paths()'), ('private.owner_workspace_ids()'), ('private.readable_object_ids()') $$,
-  'authenticated can execute only the six policy helpers in private (three from M2, three from M3)');
+            ('private.open_upload_paths()'), ('private.owner_workspace_ids()'), ('private.readable_object_ids()'),
+            ('private.valid_text(text,integer,integer,boolean)') $$,
+  'authenticated can execute only the six policy helpers in private (three from M2, three from M3) and valid_text');
 -- With usage on private, a grant on a private table or sequence would take effect, so none may exist.
 select is_empty(
   $$ select c.oid::regclass::text || ' to ' || r.rolname

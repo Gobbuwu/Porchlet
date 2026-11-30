@@ -2,7 +2,7 @@
 -- one current decision per client per file).
 -- Covers: public.approvals
 begin;
-select plan(33);
+select plan(41);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -105,6 +105,34 @@ select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-00000000
 select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', repeat('x', 2001)) $$,
   'P0001', 'comment_too_long', 'a comment over 2000 characters is refused');
 reset role;
+-- Comments go through the shared text rule (ADR 0033 decision 9): clean_text, then valid_text.
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
+select lives_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'changes_requested',
+  e'　\r\n Line one\r\nLine two\r\rLine four \n⠀') $$, 'a comment with CRLF and CR line ends and blank ends is accepted');
+reset role;
+select is((select comment from public.approvals where user_id = '00000000-0000-4000-a000-0000000000c2'),
+  e'Line one\nLine two\n\nLine four',
+  'it is stored with LF line ends and every kind of blank trimmed at both ends (not only spaces)');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
+select lives_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'\n\t　⠀ \r\n') $$,
+  'a comment of only blank characters is accepted');
+reset role;
+select is((select comment from public.approvals where user_id = '00000000-0000-4000-a000-0000000000c2'), null,
+  'and stored as no comment');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
+select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'Looks\tgood') $$,
+  'P0001', 'invalid_comment', 'a tab inside a comment is refused (only line feeds between lines)');
+select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'ok ‮dcba') $$,
+  'P0001', 'invalid_comment', 'a right-to-left override in a comment is refused');
+select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'ok​ok') $$,
+  'P0001', 'invalid_comment', 'a zero-width space in a comment is refused');
+reset role;
+select throws_ok($$ insert into public.approvals (file_id, user_id, decision, comment)
+  values ('00000000-0000-4000-e000-0000000000f1', '00000000-0000-4000-a000-00000000000d', 'approved', e' padded') $$,
+  '23514', null, 'the approvals table itself refuses a comment the text rule refuses (even as postgres)');
 update public.projects set status = 'archived' where id = '00000000-0000-4000-d000-0000000000f1';
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');

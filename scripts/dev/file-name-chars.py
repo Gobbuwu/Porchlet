@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generates the character class that private.valid_file_name refuses, and the counts that
+"""Generates the character class that private.valid_text refuses, and the counts that
 supabase/tests/database/100_files.test.sql checks it against (ADR 0033, decision 7).
 
 A file name may hold letters, marks, numbers, punctuation, symbols and space separators

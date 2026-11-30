@@ -253,8 +253,10 @@ check "parallel upload starts when one fits the quota: the second waits, one get
 
 # 9. One user, two workspaces (so the workspace row locks differ), 29 slots this hour.
 sql "delete from private.upload_slots where user_id = '$invitee';
-     insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes)
-       select g.id, '$ws2', '$proj2', '$invitee', '$ws2/$proj2/' || g.id, 'old.pdf', 0
+     insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes,
+                                       membership_id)
+       select g.id, '$ws2', '$proj2', '$invitee', '$ws2/$proj2/' || g.id, 'old.pdf', 0,
+              (select m.membership_id from public.workspace_members m where m.workspace_id = '$ws2' and m.user_id = '$invitee')
          from (select gen_random_uuid() id from generate_series(1, 29)) g;" >/dev/null
 waited=$(race "$invitee" "select 'started' from public.start_upload('$proj', 'c.pdf', 0);" \
   "$invitee" "select 'started' from public.start_upload('$proj2', 'd.pdf', 0);" "$work/u1" "$work/u2")
@@ -338,9 +340,10 @@ SQL
     "$([ "$waited" = waited ] && grep -q "$4" "$work/z2" && echo true)" \
     "$waited; session 2: $(tr '\n' ' ' <"$work/z2")"
 }
-register_call() { # makes a 0-byte upload for the invitee; prints the register_file call
+register_call() { # makes a 0-byte upload for the invitee; prints the register_file call. Runs in
+  # $(...), so a setup failure returns non-zero and each caller stops the script.
   local pr; pr=$(slot "$invitee" "$proj" 0)
-  [[ $pr == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slot: $pr" >&2; exit 1; }
+  [[ $pr == "$ws/$proj/"* ]] || { echo "FAIL could not make the upload slot: $pr" >&2; return 1; }
   put "$pr" "$invitee" 0
   echo "select public.register_file('$pr');"
 }
@@ -350,7 +353,7 @@ for change in archive remove; do
   for rpc in start_upload register_file set_approval; do
     case $rpc in
       start_upload) call="select object_path from public.start_upload('$proj', 'late.pdf', 0);" ;;
-      register_file) call=$(register_call) ;;
+      register_file) call=$(register_call) || exit 1 ;;
       set_approval) call="select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" ;;
     esac
     if [ $change = archive ]; then sql1=$archive; want=project_archived; else sql1=$remove; want=not_allowed; fi
@@ -364,7 +367,7 @@ done
 held "18. set_approval while the file's delete is in progress" \
   "delete from public.files where id = '00000000-0000-4000-e000-0000000000aa';" \
   "select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" not_allowed
-call=$(register_call); pr=$(sed -E "s/.*register_file\('([^']+)'\).*/\1/" <<<"$call")
+call=$(register_call) || exit 1; pr=$(sed -E "s/.*register_file\('([^']+)'\).*/\1/" <<<"$call")
 held "19. register_file while its object's removal is in progress" \
   "set local storage.allow_delete_query = 'true'; delete from storage.objects where name = '$pr';" \
   "$call" upload_missing
@@ -373,7 +376,7 @@ held "19. register_file while its object's removal is in progress" \
 held "20. start_upload while a change to the bucket's size limit is in progress" \
   "update storage.buckets set file_size_limit = 10 where id = 'deliverables';" \
   "select object_path from public.start_upload('$proj', 'big.pdf', 100);" "^$ws/$proj/" rollback "a slot (the change was rolled back)"
-call=$(register_call)
+call=$(register_call) || exit 1
 held "21. register_file while a change to the bucket's type list is in progress" \
   "update storage.buckets set allowed_mime_types = array['image/png'] where id = 'deliverables';" \
   "$call" '^[0-9a-f-]\{36\}$' rollback "the file id (the change was rolled back)"

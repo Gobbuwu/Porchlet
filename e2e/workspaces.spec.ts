@@ -48,8 +48,20 @@ test("the admin creates a workspace and manages its projects", async ({ page }) 
   // message shows on the form that was posted.
   await page.getByLabel("Project name").fill("   ");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters.");
+  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 letters, numbers, punctuation marks, symbols or spaces.");
   await expect(alertIn(page)).toHaveCount(1);
+  // A name the length check passes but the database's text check refuses (ADR 0033 decision 9): a
+  // right-to-left override would show it reversed. Same message, from the database's check. The
+  // alert above has the same text, so wait for this post's response, then reload to see that no
+  // project was made.
+  await page.getByLabel("Project name").fill("Invoice\u202Efdp.exe");
+  const posted = page.waitForResponse((r) => r.request().method() === "POST");
+  await page.getByRole("button", { name: "Create project" }).click();
+  await posted;
+  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 letters, numbers, punctuation marks, symbols or spaces.");
+  await page.reload();
+  await expect(projectItem(page, "Website redesign")).toBeVisible();
+  await expect(projectItem(page, "Invoice\u202Efdp.exe")).toHaveCount(0);
 
   // The admin is the only member, listed with their email.
   const members = page.getByRole("list", { name: "Members" }).getByRole("listitem");
@@ -191,12 +203,12 @@ test.describe("without JavaScript", () => {
     await page.getByLabel("Project name").fill("   ");
     await page.getByRole("button", { name: "Create project" }).click();
     await expect(page).toHaveURL(/error=project-name-invalid&form=create-project$/);
-    await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters.");
+    await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 letters, numbers, punctuation marks, symbols or spaces.");
     await expect(alertIn(page)).toHaveCount(1);
     const plain = projectItem(page, "Plain");
     await plain.getByLabel("New name").fill(" ");
     await plain.getByRole("button", { name: "Rename" }).click();
-    await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters.");
+    await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 letters, numbers, punctuation marks, symbols or spaces.");
     await expect(alertIn(page)).toHaveCount(1);
   });
 

@@ -35,8 +35,10 @@ async function signedIn(page: string): Promise<{ supabase: Supabase; uid: string
 
 // RLS refusals on insert and permission errors both come back as 42501; an RPC's own refusal
 // does too (`not_allowed`). Anything else is unexpected: logged by code only, shown generically.
-function dbErrorCode(action: string, error: { code?: string }): MessageCode {
+// invalid: the message for a name the database's text check refused (23514, ADR 0033 decision 9).
+function dbErrorCode(action: string, error: { code?: string }, invalid?: MessageCode): MessageCode {
   if (error.code === "42501") return "not-allowed";
+  if (error.code === "23514" && invalid) return invalid;
   console.warn(`workspace ${action} failed: code=${error.code}`);
   return GENERIC_ERROR;
 }
@@ -48,7 +50,7 @@ export async function createWorkspace(_state: FormState, formData: FormData): Pr
   if (nameProblem(name, 80)) return answer("/w", { error: "workspace-name-invalid" }, form);
   const { data, error } = await supabase.rpc("create_workspace", { p_name: name });
   if (error || typeof data !== "string") {
-    return answer("/w", { error: error ? dbErrorCode("create", error) : GENERIC_ERROR }, form);
+    return answer("/w", { error: error ? dbErrorCode("create", error, "workspace-name-invalid") : GENERIC_ERROR }, form);
   }
   redirect(`${workspacePage(data)}?notice=workspace-created`);
 }
@@ -62,7 +64,7 @@ export async function createProject(_state: FormState, formData: FormData): Prom
   const name = field(formData, "name").trim();
   if (nameProblem(name, 120)) return answer(page, { error: "project-name-invalid" }, form);
   const { error } = await supabase.from("projects").insert({ workspace_id: workspaceId, name });
-  if (error) return answer(page, { error: dbErrorCode("project-create", error) }, form);
+  if (error) return answer(page, { error: dbErrorCode("project-create", error, "project-name-invalid") }, form);
   redirect(`${page}?notice=project-created`);
 }
 
@@ -86,7 +88,9 @@ async function updateProject(
     .eq("id", projectId)
     .eq("workspace_id", workspaceId)
     .select("id");
-  if (error) return answer(page, { error: dbErrorCode("project-update", error) }, form(projectId));
+  // Only a rename writes a name, so only a rename's check violation is about the name.
+  const invalid = wanted.values.name === undefined ? undefined : "project-name-invalid";
+  if (error) return answer(page, { error: dbErrorCode("project-update", error, invalid) }, form(projectId));
   if (!data?.length) return answer(page, { error: "not-allowed" }, form(projectId));
   redirect(`${page}?notice=${wanted.notice}`);
 }

@@ -13,8 +13,10 @@ export function workspacePage(workspaceId: string): string {
 
 /**
  * True when a (trimmed) name is empty or longer than `max`. Counted in code points, as the
- * database's char_length() checks do (workspaces 1 to 80, projects 1 to 120), so the app refuses
- * exactly what the database would.
+ * database's char_length() checks do (workspaces 1 to 80, projects 1 to 120). This checks length
+ * only: the database's text check (ADR 0033 decision 9) also refuses characters, such as controls
+ * and invisible format characters, and blank ends JS trim() keeps (U+2800). Its refusal comes back
+ * as 23514, which each write path maps to the same message.
  */
 export function nameProblem(name: string, max: number): boolean {
   const length = [...name].length;

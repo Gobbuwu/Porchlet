@@ -31,8 +31,8 @@ export const MESSAGES = {
   "reset-sent": "If an account uses that email, we sent it a link to choose a new password.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
-  "workspace-name-invalid": "Enter a workspace name of 1 to 80 characters.",
-  "project-name-invalid": "Enter a project name of 1 to 120 characters.",
+  "workspace-name-invalid": "Enter a workspace name of 1 to 80 letters, numbers, punctuation marks, symbols or spaces.",
+  "project-name-invalid": "Enter a project name of 1 to 120 letters, numbers, punctuation marks, symbols or spaces.",
   "workspace-created": "Workspace created.",
   "project-created": "Project created.",
   "project-renamed": "Project renamed.",

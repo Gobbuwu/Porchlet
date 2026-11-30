@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(168);
+select plan(178);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -152,8 +152,8 @@ select is_empty(
                       'public.register_file(text)'::regprocedure, 'public.set_approval(uuid,text,text)'::regprocedure)
         and (not p.prosecdef or p.proconfig is distinct from array['search_path=""']) $$,
   'every M3 helper and RPC is security definer with search_path pinned to empty');
-select ok(not has_function_privilege('authenticated', 'private.valid_file_name(text)', 'execute'),
-  'authenticated cannot execute private.valid_file_name (used by constraints and the RPCs only)');
+select ok(not has_function_privilege('authenticated', 'private.clean_text(text)', 'execute'),
+  'authenticated cannot execute private.clean_text (used by set_approval only)');
 select is_empty(
   $$ select f from unnest(array['public.start_upload(uuid,text,bigint)', 'public.register_file(text)',
                                 'public.set_approval(uuid,text,text)']) f
@@ -192,30 +192,30 @@ reset role;
 select is_empty(
   $$ select c from unnest(array[e'\u2028', e'\u2029', e'\u00AD', e'\U000E0041', e'\uFFF9', e'\u034F', e'\u180B',
                                 e'\u3164', e'\uFE0F', e'\u2066', e'\u202D', e'\uFEFF']) c
-      where private.valid_file_name('a' || c || 'b') $$,
+      where private.valid_text('a' || c || 'b', 1, 200, false) $$,
   'line and paragraph separators, soft hyphen, tag, annotation, joiner, filler, variation and bidi characters are refused');
-select ok(private.valid_file_name('Résumé – Q3 (v2) 日本語 ✓.pdf'), 'ordinary accented, CJK and symbol names are accepted');
+select ok(private.valid_text('Résumé – Q3 (v2) 日本語 ✓.pdf', 1, 200, false), 'ordinary accented, CJK and symbol names are accepted');
 select is_empty(
   $$ select c from unnest(array[e'\u0020', e'\u00A0', e'\u1680', e'\u2000', e'\u2001', e'\u2002', e'\u2003', e'\u2004',
                                 e'\u2005', e'\u2006', e'\u2007', e'\u2008', e'\u2009', e'\u200A', e'\u202F', e'\u205F',
                                 e'\u3000', e'\u2800']) c
-      where private.valid_file_name(c) or private.valid_file_name(c || c) or private.valid_file_name(c || 'a.pdf')
-         or private.valid_file_name('a.pdf' || c) $$,
+      where private.valid_text(c, 1, 200, false) or private.valid_text(c || c, 1, 200, false) or private.valid_text(c || 'a.pdf', 1, 200, false)
+         or private.valid_text('a.pdf' || c, 1, 200, false) $$,
   'every Unicode space separator and the blank Braille pattern is refused alone, doubled, leading or trailing');
-select ok(private.valid_file_name(e'a\u00A0b\u3000c.pdf'), 'a no-break or ideographic space inside a name is accepted');
+select ok(private.valid_text(e'a\u00A0b\u3000c.pdf', 1, 200, false), 'a no-break or ideographic space inside a name is accepted');
 -- Every code point, against the counts printed by scripts/dev/file-name-chars.py (Unicode 15.1).
 select is(unicode_version(), '15.1', 'Postgres uses Unicode 15.1, the version the refused class was generated from');
 select is((select count(*)::int from generate_series(1, 1114111) c
-            where c not between 55296 and 57343 and private.valid_file_name('a' || chr(c) || 'b')), 149374,
+            where c not between 55296 and 57343 and private.valid_text('a' || chr(c) || 'b', 1, 200, false)), 149374,
   'exactly the 149374 assigned L, M, N, P, S and Zs code points (less the default-ignorable ones) are accepted inside a name');
 select is((select count(*)::int from generate_series(1, 1114111) c
-            where c not between 55296 and 57343 and private.valid_file_name(chr(c))), 149356,
+            where c not between 55296 and 57343 and private.valid_text(chr(c), 1, 200, false)), 149356,
   'exactly 149356 code points are accepted as a one-character name (no space separators or blank Braille)');
 select is_empty($$ select c from generate_series(1, 1114111) c where c not between 55296 and 57343
-                     and private.valid_file_name('a' || chr(c) || 'b')
-                      is distinct from private.valid_file_name(('a' || chr(c) || 'b') collate "C") $$,
+                     and private.valid_text('a' || chr(c) || 'b', 1, 200, false)
+                      is distinct from private.valid_text(('a' || chr(c) || 'b') collate "C", 1, 200, false) $$,
   'every code point gets the same answer under the C collation (nothing depends on the locale)');
-select ok(not private.valid_file_name(('a' || chr(133) || 'b.pdf') collate "C"),
+select ok(not private.valid_text(('a' || chr(133) || 'b.pdf') collate "C", 1, 200, false),
   'a C1 control (NEL, U+0085) is refused under the C collation too');
 set local role authenticated;
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
@@ -591,11 +591,12 @@ delete from storage.objects where name = pg_temp.path('c7');
 
 -- Caps and quota --------------------------------------------------------------------------------------
 -- G has made 1 slot (g1). 29 more this hour reach the cap of 30; one from 25 hours ago is cleared.
-insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at)
+insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at,
+                                  membership_id)
   select g.id, '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1',
          '00000000-0000-4000-a000-0000000000c2',
          '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/' || g.id, 'old.pdf', 0,
-         now() - g.age, now() - g.age + interval '2 hours 10 minutes'
+         now() - g.age, now() - g.age + interval '2 hours 10 minutes', (select m.membership_id from public.workspace_members m where m.workspace_id = '00000000-0000-4000-c000-0000000000f1' and m.user_id = '00000000-0000-4000-a000-0000000000c2')
     from (select gen_random_uuid() id, interval '1 minute' age from generate_series(1, 28)
           union all select gen_random_uuid(), interval '25 hours') g;
 set local role authenticated;
@@ -608,11 +609,12 @@ select is((select count(*)::int from private.upload_slots
             where user_id = '00000000-0000-4000-a000-0000000000c2' and created_at < now() - interval '24 hours'), 0,
   'start_upload deleted G''s slot rows older than 24 hours');
 -- An old slot of another member of X goes too when anyone starts an upload in X.
-insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at)
+insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at,
+                                  membership_id)
 values ('00000000-0000-4000-e000-0000000000ee', '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1',
         '00000000-0000-4000-a000-00000000000a',
         '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/00000000-0000-4000-e000-0000000000ee',
-        'old.pdf', 0, now() - interval '25 hours', now() - interval '23 hours');
+        'old.pdf', 0, now() - interval '25 hours', now() - interval '23 hours', (select m.membership_id from public.workspace_members m where m.workspace_id = '00000000-0000-4000-c000-0000000000f1' and m.user_id = '00000000-0000-4000-a000-00000000000a'));
 set local role authenticated;
 select pg_temp.slot('c8', '00000000-0000-4000-a000-00000000000c', 0);
 reset role;
@@ -621,9 +623,10 @@ select is((select count(*)::int from private.upload_slots where id = '00000000-0
 -- Never-registered uploads: at most 30 per user in 24 hours, open or expired. G's 30 from 3 hours
 -- ago (past the hourly window) are all unregistered.
 delete from private.upload_slots where user_id = '00000000-0000-4000-a000-0000000000c2';
-insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at)
+insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes, created_at, expires_at,
+                                  membership_id)
   select g.id, '00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1', '00000000-0000-4000-a000-0000000000c2', '00000000-0000-4000-c000-0000000000f1/00000000-0000-4000-d000-0000000000f1/' || g.id, 'old.pdf', 0,
-         now() - interval '3 hours', now() - interval '1 hour'
+         now() - interval '3 hours', now() - interval '1 hour', (select m.membership_id from public.workspace_members m where m.workspace_id = '00000000-0000-4000-c000-0000000000f1' and m.user_id = '00000000-0000-4000-a000-0000000000c2')
     from (select gen_random_uuid() id from generate_series(1, 30)) g;
 set local role authenticated;
 select throws_ok($$ select pg_temp.slot('g40', '00000000-0000-4000-a000-0000000000c2', 0) $$,
@@ -742,6 +745,34 @@ select lives_ok($$ select pg_temp.slot('q7', '00000000-0000-4000-a000-0000000000
 reset role;
 insert into public.workspace_members (workspace_id, user_id, role)
 values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-0000000000c2', 'client');
+-- G rejoins (ADR 0033 decision 8, transition "member rejoins"): the new membership has a new
+-- membership_id, so the slot G made before their removal stays dead.
+select pg_temp.put(pg_temp.path('g2'), '00000000-0000-4000-a000-0000000000c2', 500);
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
+select ok(pg_temp.path('g2') not in (select private.open_upload_paths()),
+  'G, back in X, gets no upload link for the slot made before their removal');
+select throws_ok($$ select public.register_file(pg_temp.path('g2')) $$, '42501', 'not_allowed',
+  'G, back in X, cannot register an upload made under their old membership');
+reset role;
+-- G's own reservation limit doesn't count the old slot either: at a 20 MiB quota half is the
+-- 10 MiB size limit, and G may reserve all of it although the old 500-byte slot is unexpired.
+update public.workspaces set storage_quota_bytes = 20971520 where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select lives_ok($$ select pg_temp.slot('g3', '00000000-0000-4000-a000-0000000000c2', 10485760) $$,
+  'G''s slot from before their removal does not count toward G''s own reservation limit');
+reset role;
+update public.workspaces set storage_quota_bytes =
+    (select coalesce(sum(size_bytes), 0) from public.files where workspace_id = '00000000-0000-4000-c000-0000000000f1')
+  + (select coalesce(sum(s.declared_bytes), 0) from private.upload_slots s
+       join public.workspace_members m on m.membership_id = s.membership_id
+      where s.workspace_id = '00000000-0000-4000-c000-0000000000f1' and s.registered_at is null and s.expires_at > now())
+  + 1
+ where id = '00000000-0000-4000-c000-0000000000f1';
+set local role authenticated;
+select lives_ok($$ select pg_temp.slot('q7b', '00000000-0000-4000-a000-00000000000a', 1) $$,
+  'G''s slot from before their removal reserves no quota after G rejoins (exactly 1 byte left)');
+reset role;
 -- One member's open slots: at most half the quota (at least one file of the size limit; ADR 0033).
 -- At 100 MiB the half is 50 MiB, above the 10 MiB limit. C holds 500 bytes open (q7) and reserves
 -- four more slots of 10 MiB.
@@ -762,8 +793,10 @@ reset role;
 select pg_temp.put(pg_temp.path('a3'), '00000000-0000-4000-a000-00000000000a', 500);
 update public.workspaces set storage_quota_bytes =
     (select sum(size_bytes) from public.files where workspace_id = '00000000-0000-4000-c000-0000000000f1')
+  -- every live slot: made under a membership that still exists (G's slots from before their
+  -- removal don't count, though G is a member again)
   + (select sum(s.declared_bytes) from private.upload_slots s
-       join public.workspace_members m on m.workspace_id = s.workspace_id and m.user_id = s.user_id
+       join public.workspace_members m on m.membership_id = s.membership_id
       where s.workspace_id = '00000000-0000-4000-c000-0000000000f1' and s.registered_at is null and s.expires_at > now()
         and s.object_path <> pg_temp.path('a3'))
   + 499
@@ -835,7 +868,7 @@ select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select throws_ok($$ select public.register_file(pg_temp.path('p9')) $$, 'P0001', 'project_archived',
   'a slot whose project was deleted cannot be registered');
 reset role;
--- register_file, like start_upload, counts only current members' open reservations.
+-- register_file, like start_upload, counts only live slots: none of a removed member's.
 update private.upload_slots set expires_at = now() - interval '1 second'
  where workspace_id = '00000000-0000-4000-c000-0000000000f1' and registered_at is null;
 set local role authenticated;
@@ -853,6 +886,49 @@ select pg_temp.login('00000000-0000-4000-a000-00000000000a');
 select lives_ok($$ select public.register_file(pg_temp.path('a6')) $$,
   'registering ignores the open slot of G, removed from X: the file fills the quota exactly');
 reset role;
+-- A removed member gets not_allowed before any error about the slot or project, so they learn
+-- nothing about a workspace they left.
+update private.upload_slots set expires_at = now() - interval '1 second' where object_path = pg_temp.path('g5');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
+select throws_ok($$ select public.register_file(pg_temp.path('g5')) $$, '42501', 'not_allowed',
+  'G, removed from X, gets not_allowed for an expired slot, not upload_expired');
+reset role;
+-- Workspace deleted (ADR 0033 decision 8): its memberships go with it, so its slots are no longer
+-- live, whatever their expiry.
+insert into public.workspaces (id, name, created_by) values
+  ('00000000-0000-4000-c000-0000000000f8', 'W8', '00000000-0000-4000-a000-00000000000a');
+insert into public.workspace_members (workspace_id, user_id, role) values
+  ('00000000-0000-4000-c000-0000000000f8', '00000000-0000-4000-a000-00000000000a', 'owner');
+insert into public.projects (id, workspace_id, name) values
+  ('00000000-0000-4000-d000-0000000000f8', '00000000-0000-4000-c000-0000000000f8', 'P8');
+set local role authenticated;
+select pg_temp.slot('w8', '00000000-0000-4000-a000-00000000000a', 1, '00000000-0000-4000-d000-0000000000f8');
+reset role;
+delete from public.workspaces where id = '00000000-0000-4000-c000-0000000000f8';
+select ok((select not private.upload_slot_live(s) from private.upload_slots s where s.object_path = pg_temp.path('w8')),
+  'once its workspace is deleted, a slot is no longer live');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000a');
+select ok(pg_temp.path('w8') not in (select private.open_upload_paths()),
+  'no upload link for a slot of a deleted workspace');
+reset role;
+-- Account deleted (ADR 0033, Consequences): blocked while the account has registered files; an
+-- account with only upload slots goes, and its slots with it.
+select throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000c' $$, '23503', null,
+  'an account with registered files cannot be deleted');
+insert into auth.users (id, email, email_confirmed_at)
+values ('00000000-0000-4000-a000-0000000000c3', 'h@example.test', now());
+insert into public.workspace_members (workspace_id, user_id, role)
+values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-0000000000c3', 'client');
+set local role authenticated;
+select pg_temp.slot('h1', '00000000-0000-4000-a000-0000000000c3', 0);
+reset role;
+select lives_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-0000000000c3' $$,
+  'an account with only upload slots can be deleted');
+select is((select count(*) from private.upload_slots where user_id = '00000000-0000-4000-a000-0000000000c3'), 0::bigint,
+  'the deleted account''s upload slots go with it');
+
 
 select * from finish();
 rollback;
