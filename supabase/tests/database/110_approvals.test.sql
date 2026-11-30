@@ -2,7 +2,7 @@
 -- one current decision per client per file).
 -- Covers: public.approvals
 begin;
-select plan(41);
+select plan(42);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -127,8 +127,11 @@ select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-00000000
   'P0001', 'invalid_comment', 'a tab inside a comment is refused (only line feeds between lines)');
 select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'ok ‮dcba') $$,
   'P0001', 'invalid_comment', 'a right-to-left override in a comment is refused');
-select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'ok​ok') $$,
-  'P0001', 'invalid_comment', 'a zero-width space in a comment is refused');
+select throws_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved', e'ok\u2028ok') $$,
+  'P0001', 'invalid_comment', 'a line separator in a comment is refused (lines are split by line feeds only)');
+select lives_ok($$ select public.set_approval('00000000-0000-4000-e000-0000000000f1', 'approved',
+                                              e'Love it \u2764\uFE0F\nShip it \U0001F469\u200D\U0001F4BB') $$,
+  'a comment with emoji (a variation selector, a zero-width joiner) is accepted');
 reset role;
 select throws_ok($$ insert into public.approvals (file_id, user_id, decision, comment)
   values ('00000000-0000-4000-e000-0000000000f1', '00000000-0000-4000-a000-00000000000d', 'approved', e' padded') $$,

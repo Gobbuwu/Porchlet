@@ -1,9 +1,10 @@
--- Text people type (ADR 0033 decision 9): the one rule, private.valid_text, on the M1 and M2 names
--- (written by the user, so the check runs as authenticated), its multi-line mode for comments, and
--- private.clean_text. File names and comments through the RPCs are in 100_files and 110_approvals.
+-- Text people type (ADR 0033 decision 9): the one rule, private.valid_text, on the M1 and
+-- M2 names (written by the user, so the check runs as authenticated), its multi-line mode for
+-- comments, private.clean_text and private.clean_name. File names and comments through the RPCs
+-- are in 100_files and 110_approvals.
 -- Covers: public.workspaces, public.projects, public.profiles
 begin;
-select plan(25);
+select plan(28);
 
 -- A is the instance admin and owns X; C is a client of X.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -35,7 +36,7 @@ select throws_ok($$ select public.create_workspace(e'Invoice‮fdp') $$, '23514'
 select throws_ok($$ select public.create_workspace(e'Studio　') $$, '23514', null,
   'a workspace name ending in an ideographic space is refused');
 
--- 5-9. Project names, written by the owner through the API grants.
+-- 5-11. Project names, written by the owner through the API grants.
 select lives_ok($$ insert into public.projects (workspace_id, name)
                    values ('00000000-0000-4000-c000-0000000000f1', 'Logo – v2') $$,
   'the owner adds a project with an ordinary name');
@@ -43,8 +44,14 @@ select throws_ok($$ insert into public.projects (workspace_id, name)
                     values ('00000000-0000-4000-c000-0000000000f1', e'Tab\tname') $$, '23514', null,
   'a project name with a tab is refused');
 select throws_ok($$ insert into public.projects (workspace_id, name)
-                    values ('00000000-0000-4000-c000-0000000000f1', e'Zero​width') $$, '23514', null,
-  'a project name with a zero-width space is refused');
+                    values ('00000000-0000-4000-c000-0000000000f1', e'Name\u061Cmark') $$, '23514', null,
+  'a project name with a bidi control (the Arabic letter mark) is refused');
+select lives_ok($$ insert into public.projects (workspace_id, name)
+                   values ('00000000-0000-4000-c000-0000000000f1', e'Launch \u2764\uFE0F \U0001F469\u200D\U0001F3A8') $$,
+  'a project name with emoji (a variation selector, a zero-width joiner) is accepted');
+select throws_ok($$ insert into public.projects (workspace_id, name)
+                    values ('00000000-0000-4000-c000-0000000000f1', e'\u200B\u200D\uFE0F') $$, '23514', null,
+  'a project name of only invisible characters is refused');
 select throws_ok($$ update public.projects set name = e'Renamed⠀'
                      where id = '00000000-0000-4000-d000-0000000000f1' $$, '23514', null,
   'renaming a project to a name ending in a blank Braille pattern is refused');
@@ -52,7 +59,7 @@ select lives_ok($$ update public.projects set name = 'Renamed'
                     where id = '00000000-0000-4000-d000-0000000000f1' $$,
   'renaming a project to an ordinary name works');
 
--- 10-14. Display names: empty (the default) is allowed, the rest follows the rule.
+-- 12-16. Display names: empty (the default) is allowed, the rest follows the rule.
 select pg_temp.login('00000000-0000-4000-a000-00000000000c');
 select lives_ok($$ update public.profiles set display_name = 'Dung Lê'
                     where id = '00000000-0000-4000-a000-00000000000c' $$,
@@ -73,7 +80,7 @@ select lives_ok($$ update public.profiles set display_name = 'Set by the server'
   'the secret-key role can write a checked column too (the check runs as the writing role)');
 reset role;
 
--- 15-16. A new account's profile starts valid (display_name '' from handle_new_user), and the name
+-- 17-18. A new account's profile starts valid (display_name '' from handle_new_user), and the name
 -- constraints are validated (added to tables that already had rows, not as NOT VALID).
 insert into auth.users (id, email, email_confirmed_at)
 values ('00000000-0000-4000-a000-0000000000e1', 'e1@example.test', now());
@@ -85,7 +92,7 @@ select is(
   'profiles.profiles_display_name_text projects.projects_name_text workspaces.workspaces_name_text',
   'the three name constraints exist and were checked against the rows already there');
 
--- 17-21. Multi-line mode: the same characters as one-line text, plus line feeds between lines.
+-- 19-23. Multi-line mode: the same characters as one-line text, plus line feeds between lines.
 select is_empty(
   $$ select c from generate_series(1, 1114111) c
       where c not between 55296 and 57343 and c <> 10
@@ -101,13 +108,15 @@ select ok(not private.valid_text(e'a\rb', 1, 2000, true) and not private.valid_t
 select ok(private.valid_text(e'a\n b', 1, 2000, true),
   'a line may start with a space inside multi-line text');
 
--- 22-25. clean_text: line ends become LF, blanks trimmed at both ends only.
+-- 24-28. clean_text: line ends become LF, blanks trimmed at both ends only; clean_name.
 select is(private.clean_text(e'\r\n\t 　Line one\r\nLine two\rLine three ⠀ \u0085'),
   e'Line one\nLine two\nLine three', 'clean_text turns CRLF and CR into LF and trims blanks at both ends');
 select is(private.clean_text(e'a  \t b'), e'a  \t b', 'clean_text leaves blanks inside the text alone');
 select is(private.clean_text(e'  ⠀\n\r\t'), '', 'clean_text turns all-blank text into an empty string');
-select ok(not private.valid_text(private.clean_text(e'ok​ '), 1, 2000, true),
-  'clean_text does not remove invisible format characters: the rule still refuses them');
+select ok(not private.valid_text(private.clean_text(e'ok\u202Eok '), 1, 2000, true),
+  'clean_text does not remove a bidi control inside the text: the rule still refuses it');
+select is(private.clean_name(e' \u202EInvoice\tfdp\u2066\u3000'), 'Invoicefdp',
+  'clean_name (for names stored before the rule) removes refused characters and trims blank ends');
 
 select * from finish();
 rollback;

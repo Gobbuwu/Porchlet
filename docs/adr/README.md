@@ -34,5 +34,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0032](0032-port-check-fails-closed.md) | The Supabase port check fails closed | Accepted |
 | [0033](0033-storage-design.md) | File storage: signed upload links, upload slots, registered-only reads, bucket in a migration | Accepted |
 | [0034](0034-accepted-file-types.md) | Accepted file types: a bucket allowlist without SVG, HTML, XHTML or XML | Accepted |
+| [0035](0035-upload-quarantine-bucket.md) | Uploads land in a quarantine bucket; only Porchlet's server writes the files bucket | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

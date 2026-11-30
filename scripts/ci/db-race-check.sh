@@ -90,8 +90,8 @@ delete_rows() {
   # files restrict project deletes and slot rows outlive them (ADR 0033), so both go first, and
   # Supabase's trigger refuses SQL object deletes unless storage.allow_delete_query is set.
   sql "begin; set local storage.allow_delete_query = 'true';
-       delete from storage.objects where bucket_id = 'deliverables' and name like '$ws%';
-       delete from storage.objects where bucket_id = 'deliverables' and name like '$ws2%'; commit;
+       delete from storage.objects where bucket_id in ('uploads', 'deliverables') and name like '$ws%';
+       delete from storage.objects where bucket_id in ('uploads', 'deliverables') and name like '$ws2%'; commit;
        delete from public.files where workspace_id in ('$ws', '$ws2');
        delete from private.upload_slots where workspace_id in ('$ws', '$ws2');
        delete from public.workspaces where id in ('$ws', '$ws2');
@@ -222,9 +222,10 @@ sql "update public.workspaces set storage_quota_bytes = 2000 where id = '$ws';
 slot() { # $1 user, $2 project, $3 declared size; prints the object path
   as_user "$1" "select object_path from public.start_upload('$2', 'race.pdf', $3);" | sed -n 2p
 }
-put() { # $1 path, $2 owner, $3 size
-  sql "insert into storage.objects (bucket_id, name, owner_id, metadata)
-       values ('deliverables', '$1', '$2', '{\"size\": $3, \"mimetype\": \"application/pdf\"}');" >/dev/null
+put() { # $1 path, $2 owner, $3 size: the client's upload and the server's copy (no owner, ADR 0035)
+  sql "insert into storage.objects (bucket_id, name, owner_id, metadata) values
+         ('uploads', '$1', '$2', '{\"size\": $3, \"mimetype\": \"application/pdf\"}'),
+         ('deliverables', '$1', null, '{\"size\": $3, \"mimetype\": \"application/pdf\"}');" >/dev/null
 }
 p1=$(slot "$owner" "$proj" 900); p2=$(slot "$invitee" "$proj" 600)
 sql "update public.workspaces set storage_quota_bytes = 1000 where id = '$ws';" >/dev/null
@@ -368,8 +369,12 @@ held "18. set_approval while the file's delete is in progress" \
   "delete from public.files where id = '00000000-0000-4000-e000-0000000000aa';" \
   "select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" not_allowed
 call=$(register_call) || exit 1; pr=$(sed -E "s/.*register_file\('([^']+)'\).*/\1/" <<<"$call")
-held "19. register_file while its object's removal is in progress" \
-  "set local storage.allow_delete_query = 'true'; delete from storage.objects where name = '$pr';" \
+held "19. register_file while the server's copy is being removed" \
+  "set local storage.allow_delete_query = 'true'; delete from storage.objects where bucket_id = 'deliverables' and name = '$pr';" \
+  "$call" upload_missing
+call=$(register_call) || exit 1; pr=$(sed -E "s/.*register_file\('([^']+)'\).*/\1/" <<<"$call")
+held "19b. register_file while the upload itself is being removed" \
+  "set local storage.allow_delete_query = 'true'; delete from storage.objects where bucket_id = 'uploads' and name = '$pr';" \
   "$call" upload_missing
 # Session 1 rolls back, so the bucket is never left changed (even if this script is killed); the
 # check is that the call waited for it, then went on with the limit as it is.
@@ -382,7 +387,7 @@ held "21. register_file while a change to the bucket's type list is in progress"
   "$call" '^[0-9a-f-]\{36\}$' rollback "the file id (the change was rolled back)"
 
 sql "begin; set local storage.allow_delete_query = 'true';
-     delete from storage.objects where bucket_id = 'deliverables' and owner_id = '$invitee'; commit;
+     delete from storage.objects where bucket_id in ('uploads', 'deliverables') and name like '$ws%'; commit;
      delete from public.approvals where user_id = '$invitee';" >/dev/null
 
 exit "$fail"

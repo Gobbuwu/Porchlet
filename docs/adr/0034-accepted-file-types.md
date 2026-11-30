@@ -19,7 +19,7 @@ Measured: A, A2 and B in Chromium on the local stack. Not measured: Firefox, Web
 
 ## Decision
 
-The bucket `deliverables` accepts only these declared types (`allowed_mime_types`):
+Both buckets, `uploads` and `deliverables` ([ADR 0035](0035-upload-quarantine-bucket.md)), accept only these declared types (`allowed_mime_types`):
 
 - Documents: `application/pdf`, `text/plain`, `text/csv`, `application/msword`, `application/vnd.openxmlformats-officedocument.wordprocessingml.document`, `application/vnd.ms-excel`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `application/vnd.ms-powerpoint`, `application/vnd.openxmlformats-officedocument.presentationml.presentation`, `application/vnd.oasis.opendocument.text`, `application/vnd.oasis.opendocument.spreadsheet`, `application/vnd.oasis.opendocument.presentation`
 - Images: `image/png`, `image/jpeg`, `image/webp`, `image/gif`
@@ -33,7 +33,7 @@ Storage's own check doesn't cover every write path: one Storage API path can sto
 
 ## Consequences
 
-- `register_file` is stricter than Storage's own check, which lower-cases the type and accepts parameters (`image/png; charset=x` was stored). Exact match keeps the rule simple and the same as the list; the cost is that an upload sent with parameters or in upper case is stored but can't be registered, so it is an orphan until its slot expires and counts toward the caps. The File API gives a file's `type` in lower case (https://www.w3.org/TR/FileAPI/#dfn-type); that browsers never add parameters to a picked file's type is unverified and PR 2 checks it. PR 2 sends that type as the upload's content type and tests that an upload with parameters is refused with a clear message.
+- `register_file` is stricter than Storage's own check, which lower-cases the type and accepts parameters (`image/png; charset=x` was stored). Exact match keeps the rule simple and the same as the list; the cost is that an upload sent with parameters or in upper case is stored but can't be registered, so it is an orphan and counts toward the caps. With ADR 0035 the server sets the copy's type; it copies only a type exactly on the list, so such an upload is refused with a clear message, as below. The File API gives a file's `type` in lower case (https://www.w3.org/TR/FileAPI/#dfn-type); that browsers never add parameters to a picked file's type is unverified and PR 2 checks it. PR 2 sends that type as the upload's content type and tests that an upload with parameters is refused with a clear message.
 - The checks are on the declared type only: Storage doesn't look at the bytes (S12). SVG bytes declared as PDF are stored and served as `application/pdf`, which Chromium didn't run (S14). The types on the list don't run script when opened inline in Chromium; Firefox and WebKit are checked by PR 2's E2E (the 415 refusals) and R3 (a PDF opened on hosted).
 - Changing the list is a new migration, because the first migration refuses to run over a bucket with other settings (ADR 0033 decision 5). It is documented in `docs/settings.md`.
 - pgTAP checks the exact list and that no SVG, HTML, XML, script or wildcard type is on it.
