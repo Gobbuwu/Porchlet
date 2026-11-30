@@ -104,18 +104,6 @@ as $$
            '^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+', ''), '[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+$', '');
 $$;
 
--- Makes one-line text meet the rule where it can: the blank controls and separators (tab, line
--- ends, NEL, LS, PS) become spaces so words stay apart, the other refused characters are removed,
--- and blanks are trimmed at both ends. Used once below, on names stored before the rule existed.
-create function private.clean_name(p text) returns text
-language sql
-immutable
-set search_path = ''
-as $$
-  select regexp_replace(regexp_replace(regexp_replace(regexp_replace(p, '[\u0009-\u000D\u0085\u2028-\u2029]', ' ', 'g'), '[\u0001-\u001F\u007F-\u009F\u061C\u200E-\u200F\u2028-\u202E\u2066-\u2069]', '', 'g'),
-           '^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+', ''), '[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+$', '');
-$$;
-
 create table public.files (
   id uuid primary key,
   workspace_id uuid not null,
@@ -265,13 +253,36 @@ as $$
           or f.workspace_id in (select private.owner_workspace_ids()));
 $$;
 
+-- The bucket settings the rules here rest on (ADR 0035): both buckets exist and are private,
+-- they share one size limit, and deliverables has a type list. start_upload and register_file
+-- read the buckets only through this, share-locked, so a setting changed after the migration (say
+-- in the Dashboard) stops uploads and registration rather than open a gap: a public bucket serves
+-- every object by path without a login, and the limit and the list are what the size and type
+-- checks compare with.
+create function private.upload_buckets(out size_limit bigint, out types text[])
+language plpgsql
+set search_path = ''
+as $$
+begin
+  perform 1 from storage.buckets b where b.id in ('uploads', 'deliverables') for share;
+  select max(b.file_size_limit), max(b.allowed_mime_types) filter (where b.id = 'deliverables')
+    into size_limit, types
+    from storage.buckets b where b.id in ('uploads', 'deliverables')
+  having count(*) = 2 and bool_and(b.public is false)
+     and count(b.file_size_limit) = 2 and count(distinct b.file_size_limit) = 1;
+  if size_limit is null or types is null or cardinality(types) = 0 then
+    raise exception 'bucket_misconfigured' using errcode = 'P0001';
+  end if;
+end;
+$$;
+
 -- Nobody calls the helpers directly. open_upload_paths, readable_object_ids and
 -- deletable_object_ids back the policies, which run as authenticated, hence their grant; the rest
 -- are used by check constraints and by the security definer functions below.
 revoke all on function private.valid_text(text, integer, integer, boolean), private.clean_text(text),
-  private.clean_name(text),
   private.upload_slot_live(private.upload_slots), private.open_upload_paths(),
-  private.readable_object_ids(), private.deletable_object_ids() from public, anon, authenticated;
+  private.readable_object_ids(), private.deletable_object_ids(), private.upload_buckets()
+  from public, anon, authenticated;
 grant execute on function private.open_upload_paths(), private.readable_object_ids(),
   private.deletable_object_ids() to authenticated;
 -- valid_text also backs check constraints, and a check constraint runs as the writing role: the
@@ -279,17 +290,27 @@ grant execute on function private.open_upload_paths(), private.readable_object_i
 grant execute on function private.valid_text(text, integer, integer, boolean) to authenticated, service_role;
 
 -- Text checks on M1 and M2 tables (ADR 0033 decision 9). Their length checks stay; these add the
--- characters and the blank ends. Names stored before the rule are cleaned first, so the checks
--- can't stop the migration on a deployment's data; one left blank gets a stand-in name.
-update public.workspaces set name = case when private.valid_text(private.clean_name(name), 1, 80, false)
-                                         then private.clean_name(name) else 'Untitled workspace' end
- where not private.valid_text(name, 1, 80, false);
-update public.projects set name = case when private.valid_text(private.clean_name(name), 1, 120, false)
-                                       then private.clean_name(name) else 'Untitled project' end
- where not private.valid_text(name, 1, 120, false);
-update public.profiles set display_name = case when private.valid_text(private.clean_name(display_name), 0, 80, false)
-                                               then private.clean_name(display_name) else '' end
- where not private.valid_text(display_name, 0, 80, false);
+-- characters and the blank ends. The migration changes no stored name: if a name stored before the
+-- rule breaks it, the migration stops and lists those rows by table and id, nothing is applied,
+-- and the operator renames them and runs it again (docs/settings.md).
+do $$
+declare
+  v_count bigint;
+  v_rows text;
+begin
+  with bad as (
+    select 'workspaces' as t, w.id from public.workspaces w where not private.valid_text(w.name, 1, 80, false)
+    union all
+    select 'projects', p.id from public.projects p where not private.valid_text(p.name, 1, 120, false)
+    union all
+    select 'profiles', f.id from public.profiles f where not private.valid_text(f.display_name, 0, 80, false))
+  select count(*), string_agg(b.t || ' ' || b.id, ', ' order by b.t, b.id) into v_count, v_rows from bad b;
+  if v_count > 0 then
+    raise exception 'stored names break the text rule (ADR 0033 decision 9), nothing applied: % row(s): %', v_count, v_rows
+      using hint = 'Rename each listed row (workspaces.name, projects.name, profiles.display_name), then run the migration again; docs/settings.md, "Names people type".';
+  end if;
+end;
+$$;
 alter table public.workspaces add constraint workspaces_name_text check (private.valid_text(name, 1, 80, false));
 alter table public.projects add constraint projects_name_text check (private.valid_text(name, 1, 120, false));
 alter table public.profiles add constraint profiles_display_name_text
@@ -352,7 +373,6 @@ declare
   v_uid uuid := (select auth.uid());
   v_ws uuid;
   v_limit bigint;
-  v_limits integer;
   v_quota bigint;
   v_used bigint;
   v_id uuid := gen_random_uuid();
@@ -372,17 +392,10 @@ begin
   if not private.valid_text(p_file_name, 1, 200, false) then
     raise exception 'invalid_file_name' using errcode = 'P0001';
   end if;
-  -- Both buckets must have the same size limit (the migration creates them so): the uploads limit
-  -- is what Storage enforces on the client, the deliverables limit what the server's copy meets,
-  -- and the orphan bound (ADR 0033) rests on it. A missing bucket or limit, or two different
-  -- limits (say one changed in the Dashboard), stops here rather than let a size through.
-  perform 1 from storage.buckets b where b.id in ('uploads', 'deliverables') for share;
-  select max(b.file_size_limit), count(distinct b.file_size_limit) + count(*) - count(b.file_size_limit)
-    into v_limit, v_limits
-    from storage.buckets b where b.id in ('uploads', 'deliverables') having count(*) = 2;
-  if v_limit is null or v_limits <> 1 then
-    raise exception 'bucket_misconfigured' using errcode = 'P0001';
-  end if;
+  -- One size limit for both buckets: the uploads limit is what Storage enforces on the client, the
+  -- deliverables limit what the server's copy meets, and the orphan bound (ADR 0033) rests on it.
+  -- upload_buckets stops on any setting the rules rest on (bucket_misconfigured).
+  select u.size_limit into v_limit from private.upload_buckets() u;
   if p_size_bytes is null or p_size_bytes < 0 or p_size_bytes > v_limit then
     raise exception 'file_too_large' using errcode = 'P0001';
   end if;
@@ -570,11 +583,9 @@ begin
   -- Registering makes an object readable, so it checks the bucket's type list itself rather than
   -- trust that the write applied it (not every Storage write path does, measured, ADR 0034). The
   -- type must be exactly one on the list, with no parameters and in the same case. A missing or
-  -- empty list (Storage reads either as "any type") stops it.
-  select b.allowed_mime_types into v_types from storage.buckets b where b.id = 'deliverables' for share;
-  if v_types is null or cardinality(v_types) = 0 then
-    raise exception 'bucket_misconfigured' using errcode = 'P0001';
-  end if;
+  -- empty list (Storage reads either as "any type") stops it in upload_buckets, as does a public
+  -- bucket or a size limit the two buckets don't share.
+  select u.types into v_types from private.upload_buckets() u;
   -- array_position, not "= any": a null on the list would make "= any" null, and the check pass.
   if v_type is null or array_position(v_types, v_type) is null then
     raise exception 'file_type_not_allowed' using errcode = 'P0001';

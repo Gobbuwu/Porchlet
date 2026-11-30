@@ -1,10 +1,10 @@
 -- Text people type (ADR 0033 decision 9): the one rule, private.valid_text, on the M1 and
 -- M2 names (written by the user, so the check runs as authenticated), its multi-line mode for
--- comments, private.clean_text and private.clean_name. File names and comments through the RPCs
+-- comments, and private.clean_text. File names and comments through the RPCs
 -- are in 100_files and 110_approvals.
 -- Covers: public.workspaces, public.projects, public.profiles
 begin;
-select plan(28);
+select plan(27);
 
 -- A is the instance admin and owns X; C is a client of X.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -108,15 +108,13 @@ select ok(not private.valid_text(e'a\rb', 1, 2000, true) and not private.valid_t
 select ok(private.valid_text(e'a\n b', 1, 2000, true),
   'a line may start with a space inside multi-line text');
 
--- 24-28. clean_text: line ends become LF, blanks trimmed at both ends only; clean_name.
+-- 24-27. clean_text: line ends become LF, blanks trimmed at both ends only.
 select is(private.clean_text(e'\r\n\t 　Line one\r\nLine two\rLine three ⠀ \u0085'),
   e'Line one\nLine two\nLine three', 'clean_text turns CRLF and CR into LF and trims blanks at both ends');
 select is(private.clean_text(e'a  \t b'), e'a  \t b', 'clean_text leaves blanks inside the text alone');
 select is(private.clean_text(e'  ⠀\n\r\t'), '', 'clean_text turns all-blank text into an empty string');
 select ok(not private.valid_text(private.clean_text(e'ok\u202Eok '), 1, 2000, true),
   'clean_text does not remove a bidi control inside the text: the rule still refuses it');
-select is(private.clean_name(e' \u202EInvoice\tfdp\u2066\u3000'), 'Invoice fdp',
-  'clean_name (for names stored before the rule) turns a tab into a space, removes the other refused characters and trims blank ends');
 
 select * from finish();
 rollback;

@@ -7,7 +7,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(196);
+select plan(199);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -173,8 +173,8 @@ select is_empty(
         and (not p.prosecdef or p.proconfig is distinct from array['search_path=""']) $$,
   'every M3 RPC and policy helper is security definer with search_path pinned to empty');
 select ok(not has_function_privilege('authenticated', 'private.clean_text(text)', 'execute')
-          and not has_function_privilege('authenticated', 'private.clean_name(text)', 'execute'),
-  'authenticated cannot execute private.clean_text or private.clean_name (used by set_approval and the migration)');
+          and not has_function_privilege('authenticated', 'private.upload_buckets()', 'execute'),
+  'authenticated cannot execute private.clean_text or upload_buckets (used by the RPCs)');
 select is_empty(
   $$ select f from unnest(array['public.start_upload(uuid,text,bigint)', 'public.check_upload(text)',
                                 'public.register_file(text)', 'public.set_approval(uuid,text,text)']) f
@@ -786,6 +786,13 @@ select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001',
 reset role;
 select pg_temp.q1_type('application/pdf');
 update storage.buckets set allowed_mime_types = (select t from pg_temp.saved_types) where id = 'deliverables';
+-- A public bucket serves every object by path without a login, so nothing registers while one is.
+update storage.buckets set public = true where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'bucket_misconfigured',
+  'nothing registers while deliverables is public (say, switched in the Dashboard)');
+reset role;
+update storage.buckets set public = false where id = 'deliverables';
 -- The quota was lowered after q1 started: registering checks the stored size against it.
 -- 100 registered (q3) + A's open 450 (a2) + q1's stored 450 = 1000, so 999 refuses it only
 -- because of q1's own size.
@@ -924,6 +931,19 @@ select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-000000000
   'bucket_misconfigured', 'start_upload stops when the uploads and deliverables limits differ');
 reset role;
 update storage.buckets set file_size_limit = 10485760 where id = 'uploads';
+-- Nor while either bucket is public.
+update storage.buckets set public = true where id = 'uploads';
+set local role authenticated;
+select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-00000000000a', 1) $$, 'P0001',
+  'bucket_misconfigured', 'start_upload stops while uploads is public');
+reset role;
+update storage.buckets set public = false where id = 'uploads';
+update storage.buckets set public = true where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-00000000000a', 1) $$, 'P0001',
+  'bucket_misconfigured', 'start_upload stops while deliverables is public');
+reset role;
+update storage.buckets set public = false where id = 'deliverables';
 -- A project with upload slots can be deleted; the slot rows stay, as the caps' history, and the
 -- slot can no longer be registered.
 insert into public.projects (id, workspace_id, name) values ('00000000-0000-4000-d000-0000000000f9', '00000000-0000-4000-c000-0000000000f1', 'P9');
