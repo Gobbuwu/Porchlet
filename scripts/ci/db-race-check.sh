@@ -386,6 +386,31 @@ held "21. register_file while a change to the bucket's type list is in progress"
   "update storage.buckets set allowed_mime_types = array['image/png'] where id = 'deliverables';" \
   "$call" '^[0-9a-f-]\{36\}$' rollback "the file id (the change was rolled back)"
 
+# 22. start_upload's cleanup of day-old slots can touch rows of other workspaces and other users,
+# which no lock it holds covers, so it skips rows another transaction holds instead of waiting on
+# them (two calls meeting there can't deadlock). Session 1 holds one of the invitee's old slots.
+sql "insert into private.upload_slots (id, workspace_id, project_id, user_id, object_path, file_name, declared_bytes,
+                                       created_at, expires_at, membership_id)
+     values ('00000000-0000-4000-e000-0000000000bb', '$ws2', '$proj2', '$invitee',
+             '$ws2/$proj2/00000000-0000-4000-e000-0000000000bb', 'old.pdf', 0, now() - interval '25 hours',
+             now() - interval '23 hours',
+             (select m.membership_id from public.workspace_members m where m.workspace_id = '$ws2' and m.user_id = '$invitee'));" >/dev/null
+PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/k1" 2>&1 <<SQL &
+begin;
+select 1 from private.upload_slots where id = '00000000-0000-4000-e000-0000000000bb' for update;
+select pg_sleep(2);
+commit;
+SQL
+wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
+  || { echo "FAIL session 1 never reached its sleep: $(tr '\n' ' ' <"$work/k1")"; exit 1; }
+as_user "$invitee" "select 'started' from public.start_upload('$proj', 'k.pdf', 0);" 0 porchlet-race-s2 >"$work/k2" &
+if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then waited=waited; else waited=did-not-wait; fi
+wait
+left=$(sql "select count(*) from private.upload_slots where id = '00000000-0000-4000-e000-0000000000bb'")
+check "22. start_upload skips a day-old slot another transaction holds: no wait, the row is left for a later call" \
+  "$([ "$waited" = did-not-wait ] && grep -q '^started$' "$work/k2" && [ "$left" = 1 ] && echo true)" \
+  "$waited left=$left; session 2: $(tr '\n' ' ' <"$work/k2")"
+
 sql "begin; set local storage.allow_delete_query = 'true';
      delete from storage.objects where bucket_id in ('uploads', 'deliverables') and name like '$ws%'; commit;
      delete from public.approvals where user_id = '$invitee';" >/dev/null

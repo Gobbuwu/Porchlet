@@ -10,7 +10,8 @@ files=(supabase/migrations/*.sql)
 status=0
 for f in "${files[@]}"; do
   # grep exits 0 on a match, 1 on none, 2 on a read error; a read error must fail, not pass.
-  rc=0; lines=$(LC_ALL=C grep -nP '[^\x00-\x7F]' "$f" | cut -d: -f1 | paste -sd, -) || rc=$?
+  # A byte range in the C locale, not grep -P, which BSD and macOS grep lack.
+  rc=0; lines=$(LC_ALL=C grep -n $'[\x80-\xff]' "$f" | cut -d: -f1 | paste -sd, -) || rc=$?
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 1 ]; then echo "FAIL: can't read $f"; exit 1; fi
   if [ -n "$lines" ]; then echo "non-ASCII characters in $f, lines: $lines"; status=1; fi
 done

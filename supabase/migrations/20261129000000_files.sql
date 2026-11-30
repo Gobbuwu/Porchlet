@@ -104,14 +104,15 @@ as $$
            '^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+', ''), '[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+$', '');
 $$;
 
--- Makes one-line text meet the rule where it can: removes the refused characters and trims blanks
--- at both ends. Used once below, on names stored before the rule existed.
+-- Makes one-line text meet the rule where it can: the blank controls and separators (tab, line
+-- ends, NEL, LS, PS) become spaces so words stay apart, the other refused characters are removed,
+-- and blanks are trimmed at both ends. Used once below, on names stored before the rule existed.
 create function private.clean_name(p text) returns text
 language sql
 immutable
 set search_path = ''
 as $$
-  select regexp_replace(regexp_replace(regexp_replace(p, '[\u0001-\u001F\u007F-\u009F\u061C\u200E-\u200F\u2028-\u202E\u2066-\u2069]', '', 'g'),
+  select regexp_replace(regexp_replace(regexp_replace(regexp_replace(p, '[\u0009-\u000D\u0085\u2028-\u2029]', ' ', 'g'), '[\u0001-\u001F\u007F-\u009F\u061C\u200E-\u200F\u2028-\u202E\u2066-\u2069]', '', 'g'),
            '^[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+', ''), '[\u0009-\u000D\u0020\u0085\u00A0\u1680\u2000-\u200A\u2028-\u2029\u202F\u205F\u2800\u3000]+$', '');
 $$;
 
@@ -402,10 +403,15 @@ begin
   end if;
 
   -- The caller's and this workspace's slots older than 24 hours (expired, and past both caps).
-  -- Expired slots are kept that long so the daily cap below can count them. Other users' slots
-  -- here can be deleted too: registering one takes this workspace's lock first.
+  -- Expired slots are kept that long so the daily cap below can count them. The rows can belong to
+  -- other workspaces (the caller's) and other users (this workspace's), which no lock held here
+  -- covers, so two calls could meet on the same rows: rows another transaction has locked are
+  -- skipped (it is deleting them, or registering a long-expired slot, which fails), so this never
+  -- waits and can't deadlock. A skipped row is deleted by a later call.
   delete from private.upload_slots s
-   where (s.user_id = v_uid or s.workspace_id = v_ws) and s.created_at <= now() - interval '24 hours';
+   where s.id in (select o.id from private.upload_slots o
+                   where (o.user_id = v_uid or o.workspace_id = v_ws) and o.created_at <= now() - interval '24 hours'
+                     for update skip locked);
   if (select count(*) from private.upload_slots s
        where s.user_id = v_uid and s.created_at > now() - interval '1 hour') >= 30 then
     raise exception 'hourly_upload_limit' using errcode = 'P0001';

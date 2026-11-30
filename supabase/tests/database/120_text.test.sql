@@ -115,8 +115,8 @@ select is(private.clean_text(e'a  \t b'), e'a  \t b', 'clean_text leaves blanks 
 select is(private.clean_text(e'  ⠀\n\r\t'), '', 'clean_text turns all-blank text into an empty string');
 select ok(not private.valid_text(private.clean_text(e'ok\u202Eok '), 1, 2000, true),
   'clean_text does not remove a bidi control inside the text: the rule still refuses it');
-select is(private.clean_name(e' \u202EInvoice\tfdp\u2066\u3000'), 'Invoicefdp',
-  'clean_name (for names stored before the rule) removes refused characters and trims blank ends');
+select is(private.clean_name(e' \u202EInvoice\tfdp\u2066\u3000'), 'Invoice fdp',
+  'clean_name (for names stored before the rule) turns a tab into a space, removes the other refused characters and trims blank ends');
 
 select * from finish();
 rollback;
