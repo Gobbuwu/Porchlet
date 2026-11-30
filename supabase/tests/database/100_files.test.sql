@@ -7,7 +7,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(199);
+select plan(202);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -793,6 +793,12 @@ select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001',
   'nothing registers while deliverables is public (say, switched in the Dashboard)');
 reset role;
 update storage.buckets set public = false where id = 'deliverables';
+update storage.buckets set public = true where id = 'uploads';
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'bucket_misconfigured',
+  'nor while uploads is public');
+reset role;
+update storage.buckets set public = false where id = 'uploads';
 -- The quota was lowered after q1 started: registering checks the stored size against it.
 -- 100 registered (q3) + A's open 450 (a2) + q1's stored 450 = 1000, so 999 refuses it only
 -- because of q1's own size.
@@ -944,6 +950,19 @@ select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-000000000
   'bucket_misconfigured', 'start_upload stops while deliverables is public');
 reset role;
 update storage.buckets set public = false where id = 'deliverables';
+-- Nor without a type list on deliverables, as nothing it accepts could be registered.
+create temp table saved_types_2 as select allowed_mime_types as t from storage.buckets where id = 'deliverables';
+update storage.buckets set allowed_mime_types = null where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-00000000000a', 1) $$, 'P0001',
+  'bucket_misconfigured', 'start_upload stops when deliverables has no type list');
+reset role;
+update storage.buckets set allowed_mime_types = '{}' where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select pg_temp.slot('a5', '00000000-0000-4000-a000-00000000000a', 1) $$, 'P0001',
+  'bucket_misconfigured', 'nor with an empty list');
+reset role;
+update storage.buckets set allowed_mime_types = (select t from pg_temp.saved_types_2) where id = 'deliverables';
 -- A project with upload slots can be deleted; the slot rows stay, as the caps' history, and the
 -- slot can no longer be registered.
 insert into public.projects (id, workspace_id, name) values ('00000000-0000-4000-d000-0000000000f9', '00000000-0000-4000-c000-0000000000f1', 'P9');

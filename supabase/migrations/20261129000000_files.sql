@@ -264,13 +264,16 @@ language plpgsql
 set search_path = ''
 as $$
 begin
-  perform 1 from storage.buckets b where b.id in ('uploads', 'deliverables') for share;
+  -- In id order, so two calls lock the rows in the same order (a Dashboard change that updates
+  -- both rows in another order can still deadlock with a call, which then fails: closed).
+  perform 1 from storage.buckets b where b.id in ('uploads', 'deliverables') order by b.id for share;
   select max(b.file_size_limit), max(b.allowed_mime_types) filter (where b.id = 'deliverables')
     into size_limit, types
     from storage.buckets b where b.id in ('uploads', 'deliverables')
   having count(*) = 2 and bool_and(b.public is false)
      and count(b.file_size_limit) = 2 and count(distinct b.file_size_limit) = 1;
-  if size_limit is null or types is null or cardinality(types) = 0 then
+  -- With no row (a bucket missing or public, or no one shared limit) both outputs are null.
+  if types is null or cardinality(types) = 0 then
     raise exception 'bucket_misconfigured' using errcode = 'P0001';
   end if;
 end;
@@ -292,21 +295,27 @@ grant execute on function private.valid_text(text, integer, integer, boolean) to
 -- Text checks on M1 and M2 tables (ADR 0033 decision 9). Their length checks stay; these add the
 -- characters and the blank ends. The migration changes no stored name: if a name stored before the
 -- rule breaks it, the migration stops and lists those rows by table and id, nothing is applied,
--- and the operator renames them and runs it again (docs/settings.md).
+-- and the operator renames them and runs it again (docs/settings.md). The tables are locked first
+-- (adding the constraints locks them anyway), so no name can change between the check and the
+-- constraints. The message lists the first 100 rows; the count is of all of them.
 do $$
 declare
   v_count bigint;
   v_rows text;
 begin
+  lock table public.workspaces, public.projects, public.profiles in access exclusive mode;
   with bad as (
     select 'workspaces' as t, w.id from public.workspaces w where not private.valid_text(w.name, 1, 80, false)
     union all
     select 'projects', p.id from public.projects p where not private.valid_text(p.name, 1, 120, false)
     union all
     select 'profiles', f.id from public.profiles f where not private.valid_text(f.display_name, 0, 80, false))
-  select count(*), string_agg(b.t || ' ' || b.id, ', ' order by b.t, b.id) into v_count, v_rows from bad b;
+  select count(*), string_agg(b.t || ' ' || b.id, ', ' order by b.t, b.id) filter (where b.n <= 100)
+    into v_count, v_rows
+    from (select bad.*, row_number() over (order by bad.t, bad.id) as n from bad) b;
   if v_count > 0 then
-    raise exception 'stored names break the text rule (ADR 0033 decision 9), nothing applied: % row(s): %', v_count, v_rows
+    raise exception 'stored names break the text rule (ADR 0033 decision 9), nothing applied: % row(s)%: %', v_count,
+      case when v_count > 100 then ', the first 100' else '' end, v_rows
       using hint = 'Rename each listed row (workspaces.name, projects.name, profiles.display_name), then run the migration again; docs/settings.md, "Names people type".';
   end if;
 end;
