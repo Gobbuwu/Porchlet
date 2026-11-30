@@ -27,8 +27,9 @@
 #  12-17. start_upload, register_file and set_approval while an archive of the project, or the
 #      caller's removal from the workspace, is in progress: each call waits, then gets
 #      project_archived or not_allowed (they read membership and the project with a share lock).
-#  18-20. set_approval while its file is deleted, register_file while its object is removed, and
-#      start_upload while the bucket's size limit is being changed: each waits for the change
+#  18-21. set_approval while its file is deleted, register_file while its object is removed,
+#      start_upload while the bucket's size limit is being changed, and register_file while the
+#      bucket's type list is being changed: each waits for the change
 #      (every row an RPC reads before writing is read with a share lock).
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
@@ -223,7 +224,7 @@ slot() { # $1 user, $2 project, $3 declared size; prints the object path
 }
 put() { # $1 path, $2 owner, $3 size
   sql "insert into storage.objects (bucket_id, name, owner_id, metadata)
-       values ('deliverables', '$1', '$2', '{\"size\": $3}');" >/dev/null
+       values ('deliverables', '$1', '$2', '{\"size\": $3, \"mimetype\": \"application/pdf\"}');" >/dev/null
 }
 p1=$(slot "$owner" "$proj" 900); p2=$(slot "$invitee" "$proj" 600)
 sql "update public.workspaces set storage_quota_bytes = 1000 where id = '$ws';" >/dev/null
@@ -359,7 +360,7 @@ for change in archive remove; do
   done
 done
 
-# 18-20. The other rows the RPCs read before writing, each held by session 1 the same way.
+# 18-21. The other rows the RPCs read before writing, each held by session 1 the same way.
 held "18. set_approval while the file's delete is in progress" \
   "delete from public.files where id = '00000000-0000-4000-e000-0000000000aa';" \
   "select public.set_approval('00000000-0000-4000-e000-0000000000aa', 'approved', null);" not_allowed
@@ -372,6 +373,10 @@ held "19. register_file while its object's removal is in progress" \
 held "20. start_upload while a change to the bucket's size limit is in progress" \
   "update storage.buckets set file_size_limit = 10 where id = 'deliverables';" \
   "select object_path from public.start_upload('$proj', 'big.pdf', 100);" "^$ws/$proj/" rollback "a slot (the change was rolled back)"
+call=$(register_call)
+held "21. register_file while a change to the bucket's type list is in progress" \
+  "update storage.buckets set allowed_mime_types = array['image/png'] where id = 'deliverables';" \
+  "$call" '^[0-9a-f-]\{36\}$' rollback "the file id (the change was rolled back)"
 
 sql "begin; set local storage.allow_delete_query = 'true';
      delete from storage.objects where bucket_id = 'deliverables' and owner_id = '$invitee'; commit;

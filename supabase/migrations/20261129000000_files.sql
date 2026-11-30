@@ -12,7 +12,8 @@
 -- 10 MiB per file. The type list is ADR 0034: no SVG, HTML, XHTML, XML or script types, because
 -- storage serves a file as the type it was declared with and an SVG, XHTML or XML file opened
 -- inline runs script on the storage origin (M3.md S10, S11, S14). Storage checks the declared
--- type on every upload path (S12). Changing the list is a new migration (docs/settings.md).
+-- type on uploads (S12) but not on every write path, so register_file checks it too before an
+-- object becomes readable (ADR 0034). Changing the list is a new migration (docs/settings.md).
 -- An existing bucket is never rewritten: if one named deliverables already exists with other
 -- settings, the migration stops, so a public or wider bucket can't be kept silently.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -378,6 +379,8 @@ declare
   v_ws uuid;
   v_size bigint;
   v_object uuid;
+  v_type text;
+  v_types text[];
   v_quota bigint;
 begin
   if v_uid is null then
@@ -419,7 +422,7 @@ begin
     raise exception 'project_archived' using errcode = 'P0001';
   end if;
 
-  select (o.metadata ->> 'size')::bigint, o.id into v_size, v_object
+  select (o.metadata ->> 'size')::bigint, o.id, o.metadata ->> 'mimetype' into v_size, v_object, v_type
     from storage.objects o
    where o.bucket_id = 'deliverables' and o.name = p_object_path and o.owner_id = v_uid::text
      for share;
@@ -428,6 +431,18 @@ begin
   end if;
   if v_size > v_slot.declared_bytes then
     raise exception 'upload_larger_than_declared' using errcode = 'P0001';
+  end if;
+  -- Registering makes an object readable, so it checks the bucket's rules itself rather than trust
+  -- that every Storage write path applied them: not every one checks the declared type against the
+  -- bucket's list (measured, ADR 0034). The type must be exactly one on the list, with no parameters
+  -- and in the same case. A missing or empty list (Storage reads either as "any type") stops it.
+  select b.allowed_mime_types into v_types from storage.buckets b where b.id = 'deliverables' for share;
+  if v_types is null or cardinality(v_types) = 0 then
+    raise exception 'bucket_misconfigured' using errcode = 'P0001';
+  end if;
+  -- array_position, not "= any": a null on the list would make "= any" null, and the check pass.
+  if v_type is null or array_position(v_types, v_type) is null then
+    raise exception 'file_type_not_allowed' using errcode = 'P0001';
   end if;
 
   -- Registered files, every other open reservation of a current member (the caller's other slots

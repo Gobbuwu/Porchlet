@@ -5,7 +5,7 @@
 -- parallel calls are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, private.upload_slots
 begin;
-select plan(160);
+select plan(168);
 
 -- A owns X; C and G are clients of X; B owns Y; D is a client of Y; E belongs to nothing.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -661,6 +661,57 @@ select pg_temp.login('00000000-0000-4000-a000-0000000000c2');
 select lives_ok($$ select public.register_file(pg_temp.path('q3')) $$, 'q3 registers: 20 + 80 = 100');
 reset role;
 update storage.objects set metadata = jsonb_set(metadata, '{size}', '450') where name = pg_temp.path('q1');
+-- Registering checks the stored type against the bucket's list itself: not every Storage write path
+-- does (measured, ADR 0034). Exactly a listed type, nothing else.
+create function pg_temp.q1_type(p_type text) returns void language sql as $$
+  update storage.objects set metadata = case when p_type is null then metadata - 'mimetype'
+    else jsonb_set(metadata, '{mimetype}', to_jsonb(p_type)) end where name = pg_temp.path('q1');
+$$;
+select pg_temp.q1_type('image/svg+xml');
+set local role authenticated;
+select pg_temp.login('00000000-0000-4000-a000-00000000000c');
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'file_type_not_allowed',
+  'an object declared as a type not on the bucket list cannot be registered');
+reset role;
+select pg_temp.q1_type('application/pdf; charset=x');
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'file_type_not_allowed',
+  'nor a listed type with parameters');
+reset role;
+select pg_temp.q1_type('APPLICATION/PDF');
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'file_type_not_allowed',
+  'nor a listed type in other case');
+reset role;
+select pg_temp.q1_type(null);
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'file_type_not_allowed',
+  'nor an object with no type');
+reset role;
+select pg_temp.q1_type('application/pdf');
+create temp table saved_types as select allowed_mime_types as t from storage.buckets where id = 'deliverables';
+update storage.buckets set allowed_mime_types = null where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'bucket_misconfigured',
+  'with no type list on the bucket nothing registers');
+reset role;
+update storage.buckets set allowed_mime_types = '{}' where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'bucket_misconfigured',
+  'nor with an empty list (Storage reads it as any type)');
+reset role;
+update storage.buckets set allowed_mime_types = array['text/plain', null] where id = 'deliverables';
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'file_type_not_allowed',
+  'a null on the list lets no other type through');
+reset role;
+select pg_temp.q1_type(null);
+set local role authenticated;
+select throws_ok($$ select public.register_file(pg_temp.path('q1')) $$, 'P0001', 'file_type_not_allowed',
+  'nor an object with no type');
+reset role;
+select pg_temp.q1_type('application/pdf');
+update storage.buckets set allowed_mime_types = (select t from pg_temp.saved_types) where id = 'deliverables';
 -- The quota was lowered after q1 started: registering checks the stored size against it.
 update public.workspaces set storage_quota_bytes = 549 where id = '00000000-0000-4000-c000-0000000000f1';
 set local role authenticated;
