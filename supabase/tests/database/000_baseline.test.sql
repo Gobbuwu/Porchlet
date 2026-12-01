@@ -183,8 +183,9 @@ select signature, 'no reason given' from invoker_allowlist where coalesce(btrim(
 --     DELETE and INSERT ... RETURNING, so any privilege counts for them).
 -- Views are checked like tables: a view's query and its column defaults run as the role using the
 -- view, and a security_invoker view also reads its relations with that role's grants (tests 66
--- to 85). Any grantee of a view counts as running its query, though a plain INSERT without a
--- check option does not run it: this over-reports, failing closed (ADR 0043).
+-- to 87). A view's query runs for SELECT, UPDATE and DELETE, and for INSERT only under a check
+-- option; an INSERT is counted too when another view reads this one (a cascaded check option
+-- there would run this query), which may over-report, failing closed (ADR 0043).
 -- A write that reaches a table with another role's table privileges would run that table's
 -- expressions as a writer this gate does not count: a view without security_invoker writes its
 -- base table with the view owner's privileges, and a rule's actions with the rule owner's.
@@ -224,7 +225,7 @@ col_types (relid, colnum, typid, top, shadowed) as (
                       where ty.typtype = 'c' and ca.attrelid = ty.typrelid and ca.attnum > 0
                         and not ca.attisdropped) nxt (typid, is_base)),
 -- Each expression that runs as the writer, with the table it guards. cmd lists the privileges
--- that make it run: a insert, w update, d delete, t truncate; r or * any.
+-- that make it run: s select, a insert, w update, d delete, t truncate; r or * any.
 -- via_parent: writers of a parent run it too. skip_fn: the trigger's own function, which runs
 -- without an execute check. policy: the pg_policy row, for the policy rules above.
 exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
@@ -252,9 +253,17 @@ exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
   union all
   select rw.ev_class, case when rw.rulename = '_RETURN' then 'query of view' else format('rule %I', rw.rulename) end,
          'pg_rewrite'::regclass, rw.oid,
-         case rw.ev_type when '2' then 'w' when '3' then 'a' when '4' then 'd' else 'r' end, false, 0::oid,
+         case when rw.rulename = '_RETURN'
+              then 'swd' || case when exists (select 1 from pg_options_to_table(vc.reloptions) o
+                                               where o.option_name = 'check_option')
+                                      or exists (select 1 from pg_depend vd
+                                                  where vd.refclassid = 'pg_class'::regclass and vd.refobjid = rw.ev_class
+                                                    and vd.classid = 'pg_rewrite'::regclass and vd.objid <> rw.oid)
+                                 then 'a' else '' end
+              when rw.ev_type = '2' then 'w' when rw.ev_type = '3' then 'a' when rw.ev_type = '4' then 'd'
+              else 'r' end, false, 0::oid,
          null::oid
-    from pg_rewrite rw where rw.ev_class in (select oid from tables)
+    from pg_rewrite rw join pg_class vc on vc.oid = rw.ev_class where rw.ev_class in (select oid from tables)
   union all
   select ct.relid, format('check constraint %I of domain %s on column %I', dc.conname, dc.contypid::regtype, a.attname),
          'pg_constraint'::regclass, dc.oid, 'aw', true, 0::oid, null::oid
@@ -314,7 +323,8 @@ select t.tbl, u.expr,
                    else not has_column_privilege(r.oid, u.ref, u.sub::smallint, 'select') end end
    and exists (select 1 from ancestors an
                 where an.relid = u.relid and (u.via_parent or an.anc = u.relid)
-                  and ((u.cmd ~ 'a' and has_any_column_privilege(r.oid, an.anc, 'insert'))
+                  and ((u.cmd ~ 's' and has_any_column_privilege(r.oid, an.anc, 'select'))
+                       or (u.cmd ~ 'a' and has_any_column_privilege(r.oid, an.anc, 'insert'))
                        or (u.cmd ~ 'w' and has_any_column_privilege(r.oid, an.anc, 'update'))
                        or (u.cmd ~ 'd' and has_table_privilege(r.oid, an.anc, 'delete'))
                        or (u.cmd ~ 't' and has_table_privilege(r.oid, an.anc, 'truncate'))
@@ -329,8 +339,9 @@ select t.tbl, u.expr,
 -- Write routes that check table privileges as another role (ADR 0043), in any schema, that reach
 -- public or private: a view without security_invoker that a role other than its owner (or a role
 -- inheriting the owner) can write automatically, and any rule other than a view's _RETURN rule.
--- A view reaches public or private when it is there or its query reads a relation there or a
--- view that does; a rule when it is on, or names, such a relation. A view command that an
+-- A relation reaches public or private when it is there, is a partition or inheritance parent of
+-- one that does, or is a view whose query reads one that does; a rule when it is on, or names,
+-- such a relation. A view command that an
 -- INSTEAD OF trigger handles is not counted: the trigger's function is security definer (gate A),
 -- so what it writes runs as its owner. Supabase's default privileges give service_role every
 -- privilege on a new public view, so a simple view needs security_invoker or that grant revoked.
@@ -340,10 +351,13 @@ reach (oid) as (
   select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
    where n.nspname in ('public', 'private')
   union
-  select rw.ev_class from reach r
-         join pg_depend d on d.refclassid = 'pg_class'::regclass and d.refobjid = r.oid
-          and d.classid = 'pg_rewrite'::regclass
-         join pg_rewrite rw on rw.oid = d.objid and rw.rulename = '_RETURN'),
+  select nxt.oid from reach r
+         cross join lateral (
+           select rw.ev_class from pg_depend d
+                  join pg_rewrite rw on rw.oid = d.objid and rw.rulename = '_RETURN'
+            where d.refclassid = 'pg_class'::regclass and d.refobjid = r.oid and d.classid = 'pg_rewrite'::regclass
+           union all
+           select i.inhparent from pg_inherits i where i.inhrelid = r.oid) nxt (oid)),
 -- Each command a view can be written with automatically: bit of pg_relation_is_updatable, the
 -- privilege, and the INSTEAD OF trigger type bit (tgtype: 4 insert, 8 delete, 16 update).
 cmds (bit, priv, tgbit) as (values (8, 'insert', 4), (4, 'update', 16), (16, 'delete', 8))
