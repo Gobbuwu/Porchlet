@@ -72,6 +72,13 @@ jobs:
         run: npm run typecheck
       - name: Secret key used only by the invite email (ADR 0005)
         run: scripts/ci/check-secret-key-use.sh
+      # Python 3 comes with the runner image; the lint uses the standard library only.
+      - name: Lock lint self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/lock-lint/test.py
+      - name: Lock lint (writing definer functions lock what they read, ADR 0044)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/lock-lint/lint.py --baseline scripts/ci/lock-lint/baseline.txt supabase/migrations/*.sql
 
   build:
     name: Build (Node ${{ matrix.node }})
@@ -130,7 +137,7 @@ jobs:
       - name: Count cross-check
         if: ${{ !cancelled() }}
         run: scripts/ci/db-count-check.sh pgtap.log
-      - name: Parallel invitation calls (two sessions)
+      - name: Race checks and race matrix (two sessions, ADR 0044)
         if: ${{ !cancelled() }}
         run: scripts/ci/db-race-check.sh
 

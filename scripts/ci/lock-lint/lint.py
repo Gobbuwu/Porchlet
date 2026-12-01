@@ -1,8 +1,12 @@
 #!/usr/bin/env python3
-"""Lock lint prototype (issue #53, bug class 2): finds a table read without a row lock in a
-function that writes as its definer. Not a CI gate yet; issue #54 decides that.
+"""Lock lint (issues #53, #54, ADR 0044; bug class 2): finds a table read without a row lock in a
+function that writes as its definer. CI runs it in the Lint job on every migration with the
+reviewed baseline:
 
-Usage: python3 -I scripts/dev/lock-lint/lint.py [--summary] FILE.sql...
+  python3 -I scripts/ci/lock-lint/lint.py --baseline scripts/ci/lock-lint/baseline.txt \
+    supabase/migrations/*.sql
+
+Usage: python3 -I scripts/ci/lock-lint/lint.py [--summary] [--baseline FILE] FILE.sql...
 
 Run it on every migration at once, in order: it checks each function as it stands after all of
 them (CREATE OR REPLACE, ALTER FUNCTION/PROCEDURE/ROUTINE security, RENAME, SET SCHEMA, DROP), and
@@ -22,6 +26,13 @@ Output, one finding per line: FILE:LINE: FUNCTION: KIND: DETAIL
   nolock-unused           a nolock comment on a line with nothing to excuse
   missing-callee  NAME    a checked function calls a public./private. function not in the inputs
 --summary adds "summary: FUNCTION: reads=N locked=M checked=yes|no" per function.
+--baseline FILE: findings reviewed before the lint was a gate, in migrations that can't change. One
+per line, written as the lint prints it, then two spaces, '#' and why it is safe. Blank lines and
+lines starting with '#' are skipped. A listed finding is not reported; these are:
+  baseline-reason         a baseline entry with no reason
+  baseline-stale          a baseline entry the lint no longer finds (remove it)
+  baseline-new            a baseline entry in a migration from BASELINE_BEFORE on: new code
+                          takes a lock or a "-- nolock: <reason>" comment instead
 Exit 0: no finding. 1: findings. 2: parse failure: input it can't read or lex, a statement with no
 ending ';', an E'' body, or an ALTER of security or name on a function not in the inputs (fail
 closed).
@@ -29,6 +40,7 @@ closed).
 Limits (by design of a text lint): overloads are told apart by name only; triggers fired by a
 write aren't followed; it knows nothing about lock order or which lock covers which read.
 """
+import os
 import re
 import sys
 
@@ -36,6 +48,11 @@ LOCK_STRENGTH = ("update", "share", "no", "key")
 FROM_END = {"where", "group", "having", "order", "limit", "offset", "for", "window", "into",
             "returning", "union", "intersect", "except", "set"}
 BLOCK_END = {"then", "loop", "union", "intersect", "except", "when", "else", "end"}
+
+
+# The first migration written under the gate (issue #54). The baseline holds only findings in
+# migrations before it, which can't be edited.
+BASELINE_BEFORE = "20261201230000"
 
 
 class ParseError(Exception):
@@ -417,7 +434,7 @@ def parse_drop(toks, k, state):
         k += 1
 
 
-def lint(paths, summary=False):
+def lint(paths, summary=False, baseline=None):
     by_name = {}
     for p in paths:
         parse_file(p, by_name)
@@ -475,24 +492,57 @@ def lint(paths, summary=False):
                 findings.append((p, line, f.name, "nolock-reason", ""))
             elif line not in used:
                 findings.append((p, line, f.name, "nolock-unused", ""))
-    for p, line, fn, kind, detail in sorted(set(findings)):
-        print(f"{p}:{line}: {fn}: {kind}: {detail}")
+    out = [f"{p}:{line}: {fn}: {kind}: {detail}".rstrip() for p, line, fn, kind, detail in sorted(set(findings))]
+    if baseline is not None:
+        listed = read_baseline(baseline)
+        for n, key, reason in listed:
+            if not reason:
+                out.append(f"{baseline}:{n}: baseline-reason: {key}")
+            if os.path.basename(key.split(":", 1)[0]) >= BASELINE_BEFORE:
+                out.append(f"{baseline}:{n}: baseline-new: {key}")
+            if key not in out:
+                out.append(f"{baseline}:{n}: baseline-stale: {key}")
+        keys = {key for _, key, _ in listed}
+        out = [o for o in out if o not in keys]
+    for o in out:
+        print(o)
     if summary:
         for p, f in funcs:
             reads = len(f.blocks)
             locked = sum(1 for b in f.blocks if b[3])
             print(f"summary: {f.name}: reads={reads} locked={locked} checked={'yes' if f.name in checked else 'no'}")
-    return 1 if findings else 0
+    return 1 if out else 0
+
+
+def read_baseline(path):
+    """[(line number, finding, reason)] from a baseline file."""
+    entries = []
+    with open(path, encoding="utf-8") as f:
+        for n, raw in enumerate(f, 1):
+            line = raw.rstrip("\n")
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            key, _, reason = line.partition("  #")
+            entries.append((n, key.rstrip(), reason.strip()))
+    return entries
 
 
 def main(argv):
     summary = "--summary" in argv
     paths = [a for a in argv if a != "--summary"]
+    baseline = None
+    if "--baseline" in paths:
+        i = paths.index("--baseline")
+        if i + 1 >= len(paths):
+            print(__doc__, file=sys.stderr)
+            return 2
+        baseline = paths[i + 1]
+        del paths[i:i + 2]
     if not paths:
         print(__doc__, file=sys.stderr)
         return 2
     try:
-        return lint(paths, summary)
+        return lint(paths, summary, baseline)
     except ParseError as e:
         print(f"lock-lint: parse failure: {e}", file=sys.stderr)
         return 2

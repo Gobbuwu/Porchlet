@@ -13,7 +13,13 @@
 #      section 7: the open-invitation check takes a fresh snapshot);
 #   6. an owner withdrawing an invitation while it is being accepted: the delete waits on the
 #      accept's row lock, then re-checks the row, so the accepted invitation stays (ADR 0026:
-#      owners may delete only invitations not yet accepted).
+#      owners may delete only invitations not yet accepted);
+#   7. the race matrix (ADR 0044): every function the API roles can call that can write, and
+#      every trigger function their writes fire, against every change that takes away what it
+#      checked (member removal, archive, row delete);
+#   8. lock order (ADR 0044): private.member_role_locked locks the caller's account and the
+#      workspace before the membership, the order a cascade from either takes, so deleting either
+#      waits at its own row instead of deadlocking inside its cascade.
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -182,5 +188,159 @@ kept=$(sql "select count(*) from public.invitations where workspace_id = '$ws2' 
 check "withdrawing an invitation while it is accepted waits, then deletes nothing; the accepted row stays" \
   "$([ "$waited" = waited ] && [ "$joined" = 1 ] && [ "$kept" = 1 ] && grep -qx 'deleted=0' "$work/w2" && echo true)" \
   "$waited joined=$joined kept=$kept; session 1: $(tr '\n' ' ' <"$work/w1"); session 2: $(tr '\n' ' ' <"$work/w2")"
+
+# 7. The race matrix (ADR 0044). A row per function (by name and argument types, so an overload is
+# a row of its own) that anon or authenticated can execute and that can write (volatile, in public
+# or private), and per trigger function on a public or private table they can write. The database
+# lists them, so a new one fails here until it gets a row. A column per change that takes away
+# what such a function checks. In each case session 1 makes the change as the workspace's first
+# owner and holds it for 2 seconds; session 2 calls the function as its caller. Session 2 must wait
+# on a lock, then refuse with the cell's key. A cell that can't happen says "n/a: <why>"; where the
+# why is a fact of the schema, holds[] states it as SQL that must return true. The fixture is set
+# up again for every case.
+proj=00000000-0000-4000-d000-0000000000aa
+inv=00000000-0000-4000-e000-0000000000aa
+mtok=$(printf 'cd%.0s' $(seq 1 32))
+conflicts=(member-removal archive row-delete)
+declare -A conflict_sql=(
+  [member-removal]="delete from public.workspace_members where workspace_id = '$ws' and user_id = '%caller%'"
+  [archive]="update public.projects set status = 'archived' where id = '$proj'"
+)
+declare -A caller call target expect holds
+no_project="n/a: an invitation belongs to a workspace, not a project, so archiving a project changes nothing it checks"
+
+rpc='public.create_invitation(uuid,text)'
+caller[$rpc]=$owner2
+call[$rpc]="select 'done' from public.create_invitation('$ws', 'matrix@example.test');"
+expect[$rpc,member-removal]=not_allowed
+expect[$rpc,archive]=$no_project
+expect[$rpc,row-delete]="n/a: the API roles can't delete a workspace (no delete grant)"
+holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.workspaces', 'delete')
+                          and not has_table_privilege('authenticated', 'public.workspaces', 'delete')"
+
+rpc='public.accept_invitation(text)'
+caller[$rpc]=$invitee
+call[$rpc]="select 'done' from public.accept_invitation('$mtok');"
+expect[$rpc,member-removal]="n/a: the caller is not a member until this call makes it one"
+expect[$rpc,archive]=$no_project
+target[$rpc]="delete from public.invitations where id = '$inv'"
+expect[$rpc,row-delete]=invitation_invalid
+
+rpc='public.clear_unconfirmed_signup(uuid)'
+caller[$rpc]=$owner2
+call[$rpc]="select 'done' from public.clear_unconfirmed_signup('$inv');"
+expect[$rpc,member-removal]=not_allowed
+expect[$rpc,archive]=$no_project
+target[$rpc]="delete from public.invitations where id = '$inv'"
+expect[$rpc,row-delete]=not_allowed
+
+rpc='public.create_workspace(text)'
+caller[$rpc]=$owner
+for c in "${conflicts[@]}"; do
+  expect[$rpc,$c]="n/a: it makes a new workspace; its one check is the instance admin row, which only SQL as postgres changes (scripts/dev/make-admin.sql)"
+done
+for rpc in 'public.rate_limit_take(text,text,text[],integer[],integer[])' 'public.rate_limit_release(text,bigint[])'; do
+  caller[$rpc]=$owner
+  for c in "${conflicts[@]}"; do
+    expect[$rpc,$c]="n/a: it belongs to no workspace; only the server calls it, with its key (ADR 0022)"
+  done
+done
+
+rpc='private.invitations_after_delete()'
+caller[$rpc]=$owner
+expect[$rpc,member-removal]="n/a: it runs inside an invitation delete, which the delete policy decides; it checks no membership itself"
+expect[$rpc,archive]=$no_project
+expect[$rpc,row-delete]="n/a: it runs on that row's delete; its account cleanup re-checks under the account's row lock (check 5)"
+
+matrix_fixture() {
+  delete_rows
+  sql "insert into auth.users (id, email, email_confirmed_at) values
+         ('$owner', 'race-owner@example.test', now()), ('$owner2', 'race-owner2@example.test', now()),
+         ('$invitee', 'race-invitee@example.test', now());
+       insert into public.workspaces (id, name, created_by) values ('$ws', 'race', '$owner');
+       insert into public.workspace_members (workspace_id, user_id, role)
+         values ('$ws', '$owner', 'owner'), ('$ws', '$owner2', 'owner');
+       insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'race');
+       insert into public.invitations (id, workspace_id, email, token_hash, invited_by)
+         values ('$inv', '$ws', 'race-invitee@example.test', extensions.digest(decode('$mtok', 'hex'), 'sha256'), '$owner');" >/dev/null
+}
+
+listed=$(printf '%s\n' "${!caller[@]}" | sort)
+callable=$(sql "select n.nspname || '.' || p.proname || '(' || replace(oidvectortypes(p.proargtypes), ' ', '') || ')'
+                 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                 where n.nspname in ('public', 'private') and p.prokind in ('f', 'p') and p.provolatile = 'v'
+                   and (has_function_privilege('anon', p.oid, 'execute')
+                        or has_function_privilege('authenticated', p.oid, 'execute'))
+                 union
+                 select n.nspname || '.' || p.proname || '(' || replace(oidvectortypes(p.proargtypes), ' ', '') || ')'
+                 from pg_trigger t join pg_class c on c.oid = t.tgrelid
+                   join pg_namespace cn on cn.oid = c.relnamespace
+                   join pg_proc p on p.oid = t.tgfoid join pg_namespace n on n.oid = p.pronamespace
+                 where not t.tgisinternal and cn.nspname in ('public', 'private')
+                   and (has_table_privilege('anon', c.oid, 'insert, update, delete, truncate')
+                        or has_table_privilege('authenticated', c.oid, 'insert, update, delete, truncate'))" | sort -u)
+check "race matrix lists exactly the functions the API roles can call or fire that can write" \
+  "$([ "$listed" = "$callable" ] && echo true)" \
+  "only in the database: $(comm -13 <(echo "$listed") <(echo "$callable") | tr '\n' ' ')only in the matrix: $(comm -23 <(echo "$listed") <(echo "$callable") | tr '\n' ' ')"
+
+while read -r rpc; do
+  for c in "${conflicts[@]}"; do
+    want=${expect[$rpc,$c]:-}
+    if [ -z "$want" ]; then
+      check "matrix $rpc x $c" false "no case and no n/a reason"; continue
+    fi
+    if [[ $want == n/a:* ]]; then
+      if [ -n "${holds[$rpc,$c]:-}" ]; then
+        got=$(sql "${holds[$rpc,$c]}")
+        check "matrix $rpc x $c ${want}" "$([ "$got" = t ] && echo true)" "no longer holds: ${holds[$rpc,$c]}"
+      else
+        echo "n/a  matrix $rpc x $c (${want#n/a: })"
+      fi
+      continue
+    fi
+    if [ "$c" = row-delete ]; then change=${target[$rpc]:-}; else change=${conflict_sql[$c]//%caller%/${caller[$rpc]}}; fi
+    [ -n "$change" ] || { check "matrix $rpc x $c" false "no row to delete is set"; continue; }
+    matrix_fixture
+    waited=$(race "$owner" "with c as ($change returning 1) select 'changed=' || count(*) from c;" \
+      "${caller[$rpc]}" "${call[$rpc]}" "$work/m1" "$work/m2")
+    check "matrix $rpc x $c: the call waits for the change, then refuses with $want" \
+      "$([ "$waited" = waited ] && grep -qx 'changed=1' "$work/m1" && grep -q -- "$want" "$work/m2" \
+           && ! grep -qx done "$work/m2" && echo true)" \
+      "$waited; session 1: $(tr '\n' ' ' <"$work/m1"); session 2: $(tr '\n' ' ' <"$work/m2")"
+  done
+done <<<"$listed"
+
+# 8. Lock order. Session 1 (as postgres, signed in as the second owner) holds the locks of
+# private.member_role_locked for 2 seconds; session 2 deletes the account, then the workspace.
+# Each delete must wait on a row lock at its own row (account, workspace), which it takes before
+# its cascade reaches the membership. If the helper locked the membership first, the delete would
+# wait inside its cascade, at workspace_members, and a call that went on to insert a row
+# referencing the account or workspace would deadlock with it.
+for parent in auth.users public.workspaces; do
+  matrix_fixture
+  [ "$parent" = auth.users ] && victim=$owner2 || victim=$ws
+  PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/o1" 2>&1 <<SQL &
+begin;
+select set_config('request.jwt.claims', '{"sub":"$owner2","role":"authenticated"}', true);
+select private.member_role_locked('$ws');
+select pg_sleep(2);
+commit;
+SQL
+  wait_for porchlet-race-s1 "state = 'active' and query like '%pg_sleep(2)%'" \
+    || { echo "FAIL session 1 never reached its sleep"; exit 1; }
+  PGAPPNAME=porchlet-race-s2 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/o2" 2>&1 \
+    -c "delete from $parent where id = '$victim';" &
+  waited_at=none
+  if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then
+    waited_at=$(sql "select string_agg(distinct n.nspname || '.' || c.relname, ',') from pg_locks l
+                       join pg_stat_activity a on a.pid = l.pid
+                       join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
+                      where a.application_name = 'porchlet-race-s2' and l.locktype = 'tuple'")
+  fi
+  wait
+  check "deleting $parent waits at its own row while member_role_locked holds its locks" \
+    "$([ "$waited_at" = "$parent" ] && ! grep -q ERROR "$work/o1" "$work/o2" && echo true)" \
+    "waited at: $waited_at; session 1: $(tr '\n' ' ' <"$work/o1"); session 2: $(tr '\n' ' ' <"$work/o2")"
+done
 
 exit "$fail"

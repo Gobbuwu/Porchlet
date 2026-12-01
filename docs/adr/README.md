@@ -39,5 +39,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0041](0041-generated-policy-write-matrix.md) | A generated write matrix tests every UPDATE and DELETE in `public` as outsiders | Accepted |
 | [0042](0042-workspace-action-module.md) | One module runs every signed-in workspace write | Accepted |
 | [0043](0043-no-write-routes-under-another-roles-privileges.md) | Gate B fails on writes that check table privileges as another role (views without `security_invoker`, rules) | Accepted |
+| [0044](0044-lock-lint-and-race-matrix.md) | Writing functions lock what they check: a lock lint and a race matrix in CI | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc). 0033 to 0036 are kept for the M3 storage re-plan (spec #48: PR #42's ADRs 0033 to 0035 brought over, then its new ADR).
