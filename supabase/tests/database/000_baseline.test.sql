@@ -135,7 +135,9 @@ revoke select, insert, update, delete on private.instance, private.rate_limit_hi
 -- multirange constructors), and aggregates, which can be neither security definer nor SET a
 -- search_path (their support functions are checked like any other function).
 create temp table invoker_allowlist (signature text primary key, reason text);
--- (no entries: every function on main is security definer)
+insert into invoker_allowlist (signature, reason) values
+  ('private.valid_text(p text, p_min integer, p_max integer, p_multiline boolean)',
+   'reads no data, so running as its owner would add rights and nothing else (ADR 0039)');
 
 create temp view definer_gaps (fn, problem) as
 with fns as (
