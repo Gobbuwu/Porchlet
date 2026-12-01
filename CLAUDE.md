@@ -70,3 +70,17 @@ Cloud or sandbox tips:
   public issue, PR or commit message.
 - **SiegeKit** (`Gobbuwu/SiegeKit`) is read-only from here: report its bugs as issues labelled
   `from-porchlet`, and never push or open PRs there.
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues for `Gobbuwu/Porchlet`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context: a root `GLOSSARY.md` (created when needed) plus `docs/adr/`. See `docs/agents/domain.md`.
