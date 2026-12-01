@@ -53,7 +53,8 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by, acc
    '00000000-0000-4000-a000-00000000000a', now());
 
 -- The victim rows: what the X fixture added (a set difference, so rows a trigger wrote in a
--- subtransaction count too). X's ids: the uuids in X's rows in public.
+-- subtransaction count too). X's ids: every uuid in the text of X's rows in public (arrays, json
+-- and composite values included).
 create temp table victim as select * from pg_temp.rows_now() except select * from before_x;
 create temp table x_id (id text primary key);
 do $$
@@ -64,10 +65,12 @@ begin
             join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' loop
     execute format(
       $q$insert into x_id
-         select distinct j.value #>> '{}'
-           from only %s t cross join lateral jsonb_each(to_jsonb(t)) j
+         select distinct m[1]
+           from only %s t
+                cross join lateral regexp_matches(
+                  t::text, '([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})', 'g') m
           where t.ctid in (select v.tid from victim v where v.rel = $1)
-            and j.value #>> '{}' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            and m[1] <> '00000000-0000-0000-0000-000000000000'
          on conflict do nothing$q$, r) using r;
   end loop;
 end $$;
@@ -120,23 +123,35 @@ select name, side, role,
 
 -- What the matrix writes: every table in public, and every view Postgres can write (itself or
 -- through an INSTEAD OF trigger), for UPDATE and DELETE. A view it can't write is refused before
--- any grant or policy is looked at, so it has nothing to test.
+-- any grant or policy is looked at, so it has nothing to test. Likewise an UPDATE of a relation
+-- with no writable column (all generated or identity always).
 create temp table target as
 select c.oid::regclass as rel, m.cmd
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
        cross join (values ('update', 4), ('delete', 16)) m (cmd, bit)
  where n.nspname = 'public'
-   and (c.relkind in ('r', 'p') or (c.relkind = 'v' and pg_relation_is_updatable(c.oid, true) & m.bit <> 0));
+   and (c.relkind in ('r', 'p') or (c.relkind = 'v' and pg_relation_is_updatable(c.oid, true) & m.bit <> 0))
+   and (m.cmd = 'delete' or exists (
+         select 1 from pg_attribute a
+          where a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped and a.attgenerated = ''
+            and a.attidentity <> 'a' and pg_column_is_updatable(c.oid, a.attnum, true)));
+grant select on victim to anon, authenticated;
 
 -- One write as one actor. Returns the victim rows it changed, the new row versions holding one of
 -- X's ids, and the SQLSTATE if it failed. An UPDATE sets every column the role may update (or, if
--- it may update none, the first writable column, so the refusal is Postgres's own) to a constant:
--- the column's value in X's first row of that table (for a view, its first row as text), read as
--- postgres beforehand, so every run writes the same values. A constant, because "set c = c" reads
--- the row, and a read makes Postgres apply the select policy too (measured: a planted any-owner
--- update policy went unseen with "set c = c"). The write runs in a subtransaction that is always
--- rolled back; an error while counting is raised, never recorded as "0 changed".
-create function pg_temp.write_once(p_rel regclass, p_cmd text, p_role text, p_claims text)
+-- it may update none, the first writable column, so the refusal is Postgres's own) to constants,
+-- from one of two rows (p_values):
+--   'x'   X's first row of that table (for a view, its first row as text), read as postgres: a
+--         row moved into X shows up, and every run writes the same values;
+--   'own' the first row the actor can see that isn't X's, read as the actor: the values the
+--         actor's own rows hold, so a with-check policy that refuses X's values can't hide a
+--         using clause that reaches X's rows (another workspace's owner moving X's row into Y).
+--         Skipped (no result row) when the actor sees no such row.
+-- Constants, because "set c = c" reads the row, and a read makes Postgres apply the select policy
+-- too (measured: a planted any-owner update policy went unseen with "set c = c"). The write runs
+-- in a subtransaction that is always rolled back; an error while counting is raised, never
+-- recorded as "0 changed".
+create function pg_temp.write_once(p_rel regclass, p_cmd text, p_values text, p_role text, p_claims text)
 returns table (changed bigint, moved_in bigint, err text)
 language plpgsql as $f$
 declare
@@ -146,6 +161,7 @@ declare
   v_types text[];
   v_vals text[];
   v_set text;
+  v_pick text;
   v_ids text := (select string_agg(id, '|') from x_id);
   v_counting boolean := false;
   v_changed bigint := 0;
@@ -167,20 +183,40 @@ begin
      where a.attrelid = p_rel and a.attnum > 0 and not a.attisdropped
        and a.attgenerated = '' and a.attidentity <> 'a'
        and pg_column_is_updatable(p_rel, a.attnum, true);
-    execute format('select array[%s] from %s t %s limit 1',
-                   (select string_agg(format('t.%I::text', c), ', ') from unnest(v_cols) c), p_rel,
-                   case when v_is_view then 'order by t::text'
-                        else 'where exists (select 1 from victim v where v.rel = t.tableoid and v.tid = t.ctid)
-                              order by t.tableoid::oid, t.ctid' end)
-      into v_vals;
-    select string_agg(format('%I = %L::%s', c, v_vals[i], v_types[i]), ', ' order by i)
-      into v_set
-      from unnest(v_cols) with ordinality u (c, i);
-    v_sql := format('update %s set %s', p_rel, v_set);
+    if v_cols is null then
+      raise exception 'no writable column in % (the target list should have left it out)', p_rel;
+    end if;
+    v_pick := format('select array[%s] from %s t ',
+                     (select string_agg(format('t.%I::text', c), ', ') from unnest(v_cols) c), p_rel);
+    if p_values = 'x' then
+      execute v_pick || case when v_is_view then 'order by t::text limit 1'
+                             else 'where exists (select 1 from victim v where v.rel = t.tableoid and v.tid = t.ctid)
+                                   order by t.tableoid::oid, t.ctid limit 1' end
+        into v_vals;
+    end if;
   end if;
   begin
     perform set_config('request.jwt.claims', p_claims, true);
     execute format('set local role %I', p_role);
+    if p_cmd = 'update' then
+      if p_values = 'own' then
+        begin
+          execute v_pick || case when v_is_view then 'order by t::text limit 1'
+                                 else 'where not exists (select 1 from victim v where v.rel = t.tableoid and v.tid = t.ctid)
+                                       order by t.tableoid::oid, t.ctid limit 1' end
+            into v_vals;
+        exception when insufficient_privilege then
+          v_vals := null;  -- the actor can't read the relation: no row of its own to take values from
+        end;
+        if v_vals is null then
+          raise exception 'no row of the actor''s own' using errcode = 'PTMSK';
+        end if;
+      end if;
+      select string_agg(format('%I = %L::%s', c, v_vals[i], v_types[i]), ', ' order by i)
+        into v_set
+        from unnest(v_cols) with ordinality u (c, i);
+      v_sql := format('update %s set %s', p_rel, v_set);
+    end if;
     execute v_sql;
     execute 'reset role';
     v_counting := true;
@@ -200,6 +236,8 @@ begin
     when sqlstate 'PTMRB' then
       return query select v_changed, v_moved, null::text;
       return;
+    when sqlstate 'PTMSK' then
+      return;  -- skipped: no row of the actor's own
     when others then
       if v_counting then
         raise;
@@ -210,9 +248,10 @@ begin
 end $f$;
 
 create temp table result as
-select t.rel, t.cmd, a.name as actor, a.side, w.changed, w.moved_in, w.err
-  from target t cross join actor a
-       cross join lateral pg_temp.write_once(t.rel, t.cmd, a.role, a.claims) w;
+select t.rel, t.cmd, v.vals, a.name as actor, a.side, w.changed, w.moved_in, w.err
+  from target t cross join (values ('x'), ('own')) v (vals) cross join actor a
+       cross join lateral pg_temp.write_once(t.rel, t.cmd, v.vals, a.role, a.claims) w
+ where t.cmd = 'update' or v.vals = 'x';
 
 -- 1. The fixture reaches every table: a table with no rows of X can't show a write.
 select is_empty(
@@ -223,7 +262,7 @@ select is_empty(
   'every table in public has rows in workspace X for the matrix to hit (add them above for a new table)');
 
 -- 2. Cross-check against information_schema (a separate catalog view): every table, and every
--- view it calls updatable, ran UPDATE and DELETE as every actor.
+-- view it calls updatable, ran UPDATE (where a column is writable) and DELETE as every actor.
 select is_empty(
   $$ select format('%s %s as %s', t.table_name, m.cmd, a.name)
        from information_schema.tables t
@@ -234,6 +273,11 @@ select is_empty(
         and (t.table_type = 'BASE TABLE'
              or (t.table_type = 'VIEW' and 'YES' in (v.is_updatable, case m.cmd when 'update'
                    then v.is_trigger_updatable else v.is_trigger_deletable end)))
+        and (m.cmd = 'delete' or exists (
+              select 1 from information_schema.columns k
+               where k.table_schema = t.table_schema and k.table_name = t.table_name
+                 and k.is_updatable = 'YES' and k.is_generated = 'NEVER'
+                 and k.identity_generation is distinct from 'ALWAYS'))
         and not exists (select 1 from result r
                          where r.rel = format('%I.%I', t.table_schema, t.table_name)::regclass
                            and r.cmd = m.cmd and r.actor = a.name)
@@ -242,8 +286,8 @@ select is_empty(
 
 -- 3. The gate: no unfiltered write by an outsider changes a row of workspace X or moves a row in.
 select is_empty(
-  $$ select format('%s %s as %s changed %s row(s) of X and wrote %s new row(s) with an id of X',
-                   rel, cmd, actor, changed, moved_in)
+  $$ select format('%s %s (%s values) as %s changed %s row(s) of X and wrote %s new row(s) with an id of X',
+                   rel, cmd, vals, actor, changed, moved_in)
        from result where side = 'outside' and (changed > 0 or moved_in > 0) order by 1 $$,
   'no unfiltered UPDATE or DELETE by anon, a non-member, another workspace''s owner or client, the instance admin or an invitee touches a row of workspace X');
 
@@ -258,17 +302,18 @@ select is_empty(
       order by 1 $$,
   'every UPDATE or DELETE granted to authenticated in public changes a row of X for its owner or client (the statements reach rows)');
 
--- 5. Every UPDATE, DELETE or ALL policy in public is reached: its table grants that command to a
--- role the policy applies to, so the matrix runs it.
+-- 5. Every UPDATE, DELETE or ALL policy in public is reached: its table grants that command (for
+-- ALL: either command) to a role the policy applies to, so the matrix runs it.
 select is_empty(
   $$ select format('%s.%s', p.polrelid::regclass, p.polname)
        from pg_policy p join pg_class c on c.oid = p.polrelid
             join pg_namespace n on n.oid = c.relnamespace
-            cross join (values ('w', 'UPDATE'), ('d', 'DELETE')) m (polcmd, priv)
-      where n.nspname = 'public' and p.polcmd in (m.polcmd, '*')
+      where n.nspname = 'public' and p.polcmd in ('w', 'd', '*')
         and not exists (
           select 1 from (values ('anon'), ('authenticated')) r (rolname)
-           where (0 = any (p.polroles) or r.rolname::regrole = any (p.polroles))
+                        cross join (values ('w', 'UPDATE'), ('d', 'DELETE')) m (polcmd, priv)
+           where p.polcmd in (m.polcmd, '*')
+             and (0 = any (p.polroles) or r.rolname::regrole = any (p.polroles))
              and case m.priv when 'UPDATE' then has_any_column_privilege(r.rolname, c.oid, 'UPDATE')
                              else has_table_privilege(r.rolname, c.oid, 'DELETE') end)
       order by 1 $$,
@@ -277,7 +322,7 @@ select is_empty(
 -- 6. A write that failed was refused (42501: no grant, or a with-check policy), not broken by
 -- something else (a constraint, a trigger, a bad statement), so tests 3 and 4 can be trusted.
 select is_empty(
-  $$ select format('%s %s as %s failed with %s', rel, cmd, actor, err)
+  $$ select format('%s %s (%s values) as %s failed with %s', rel, cmd, vals, actor, err)
        from result where err is distinct from '42501' and err is not null order by 1 $$,
   'every write in the matrix that failed was refused with 42501, not stopped by another error');
 
