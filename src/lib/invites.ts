@@ -1,5 +1,3 @@
-import type { MessageCode } from "@/lib/auth/messages";
-
 // Invite links and tokens (M2 PR 3, ADR 0024).
 
 // create_invitation hands out 32 random bytes as 64 lower-case hex characters; accept_invitation
@@ -66,25 +64,4 @@ export function tokenFromInviteLink(link: string): string | null {
   }
   const token = url.searchParams.get("token");
   return url.pathname === "/invite" && isInviteToken(token) ? token : null;
-}
-
-// accept_invitation and create_invitation answer P0001 with one of these keys (PR 1 migration).
-const DB_KEYS: Record<string, MessageCode> = {
-  invalid_email: "invalid-email",
-  already_member: "already-member",
-  invitation_pending: "invite-pending",
-  workspace_invitation_limit: "invite-workspace-limit",
-  hourly_invitation_limit: "invite-hourly-limit",
-  invitation_invalid: "invite-invalid",
-  invitation_used: "invite-used",
-  invitation_expired: "invite-expired",
-  invitation_wrong_account: "invite-wrong-account",
-  email_not_confirmed: "email-not-confirmed",
-};
-
-/** The message for an invitation RPC's error, or undefined when it isn't one of their keys. */
-export function inviteErrorCode(error: { code?: string; message?: string }): MessageCode | undefined {
-  if (error.code === "42501") return "not-allowed";
-  if (error.code !== "P0001" || !error.message) return undefined;
-  return Object.hasOwn(DB_KEYS, error.message) ? DB_KEYS[error.message] : undefined;
 }

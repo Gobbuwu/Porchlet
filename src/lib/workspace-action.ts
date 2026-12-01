@@ -1,0 +1,105 @@
+import { redirect } from "next/navigation";
+import { GENERIC_ERROR, type MessageCode } from "@/lib/auth/messages";
+import { dbErrorCode } from "@/lib/db-errors";
+import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
+import { createClient } from "@/lib/supabase/server";
+
+// A workspace action (GLOSSARY.md, ADR 0041): a signed-in write to a workspace, as a Server Action.
+// This module runs the order every one of them follows, so each action states only what differs:
+//   1. the ID guard on the fields it names (a malformed one answers the workspaces list, at the top);
+//   2. the signed-in check (else a redirect to log in, back to the page afterwards);
+//   3. the action's field checks;
+//   4. its one database call, as the signed-in user with the publishable key;
+//   5. the answer: a database error through the one mapping (src/lib/db-errors.ts), no rows changed
+//      as "not allowed" unless the action says otherwise, or the action's success notice.
+// RLS and the security-definer functions decide every write (ADR 0004, ADR 0006); the module only
+// picks the message. Steps after the call (the invite email, the new-link cookie; in M3, storing a
+// file's bytes) stay in the action's `done`, so the module never needs the secret key (ADR 0005).
+// Server Actions can be posted without the proxy's page checks, which is why step 2 is here.
+// Next.js refuses a Server Action POST whose Origin is another site (measured in M1).
+
+export type Supabase = Awaited<ReturnType<typeof createClient>>;
+
+const REFUSED: unique symbol = Symbol("refused");
+
+/** An action's refusal, from its field checks or its `done`: answered on the posted form. */
+export type Refusal = { readonly [REFUSED]: MessageCode };
+
+export function refuse(code: MessageCode): Refusal {
+  return { [REFUSED]: code };
+}
+
+function isRefusal(value: unknown): value is Refusal {
+  return typeof value === "object" && value !== null && REFUSED in value;
+}
+
+/** A success: a redirect to `to` (default: the action's page) with the notice, on both paths. */
+export type Success = { notice: MessageCode; to?: string };
+
+type Ids<K extends string> = Readonly<Record<K, string>>;
+
+export type ActionContext<K extends string> = { supabase: Supabase; uid: string; ids: Ids<K>; page: string };
+
+// What a PostgREST call resolves to, as far as this module reads it.
+type DbResult<D> = { data: D | null; error: { code?: string; message?: string } | null };
+
+export type WorkspaceAction<K extends string, V, D> = {
+  /** Names the action in logs ("<name> failed: code=..."). */
+  name: string;
+  /** The ID fields the action names, each with its format check. */
+  ids: Readonly<Record<K, (value: string) => boolean>>;
+  /** Where a malformed ID is answered: by default the workspaces list, "not allowed", no form key. */
+  malformed?: { page: string; error: MessageCode };
+  /** The page the form is on: answers go back to it, and log in returns to it. */
+  page: string | ((ids: Ids<K>) => string);
+  /** The posted form's key on that page (ONLY_FORM for a page's only form). */
+  form: string | ((ids: Ids<K>) => string);
+  /** The email typed, sent back with every refusal after sign-in so the form keeps it. */
+  email?: (formData: FormData) => string;
+  /** The field checks: the values the call needs, or a refusal. */
+  input?: (formData: FormData) => V | Refusal;
+  /** The one database call. */
+  call: (ctx: ActionContext<K>, input: V) => PromiseLike<DbResult<D>>;
+  /** The answer when the call changed no rows (an empty array back); "not-allowed" when absent. */
+  noRows?: (ctx: ActionContext<K>) => PromiseLike<MessageCode>;
+  /** After a call with no error: the steps that follow it, then the success (or a refusal). */
+  done: (data: D | null, ctx: ActionContext<K>, input: V) => Success | Refusal | Promise<Success | Refusal>;
+};
+
+/** Runs a workspace action for a posted form; see the steps above. */
+export async function runWorkspaceAction<K extends string, V, D>(
+  formData: FormData,
+  action: WorkspaceAction<K, V, D>,
+): Promise<FormAnswer> {
+  const malformed = action.malformed ?? { page: "/w", error: "not-allowed" };
+  const ids = {} as Record<K, string>;
+  for (const name of Object.keys(action.ids) as K[]) {
+    const value = field(formData, name);
+    if (!action.ids[name](value)) return answer(malformed.page, { error: malformed.error });
+    ids[name] = value;
+  }
+  const page = typeof action.page === "string" ? action.page : action.page(ids);
+  const form = typeof action.form === "string" ? action.form : action.form(ids);
+
+  const supabase = await createClient();
+  const { data: auth } = await supabase.auth.getClaims();
+  const uid = auth?.claims?.sub;
+  if (!uid) redirect(`/login?${new URLSearchParams({ next: page })}`);
+
+  const email = action.email?.(formData);
+  const refused = (error: MessageCode) => answer(page, email === undefined ? { error } : { error, email }, form);
+
+  const input = action.input ? action.input(formData) : (undefined as V);
+  if (isRefusal(input)) return refused(input[REFUSED]);
+  const ctx: ActionContext<K> = { supabase, uid, ids, page };
+  const { data, error } = await action.call(ctx, input);
+  if (error) {
+    const code = dbErrorCode(error);
+    if (!code) console.warn(`${action.name} failed: code=${error.code}`);
+    return refused(code ?? GENERIC_ERROR);
+  }
+  if (Array.isArray(data) && data.length === 0) return refused(action.noRows ? await action.noRows(ctx) : "not-allowed");
+  const result = await action.done(data, ctx, input);
+  if (isRefusal(result)) return refused(result[REFUSED]);
+  redirectWithAnswer(result.to ?? page, { notice: result.notice });
+}
