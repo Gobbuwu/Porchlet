@@ -14,7 +14,8 @@ The rule refuses by threat, not by look:
 - at the end: the same, once a trailing run of variation selectors and tags is set aside (they
   belong to the character before them, as in an emoji with U+FE0F), so a name can't end in
   something that shows as nothing or as a space ("report.pdf" + U+3164 looks like "report.pdf ");
-- text that holds nothing but blanks and invisible characters (it would look empty).
+- so text that holds nothing but blanks and invisible characters (it would look empty) is refused
+  by the start rule.
 Everything else is accepted, including emoji sequences (variation selectors, joiners, tags in a
 flag), the zero-width non-joiner of Persian, and code points newer than the database's Unicode
 tables.
@@ -48,9 +49,9 @@ ALL = range(1, 0x110000)  # U+0000 can't be stored in Postgres text
 REFUSED = sorted(c for c in ALL if u.category(chr(c)) in ('Cc', 'Zl', 'Zp') or BIDI_CONTROL.match(chr(c)))
 # Blanks: White_Space and the blank Braille pattern U+2800.
 BLANK = sorted(c for c in ALL if WHITE_SPACE.match(chr(c)) or c == 0x2800)
-# Invisible: blanks and default-ignorable code points (which show nothing). Not at the start, not
-# at the end (after setting aside trailing variation selectors and tags), and text needs one
-# character outside this set.
+# Invisible: blanks and default-ignorable code points (which show nothing). Not at the start, and
+# not at the end (after setting aside trailing variation selectors and tags). So invisible-only
+# text is refused by the start rule.
 INVISIBLE = sorted(set(BLANK) | {c for c in ALL if DEFAULT_IGNORABLE.match(chr(c))})
 # Set aside at the end: variation selectors and the tags of an emoji tag sequence.
 TAG_BLOCK = range(0xE0000, 0xE0080)
@@ -78,9 +79,7 @@ def valid_text(p, lo, hi, multiline):
     q = p
     while q and ord(q[-1]) in trailing_s:
         q = q[:-1]
-    if q and ord(q[-1]) in invisible_s:
-        return False
-    return p == '' or any(ord(ch) not in invisible_s for ch in p)
+    return not (q and ord(q[-1]) in invisible_s)
 
 def ranges(cs):
     out, start, prev = [], None, None
@@ -112,7 +111,6 @@ def refused_at(make, multiline=False):
 print('-- Classes for the migration')
 print('refused class:   ', cls(REFUSED))
 print('invisible class: ', cls(INVISIBLE))
-print('visible class:   ', cls(INVISIBLE, negate=True))
 print('trailing class:  ', cls(TRAILING))
 print('tag block class: ', cls(TAG_BLOCK))
 print('bidi controls:   ', ' '.join(f'{c:04X}' for c in REFUSED if BIDI_CONTROL.match(chr(c))))
