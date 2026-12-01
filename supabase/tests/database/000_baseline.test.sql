@@ -182,7 +182,9 @@ select signature, 'no reason given' from invoker_allowlist where coalesce(btrim(
 --     its command (select policies also guard UPDATE,
 --     DELETE and INSERT ... RETURNING, so any privilege counts for them).
 -- Views are checked like tables: a view's query and its column defaults run as the role using the
--- view (tests 66 to 77).
+-- view, and a security_invoker view also reads its relations with that role's grants (tests 66
+-- to 85). Any grantee of a view counts as running its query, though a plain INSERT without a
+-- check option does not run it: this over-reports, failing closed (ADR 0043).
 -- A write that reaches a table with another role's table privileges would run that table's
 -- expressions as a writer this gate does not count: a view without security_invoker writes its
 -- base table with the view owner's privileges, and a rule's actions with the rule owner's.
@@ -270,7 +272,8 @@ exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
          0::oid, pl.oid
     from pg_policy pl where pl.polrelid in (select oid from tables)),
 -- What each expression uses: functions, the functions behind operators, sequences, and (for
--- policies only) the other tables, and columns of them, that it reads.
+-- policies and security_invoker views' queries only) the other tables, and columns of them, that
+-- it reads.
 uses (relid, cmd, via_parent, policy, expr, kind, ref, sub) as (
   select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'function', d.refobjid, 0
     from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
@@ -287,7 +290,12 @@ uses (relid, cmd, via_parent, policy, expr, kind, ref, sub) as (
   select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'relation', d.refobjid, d.refobjsubid
     from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
          join pg_class rc on d.refclassid = 'pg_class'::regclass and rc.oid = d.refobjid
-   where e.policy is not null and d.deptype = 'n' and d.refobjid <> e.relid
+   where (e.policy is not null
+          or (e.expr = 'query of view'
+              and coalesce((select o.option_value::boolean
+                              from pg_class v cross join pg_options_to_table(v.reloptions) o
+                             where v.oid = e.relid and o.option_name = 'security_invoker'), false)))
+     and d.deptype = 'n' and d.refobjid <> e.relid
      and rc.relkind in ('r', 'p', 'v', 'm', 'f'))
 select t.tbl, u.expr,
        case when u.kind = 'function' then format('function %s', u.ref::regprocedure)
@@ -318,28 +326,47 @@ select t.tbl, u.expr,
             and (0::oid = any (pl.polroles)
                  or exists (select 1 from unnest(pl.polroles) pr where pg_has_role(r.oid, pr, 'usage')))));
 
--- Write routes that check table privileges as another role (ADR 0043): a view in public or
--- private without security_invoker that a role other than its owner (or a role inheriting the
--- owner) can write automatically, and any rule other than a view's _RETURN rule. A view whose
--- writes go through an INSTEAD OF trigger is not counted: the trigger's function is security
--- definer (gate A), so what it writes runs as its owner. Supabase's default privileges give
--- service_role every privilege on a new public view, so a simple view needs security_invoker or
--- that grant revoked.
+-- Write routes that check table privileges as another role (ADR 0043), in any schema, that reach
+-- public or private: a view without security_invoker that a role other than its owner (or a role
+-- inheriting the owner) can write automatically, and any rule other than a view's _RETURN rule.
+-- A view reaches public or private when it is there or its query reads a relation there or a
+-- view that does; a rule when it is on, or names, such a relation. A view command that an
+-- INSTEAD OF trigger handles is not counted: the trigger's function is security definer (gate A),
+-- so what it writes runs as its owner. Supabase's default privileges give service_role every
+-- privilege on a new public view, so a simple view needs security_invoker or that grant revoked.
 create temp view write_route_gaps (rel, problem) as
+with recursive
+reach (oid) as (
+  select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname in ('public', 'private')
+  union
+  select rw.ev_class from reach r
+         join pg_depend d on d.refclassid = 'pg_class'::regclass and d.refobjid = r.oid
+          and d.classid = 'pg_rewrite'::regclass
+         join pg_rewrite rw on rw.oid = d.objid and rw.rulename = '_RETURN'),
+-- Each command a view can be written with automatically: bit of pg_relation_is_updatable, the
+-- privilege, and the INSTEAD OF trigger type bit (tgtype: 4 insert, 8 delete, 16 update).
+cmds (bit, priv, tgbit) as (values (8, 'insert', 4), (4, 'update', 16), (16, 'delete', 8))
 select format('%I.%I', n.nspname, c.relname), format('view without security_invoker that %s can write', r.rolname)
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
        cross join pg_roles r
- where n.nspname in ('public', 'private') and c.relkind = 'v'
+ where c.relkind = 'v' and c.oid in (select oid from reach)
    and not coalesce((select o.option_value::boolean from pg_options_to_table(c.reloptions) o
                       where o.option_name = 'security_invoker'), false)
    and not r.rolsuper and r.rolname !~ '^pg_' and not pg_has_role(r.oid, c.relowner, 'usage')
-   and ((pg_relation_is_updatable(c.oid, false) & 8 <> 0 and has_any_column_privilege(r.oid, c.oid, 'insert'))
-        or (pg_relation_is_updatable(c.oid, false) & 4 <> 0 and has_any_column_privilege(r.oid, c.oid, 'update'))
-        or (pg_relation_is_updatable(c.oid, false) & 16 <> 0 and has_table_privilege(r.oid, c.oid, 'delete')))
+   and exists (select 1 from cmds m
+                where pg_relation_is_updatable(c.oid, false) & m.bit <> 0
+                  and case m.priv when 'delete' then has_table_privilege(r.oid, c.oid, 'delete')
+                                  else has_any_column_privilege(r.oid, c.oid, m.priv) end
+                  and not exists (select 1 from pg_trigger tg
+                                   where tg.tgrelid = c.oid and tg.tgtype & 64 <> 0 and tg.tgtype & m.tgbit <> 0))
 union all
 select format('%I.%I', n.nspname, c.relname), format('rule %I', rw.rulename)
   from pg_rewrite rw join pg_class c on c.oid = rw.ev_class join pg_namespace n on n.oid = c.relnamespace
- where n.nspname in ('public', 'private') and rw.rulename <> '_RETURN';
+ where rw.rulename <> '_RETURN'
+   and exists (select 1 from pg_depend d
+                where d.classid = 'pg_rewrite'::regclass and d.objid = rw.oid
+                  and d.refclassid = 'pg_class'::regclass and d.refobjid in (select oid from reach));
 
 select is_empty($$ select fn || ': ' || problem from definer_gaps $$,
   'every function in public and private is security definer with search_path = '''' (or on the invoker allowlist)');
