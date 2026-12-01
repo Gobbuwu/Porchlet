@@ -37,5 +37,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0039](0039-one-text-rule.md) | One rule for text people type: `private.valid_text` | Accepted |
 | [0040](0040-security-fixes-skip-the-release-age-rule.md) | A security fix may take a release younger than 7 days, after a full diff review | Accepted |
 | [0041](0041-generated-policy-write-matrix.md) | A generated write matrix tests every UPDATE and DELETE in `public` as outsiders | Accepted |
+| [0042](0042-workspace-action-module.md) | One module runs every signed-in workspace write | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc). 0033 to 0036 are kept for the M3 storage re-plan (spec #48: PR #42's ADRs 0033 to 0035 brought over, then its new ADR).

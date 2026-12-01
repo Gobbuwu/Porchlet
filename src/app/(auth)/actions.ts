@@ -11,7 +11,8 @@ import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
-import { inviteErrorCode, newInviteCookieName, tokenFromInviteLink } from "@/lib/invites";
+import { dbErrorCode } from "@/lib/db-errors";
+import { newInviteCookieName, tokenFromInviteLink } from "@/lib/invites";
 import { isHttps } from "@/lib/http";
 import { hardenCookie, passwordChangeCookieName } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
@@ -247,7 +248,7 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
     // choose one before it can use the app, as a reset link's must (ADR 0023). It joins first, in
     // this POST, so nothing depends on carrying the token through the password page.
     const { error: acceptError } = await supabase.rpc("accept_invitation", { p_token: inviteToken });
-    const acceptCode = acceptError ? inviteErrorCode(acceptError) : undefined;
+    const acceptCode = acceptError ? dbErrorCode(acceptError) : undefined;
     if (acceptError && !acceptCode) console.warn(`invite accept failed: code=${acceptError.code}`);
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: "link-used" });
     // The reason the database gave, or a general one; the account works either way.
