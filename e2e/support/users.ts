@@ -39,7 +39,7 @@ export async function confirmFromEmail(page: Page, email: string, before = 0) {
 export async function chooseFirstPassword(page: Page, password: string) {
   await page.getByLabel(/^New password/).fill(password);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
 }
 
 export async function confirmAndChoosePassword(page: Page, email: string, password: string, before = 0) {
@@ -134,7 +134,7 @@ export async function flaggedUser(page: Page, context: BrowserContext, tag: stri
   const user = await signUpAndConfirm(page, tag);
   await setPasswordDirectly(context, "password1234");
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await fillLogin(page, user.email, "password1234");
   await expect(page).toHaveURL(/\/reset\?error=password-change-required$/);
   return { ...user, password: "password1234" };

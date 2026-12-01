@@ -29,7 +29,7 @@ test("a password session must give its current password, also when calling Supab
 }) => {
   const user = await signUpAndConfirm(page, "current-pw");
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await fillLogin(page, user.email, user.password);
   await expect(page).toHaveURL(/\/w$/);
 
@@ -61,7 +61,7 @@ test("a password session must give its current password, also when calling Supab
   await page.getByLabel("Current password").fill(user.password);
   await page.getByLabel(/^New password/).fill(`${user.password}-new`);
   await save.click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
   await page.getByRole("button", { name: "Log out" }).click();
   await fillLogin(page, user.email, `${user.password}-new`);
   await expect(page).toHaveURL(/\/w$/);
@@ -84,14 +84,14 @@ test("a reset link's session can't open the app until it saves a new password", 
   // The reproduced case: a flagged user logs out (dropping the flag), then uses a reset link.
   const user = await flaggedUser(page, context, "reset-unfinished");
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await openResetLink(page, user.email);
   await page.goto("/w");
   await expect(page).toHaveURL(/\/reset\?error=new-password-required$/);
   await expect(alertIn(page)).toHaveText(NEW_PASSWORD_REQUIRED);
   await page.getByLabel(/^New password/).fill(`${newUser("x").password}-new`);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
   await page.goto("/w");
   await expect(page).toHaveURL(/\/w$/);
 });
@@ -171,7 +171,7 @@ test("a form rendered for a link session, posted after a password login, asks fo
   const tab = await context.newPage();
   await tab.goto("/reset");
   await tab.getByRole("button", { name: "Log out" }).click();
-  await expect(tab).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(tab).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await fillLogin(tab, user.email, user.password);
   await expect(tab).toHaveURL(/\/w$/);
   // The first tab's form has no field for it; the page reloads with one.
@@ -182,7 +182,7 @@ test("a form rendered for a link session, posted after a password login, asks fo
   await page.getByLabel("Current password").fill(user.password);
   await page.getByLabel(/^New password/).fill(`${user.password}-new`);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
 });
 
 async function endSessionServerSide(context: BrowserContext) {
