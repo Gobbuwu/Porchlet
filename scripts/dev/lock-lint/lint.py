@@ -4,11 +4,13 @@ function that writes as its definer. Not a CI gate yet; issue #54 decides that.
 
 Usage: python3 -I scripts/dev/lock-lint/lint.py [--summary] FILE.sql...
 
+Run it on every migration at once, in order, so every callee resolves and ALTER FUNCTION applies.
 Checked functions: every `security definer` function that writes (insert, update, delete, merge,
-truncate, or dynamic SQL, which may write), plus every function they call by a `public.` or
-`private.` name, transitively. In a checked function, each query block (select or perform, and the
-FROM of an UPDATE or the USING of a DELETE) that reads a table needs `for update`, `for no key
-update`, `for share` or `for key share`, or a `-- nolock: <reason>` comment on one of its lines.
+truncate, or dynamic SQL, which may write; or calls a function that writes), plus every function
+they call by a `public.` or `private.` name, transitively. In a checked function, each query block
+(select or perform, the FROM of an UPDATE, the USING of a DELETE or MERGE) that reads a table needs
+`for update`, `for no key update`, `for share` or `for key share` (on itself, or on a query that
+has it as a FROM subquery), or a `-- nolock: <reason>` comment on the line of that table.
 
 Output, one finding per line: FILE:LINE: FUNCTION: KIND: DETAIL
   unlocked-read   TABLE   a read with no lock clause
@@ -17,7 +19,8 @@ Output, one finding per line: FILE:LINE: FUNCTION: KIND: DETAIL
   nolock-reason           a nolock comment with no reason
   missing-callee  NAME    a checked function calls a public./private. function not in the inputs
 --summary adds "summary: FUNCTION: reads=N locked=M checked=yes|no" per function.
-Exit 0: no finding. 1: findings. 2: parse failure (the input can't be read reliably: fail closed).
+Exit 0: no finding. 1: findings. 2: parse failure: input it can't read or lex, a statement with no
+ending ';', an E'' body, or ALTER FUNCTION ... RENAME (fail closed).
 
 Limits (by design of a text lint): overloads are told apart by name only; triggers fired by a
 write aren't followed; it knows nothing about lock order or which lock covers which read.
@@ -79,9 +82,9 @@ def lex(text, line=1):
             line += text.count("\n", i, j)
             i = j
         elif c == "'":
-            i, line = lex_quoted(text, i, line, "'", False, toks, "str")
+            i, line = lex_quoted(text, i, line, "'", toks, "str")
         elif c == '"':
-            i, line = lex_quoted(text, i, line, '"', False, toks, "qident")
+            i, line = lex_quoted(text, i, line, '"', toks, "qident")
         elif c == "$" and DOLLAR_RE.match(text, i):
             tag = DOLLAR_RE.match(text, i).group(0)
             j = text.find(tag, i + len(tag))
@@ -94,7 +97,7 @@ def lex(text, line=1):
             w = WORD_RE.match(text, i).group(0)
             j = i + len(w)
             if w.lower() in ("e", "u&", "b", "x") and j < n and text[j] == "'":
-                i, line = lex_quoted(text, j, line, "'", w.lower() == "e", toks, "str")
+                i, line = lex_quoted(text, j, line, "'", toks, "estr" if w.lower() == "e" else "str")
             else:
                 toks.append(Tok("word", w, line, w.lower()))
                 i = j
@@ -113,8 +116,9 @@ def lex(text, line=1):
     return toks, comments
 
 
-def lex_quoted(text, i, line, q, backslash, toks, kind):
-    start, j, n = line, i + 1, len(text)
+def lex_quoted(text, i, line, q, toks, kind):
+    """A quoted token; str and qident values have their doubled quotes undone, estr stays raw."""
+    start, j, n, backslash = line, i + 1, len(text), kind == "estr"
     while True:
         if j >= n:
             raise ParseError(f"line {start}: unterminated {kind}")
@@ -128,12 +132,39 @@ def lex_quoted(text, i, line, q, backslash, toks, kind):
                 continue
             break
         j += 1
-    toks.append(Tok(kind, text[i + 1:j], start))
+    val = text[i + 1:j]
+    toks.append(Tok(kind, val if backslash else val.replace(q + q, q), start))
     return j + 1, line + text.count("\n", i, j + 1)
 
 
 def is_kw(t, *words):
     return t is not None and t.kind == "word" and t.kw in words
+
+
+def at(toks, i):
+    return toks[i] if 0 <= i < len(toks) else None
+
+
+def ident(t):
+    """A name part: an unquoted word folded to lower case, or a quoted identifier as written."""
+    if t is not None and t.kind == "word":
+        return t.kw
+    if t is not None and t.kind == "qident":
+        return t.val
+    return None
+
+
+def is_op(t, val):
+    return t is not None and t.kind == "op" and t.val == val
+
+
+def qualified_name(toks, k, what):
+    """schema.name at toks[k]; returns (name, index after it). Raises ParseError otherwise."""
+    schema, name = ident(at(toks, k)), ident(at(toks, k + 2))
+    if schema is None or not is_op(at(toks, k + 1), ".") or name is None:
+        line = at(toks, k).line if at(toks, k) else "end"
+        raise ParseError(f"line {line}: {what} name must be schema-qualified")
+    return f"{schema}.{name}", k + 3
 
 
 class Func:
@@ -144,6 +175,7 @@ class Func:
         self.calls = []       # (line, qualified name)
         self.dynamic = []     # lines of EXECUTE
         self.writes = False
+        self.inherited = set()  # select tokens inside a FROM item of a locked query
         self.analyse()
 
     def analyse(self):
@@ -167,8 +199,11 @@ class Func:
         for k, tok in enumerate(t):
             prev = t[k - 1] if k else None
             nxt = t[k + 1] if k + 1 < len(t) else None
-            if is_kw(tok, "insert", "merge") and is_kw(nxt, "into"):
+            if is_kw(tok, "insert") and is_kw(nxt, "into"):
                 self.writes = True
+            elif is_kw(tok, "merge") and is_kw(nxt, "into"):
+                self.writes = True
+                self.block(k, ctes, from_word="using")
             elif is_kw(tok, "truncate"):
                 self.writes = True
             elif is_kw(tok, "delete") and is_kw(nxt, "from") and not is_kw(prev, "on"):
@@ -182,10 +217,9 @@ class Func:
                 self.dynamic.append(tok.line)
             elif is_kw(tok, "select", "perform"):
                 self.block(k, ctes, from_word="from")
-            if (is_kw(tok, "public", "private") and nxt is not None and nxt.kind == "op" and nxt.val == "."
-                    and k + 3 < len(t) and t[k + 2].kind == "word" and t[k + 3].kind == "op"
-                    and t[k + 3].val == "(" and not is_kw(prev, "into", "references", "table")):
-                self.calls.append((tok.line, f"{tok.kw}.{t[k + 2].kw}"))
+            if (ident(tok) in ("public", "private") and is_op(nxt, ".") and ident(at(t, k + 2)) is not None
+                    and is_op(at(t, k + 3), "(") and not is_kw(prev, "into", "references", "table")):
+                self.calls.append((tok.line, f"{ident(tok)}.{ident(t[k + 2])}"))
 
     def opens_query(self, k):
         t = self.toks
@@ -197,7 +231,8 @@ class Func:
     def block(self, k, ctes, from_word):
         """One query block from token k at its depth: its tables (FROM items) and lock clause."""
         t, d = self.toks, self.depths[k]
-        tables, lock, lock_of, case, in_from, expect_item = [], False, False, 0, False, False
+        tables, lock, lock_of, case, in_from, expect_item = [], k in self.inherited, False, 0, False, False
+        sub_selects = []
         j = k + 1
         last = t[k].line
         while j < len(t):
@@ -214,14 +249,17 @@ class Func:
                     break
                 elif case == 0 and is_kw(tok, "select", "perform") and j != k:
                     break
-                if expect_item:
+                if expect_item and is_kw(tok, "lateral", "only"):
+                    pass  # the FROM item follows
+                elif expect_item:
                     expect_item = False
-                    if tok.kind in ("word", "qident") and not is_kw(tok, "lateral", "only"):
-                        name, m = tok.val if tok.kind == "qident" else tok.kw, j + 1
-                        if m + 1 < len(t) and t[m].kind == "op" and t[m].val == ".":
-                            name, m = f"{name}.{t[m + 1].val if t[m + 1].kind == 'qident' else t[m + 1].kw}", m + 2
-                        is_call = m < len(t) and t[m].kind == "op" and t[m].val == "("
-                        if not is_call and not ("." not in name and name in ctes):
+                    if is_op(tok, "(") and is_kw(at(t, j + 1), "select"):
+                        sub_selects.append(j + 1)
+                    elif tok.kind in ("word", "qident"):
+                        name, m = ident(tok), j + 1
+                        if is_op(at(t, m), ".") and ident(at(t, m + 1)) is not None:
+                            name, m = f"{name}.{ident(t[m + 1])}", m + 2
+                        if not is_op(at(t, m), "(") and not ("." not in name and name in ctes):
                             tables.append((tok.line, name))
                 if is_kw(tok, from_word) and not is_kw(t[j - 1], "distinct"):
                     in_from = expect_item = True
@@ -236,57 +274,107 @@ class Func:
                         m += 1
                     lock_of = lock_of or is_kw(t[m] if m < len(t) else None, "of")
             j += 1
+        if lock and not lock_of:
+            # PostgreSQL applies a query's lock clause to the tables of its FROM subqueries too.
+            self.inherited.update(sub_selects)
         if tables:
             self.blocks.append((t[k].line, last, tables, lock, lock_of))
 
 
-def parse_file(path):
+def parse_file(path, funcs, by_name):
+    """Adds the file's functions to funcs (in order) and by_name (latest definition wins), and
+    applies ALTER FUNCTION ... SECURITY DEFINER | INVOKER to the latest definition."""
     with open(path, encoding="utf-8") as f:
         toks, _ = lex(f.read())
-    funcs, k = [], 0
+    if toks and not is_op(toks[-1], ";"):
+        raise ParseError(f"line {toks[-1].line}: input doesn't end with ';' (truncated?)")
+    k = 0
     while k < len(toks):
-        if is_kw(toks[k], "create"):
-            m = k + 1
-            if is_kw(toks[m], "or") and is_kw(toks[m + 1], "replace"):
-                m += 2
-            if is_kw(toks[m], "function", "procedure"):
-                funcs.append(parse_function(toks, m + 1))
-                k = m + 1
-                continue
+        first = toks[k]
+        m = k + 1
+        if is_kw(first, "create") and is_kw(at(toks, m), "or") and is_kw(at(toks, m + 1), "replace"):
+            m += 2
+        if is_kw(first, "create", "alter") and is_kw(at(toks, m), "function", "procedure"):
+            if is_kw(first, "create"):
+                fn = parse_function(toks, m + 1)
+                funcs.append((path, fn))
+                by_name[fn.name] = (path, fn)
+            else:
+                parse_alter(toks, m + 1, by_name)
+            k = m + 1
+            continue
         k += 1
-    return funcs
+
+
+def statement_end(toks, k, start, what):
+    """Index of the ';' that ends the statement (at paren depth 0), or ParseError."""
+    depth = 0
+    while k < len(toks):
+        if is_op(toks[k], "("):
+            depth += 1
+        elif is_op(toks[k], ")"):
+            depth -= 1
+        elif depth == 0 and is_op(toks[k], ";"):
+            return k
+        k += 1
+    raise ParseError(f"line {start}: {what} has no ending ';'")
 
 
 def parse_function(toks, k):
-    start = toks[k].line
-    if toks[k].kind != "word" or toks[k + 1].val != "." or toks[k + 2].kind != "word":
-        raise ParseError(f"line {start}: function name must be schema-qualified")
-    name = f"{toks[k].kw}.{toks[k + 2].kw}"
-    definer, body, depth, k = False, None, 0, k + 3
-    while k < len(toks):
-        tok = toks[k]
-        if tok.kind == "op" and tok.val == "(":
+    start = toks[k].line if at(toks, k) else "end"
+    name, k = qualified_name(toks, k, "function")
+    end = statement_end(toks, k, start, f"function {name}")
+    definer, body, depth = False, None, 0
+    for i in range(k, end):
+        tok = toks[i]
+        if is_op(tok, "("):
             depth += 1
-        elif tok.kind == "op" and tok.val == ")":
+        elif is_op(tok, ")"):
             depth -= 1
-        elif depth == 0 and tok.kind == "op" and tok.val == ";":
-            break
-        elif depth == 0 and is_kw(tok, "security") and is_kw(toks[k + 1], "definer"):
+        elif depth == 0 and is_kw(tok, "security") and is_kw(toks[i + 1], "definer"):
             definer = True
-        elif depth == 0 and is_kw(tok, "as") and toks[k + 1].kind in ("dollar", "str"):
-            body = toks[k + 1]
-        k += 1
+        elif depth == 0 and is_kw(tok, "as") and toks[i + 1].kind in ("dollar", "str", "estr"):
+            body = toks[i + 1]
     if body is None:
         raise ParseError(f"line {start}: function {name} has no quoted body")
+    if body.kind == "estr":
+        raise ParseError(f"line {start}: function {name}: an E'' body isn't analysed")
     return Func(name, start, definer, body.val, body.line)
 
 
+def parse_alter(toks, k, by_name):
+    start = toks[k].line if at(toks, k) else "end"
+    name, k = qualified_name(toks, k, "function")
+    end = statement_end(toks, k, start, f"alter function {name}")
+    if name not in by_name:
+        raise ParseError(f"line {start}: alter function {name}: not defined in the inputs")
+    fn, depth = by_name[name][1], 0
+    for i in range(k, end):
+        tok = toks[i]
+        if is_op(tok, "("):
+            depth += 1
+        elif is_op(tok, ")"):
+            depth -= 1
+        elif depth == 0 and is_kw(tok, "rename"):
+            raise ParseError(f"line {start}: alter function {name} ... rename isn't analysed")
+        elif depth == 0 and is_kw(tok, "security") and is_kw(toks[i + 1], "definer", "invoker"):
+            fn.definer = toks[i + 1].kw == "definer"
+
+
 def lint(paths, summary=False):
-    funcs = []
+    funcs, by_name = [], {}
     for p in paths:
-        funcs += [(p, f) for f in parse_file(p)]
-    by_name = {f.name: (p, f) for p, f in funcs}
-    checked, todo = set(), [f.name for _, f in funcs if f.definer and f.writes]
+        parse_file(p, funcs, by_name)
+    # A function writes if it, or anything it calls, writes. Run it on every migration, so that
+    # every public./private. callee resolves; a checked function's unresolved callee is a finding.
+    writes = {id(f): f.writes for _, f in funcs}
+    changed = True
+    while changed:
+        changed = False
+        for _, f in funcs:
+            if not writes[id(f)] and any(writes[id(by_name[c][1])] for _, c in f.calls if c in by_name):
+                writes[id(f)] = changed = True
+    checked, todo = set(), [f.name for _, f in funcs if f.definer and writes[id(f)]]
     findings = []
     while todo:
         name = todo.pop()
@@ -305,22 +393,23 @@ def lint(paths, summary=False):
         nolock = [(line, re.sub(r"^\s*nolock:", "", c).strip()) for line, c in f.comments
                   if re.match(r"\s*nolock:", c)]
 
-        def escaped(first, last, line0):
-            reasons = [r for line, r in nolock if first <= line <= last]
+        def escaped(line):
+            """A nolock comment excuses the findings on its own line only."""
+            reasons = [r for n, r in nolock if n == line]
             if reasons and not all(reasons):
-                findings.append((p, line0, f.name, "nolock-reason", ""))
+                findings.append((p, line, f.name, "nolock-reason", ""))
                 return True
             return bool(reasons)
 
-        for first, last, tables, lock, lock_of in f.blocks:
-            if escaped(first, last, tables[0][0]):
-                continue
+        for _, _, tables, lock, lock_of in f.blocks:
             if lock_of:
-                findings.append((p, tables[0][0], f.name, "lock-of", ""))
+                if not escaped(tables[0][0]):
+                    findings.append((p, tables[0][0], f.name, "lock-of", ""))
             elif not lock:
-                findings += [(p, line, f.name, "unlocked-read", table) for line, table in tables]
+                findings += [(p, line, f.name, "unlocked-read", table) for line, table in tables
+                             if not escaped(line)]
         for line in f.dynamic:
-            if not escaped(line, line, line):
+            if not escaped(line):
                 findings.append((p, line, f.name, "dynamic-sql", ""))
     for p, line, fn, kind, detail in sorted(set(findings)):
         print(f"{p}:{line}: {fn}: {kind}: {detail}")
@@ -342,6 +431,9 @@ def main(argv):
         return lint(paths, summary)
     except ParseError as e:
         print(f"lock-lint: parse failure: {e}", file=sys.stderr)
+        return 2
+    except (OSError, UnicodeDecodeError) as e:
+        print(f"lock-lint: parse failure: can't read input: {e}", file=sys.stderr)
         return 2
 
 
