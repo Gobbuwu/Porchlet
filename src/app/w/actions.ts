@@ -33,6 +33,7 @@ export async function createWorkspace(_state: FormAnswer, formData: FormData): P
       return nameProblem(name, 80) ? refuse("workspace-name-invalid") : name;
     },
     call: ({ supabase }, name) => supabase.rpc("create_workspace", { p_name: name }),
+    returns: "value",
     done: (id) =>
       typeof id === "string" ? { to: workspacePage(id), notice: "workspace-created" } : refuse(GENERIC_ERROR),
   });
@@ -49,6 +50,7 @@ export async function createProject(_state: FormAnswer, formData: FormData): Pro
       return nameProblem(name, 120) ? refuse("project-name-invalid") : name;
     },
     call: ({ supabase, ids }, name) => supabase.from("projects").insert({ workspace_id: ids.workspace_id, name }),
+    returns: "nothing",
     done: () => ({ notice: "project-created" }),
   });
 }
@@ -73,6 +75,7 @@ function updateProject(
         .eq("id", ids.project_id)
         .eq("workspace_id", ids.workspace_id)
         .select("id"),
+    returns: "rows",
     done: (_rows, _ctx, { notice }) => ({ notice }),
   });
 }
@@ -108,6 +111,7 @@ export async function removeMember(_state: FormAnswer, formData: FormData): Prom
         .eq("workspace_id", ids.workspace_id)
         .eq("user_id", ids.user_id)
         .select("user_id"),
+    returns: "rows",
     done: () => ({ notice: "member-removed" }),
   });
 }
@@ -126,6 +130,7 @@ export async function leaveWorkspace(_state: FormAnswer, formData: FormData): Pr
         .eq("workspace_id", ids.workspace_id)
         .eq("user_id", uid)
         .select("user_id"),
+    returns: "rows",
     done: () => ({ to: "/w", notice: "left-workspace" }),
   });
 }
@@ -155,8 +160,8 @@ export async function inviteClient(_state: FormAnswer, formData: FormData): Prom
       supabase
         .rpc("create_invitation", { p_workspace_id: ids.workspace_id, p_email: email })
         .single<{ invitation_id: string; token: string }>(),
+    returns: "value",
     done: async (invitation, { supabase, ids }, { origin, email }) => {
-      if (!invitation) return refuse(GENERIC_ERROR);
       const link = inviteLink(origin, invitation.token);
       // An unconfirmed sign-up with the address is deleted first, so the invite makes a fresh
       // account with no password; a database trigger drops any password an invited account has
@@ -213,6 +218,7 @@ export async function revokeInvitation(_state: FormAnswer, formData: FormData): 
         .select("id"),
     // Accepted since the page loaded (owners can read their workspaces' invitations): say so,
     // rather than the general refusal a foreign or missing invitation gets.
+    returns: "rows",
     noRows: async ({ supabase, ids }) => {
       const { data: row } = await supabase
         .from("invitations")

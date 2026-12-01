@@ -10,8 +10,9 @@ import { createClient } from "@/lib/supabase/server";
 //   2. the signed-in check (else a redirect to log in, back to the page afterwards);
 //   3. the action's field checks;
 //   4. its one database call, as the signed-in user with the publishable key;
-//   5. the answer: a database error through the one mapping (src/lib/db-errors.ts), no rows changed
-//      as "not allowed" unless the action says otherwise, or the action's success notice.
+//   5. the answer: a database error through the one mapping (src/lib/db-errors.ts); no rows changed
+//      as "not allowed" unless the action says otherwise; no value back as the general error; else
+//      the action's success notice.
 // RLS and the security-definer functions decide every write (ADR 0004, ADR 0006); the module only
 // picks the message. Steps after the call (the invite email, the new-link cookie; in M3, storing a
 // file's bytes) stay in the action's `done`, so the module never needs the secret key (ADR 0005).
@@ -43,6 +44,23 @@ export type ActionContext<K extends string> = { supabase: Supabase; uid: string;
 // What a PostgREST call resolves to, as far as this module reads it.
 type DbResult<D> = { data: D | null; error: { code?: string; message?: string } | null };
 
+/**
+ * What a call gives back when it succeeds: "rows" for an update or delete with .select() (no row
+ * back means nothing changed), "value" for an RPC that returns one, "nothing" for an insert with
+ * no .select().
+ */
+export type Returns = "rows" | "value" | "nothing";
+
+/**
+ * How a call's data reads when it had no error. postgrest-js answers `data: null, error: null` for
+ * a 2xx with an empty body, so null is never a success unless the call returns nothing.
+ */
+export function readData(returns: Returns, data: unknown): "ok" | "no-rows" | "missing" {
+  if (returns === "nothing") return "ok";
+  if (returns === "rows") return Array.isArray(data) && data.length > 0 ? "ok" : "no-rows";
+  return data === null || data === undefined ? "missing" : "ok";
+}
+
 export type WorkspaceAction<K extends string, V, D> = {
   /** Names the action in logs ("<name> failed: code=..."). */
   name: string;
@@ -60,10 +78,13 @@ export type WorkspaceAction<K extends string, V, D> = {
   input?: (formData: FormData) => V | Refusal;
   /** The one database call. */
   call: (ctx: ActionContext<K>, input: V) => PromiseLike<DbResult<D>>;
-  /** The answer when the call changed no rows (an empty array back); "not-allowed" when absent. */
+  /** What the call gives back on success; see Returns. */
+  returns: Returns;
+  /** The answer when a "rows" call changed none; "not-allowed" when absent. */
   noRows?: (ctx: ActionContext<K>) => PromiseLike<MessageCode>;
-  /** After a call with no error: the steps that follow it, then the success (or a refusal). */
-  done: (data: D | null, ctx: ActionContext<K>, input: V) => Success | Refusal | Promise<Success | Refusal>;
+  /** After a call with no error: the steps that follow it, then the success (or a refusal). `data`
+   * is non-null for "rows" and "value" calls. */
+  done: (data: D, ctx: ActionContext<K>, input: V) => Success | Refusal | Promise<Success | Refusal>;
 };
 
 /** Runs a workspace action for a posted form; see the steps above. */
@@ -98,8 +119,10 @@ export async function runWorkspaceAction<K extends string, V, D>(
     if (!code) console.warn(`${action.name} failed: code=${error.code}`);
     return refused(code ?? GENERIC_ERROR);
   }
-  if (Array.isArray(data) && data.length === 0) return refused(action.noRows ? await action.noRows(ctx) : "not-allowed");
-  const result = await action.done(data, ctx, input);
+  const read = readData(action.returns, data);
+  if (read === "no-rows") return refused(action.noRows ? await action.noRows(ctx) : "not-allowed");
+  if (read === "missing") return refused(GENERIC_ERROR);
+  const result = await action.done(data as D, ctx, input);
   if (isRefusal(result)) return refused(result[REFUSED]);
   redirectWithAnswer(result.to ?? page, { notice: result.notice });
 }

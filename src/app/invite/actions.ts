@@ -18,6 +18,7 @@ export async function acceptInvite(_state: FormAnswer, formData: FormData): Prom
     page: ({ token }) => `/invite?${new URLSearchParams({ token })}`,
     form: ONLY_FORM,
     call: ({ supabase, ids }) => supabase.rpc("accept_invitation", { p_token: ids.token }),
+    returns: "value",
     done: (workspaceId) =>
       typeof workspaceId === "string"
         ? { to: workspacePage(workspaceId), notice: "joined-workspace" }
