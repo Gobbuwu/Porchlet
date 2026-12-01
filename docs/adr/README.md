@@ -36,5 +36,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0038](0038-catalog-gates-for-definer-and-writer-grants.md) | Catalog gates: every function definer with an empty search_path; everything a write-time expression uses is usable by its writers | Accepted |
 | [0039](0039-one-text-rule.md) | One rule for text people type: `private.valid_text` | Accepted |
 | [0040](0040-security-fixes-skip-the-release-age-rule.md) | A security fix may take a release younger than 7 days, after a full diff review | Accepted |
+| [0041](0041-generated-policy-write-matrix.md) | A generated write matrix tests every UPDATE and DELETE in `public` as outsiders | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc). 0033 to 0036 are kept for the M3 storage re-plan (spec #48: PR #42's ADRs 0033 to 0035 brought over, then its new ADR).
