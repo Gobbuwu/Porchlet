@@ -56,9 +56,19 @@ export type Returns = "rows" | "value" | "nothing";
  * a 2xx with an empty body, so null is never a success unless the call returns nothing.
  */
 export function readData(returns: Returns, data: unknown): "ok" | "no-rows" | "missing" {
-  if (returns === "nothing") return "ok";
-  if (returns === "rows") return Array.isArray(data) && data.length > 0 ? "ok" : "no-rows";
-  return data === null || data === undefined ? "missing" : "ok";
+  switch (returns) {
+    case "nothing":
+      return "ok";
+    case "rows":
+      return Array.isArray(data) && data.length > 0 ? "ok" : "no-rows";
+    case "value":
+      return data === null || data === undefined ? "missing" : "ok";
+    default: {
+      // A new kind of call must say how its data reads: tsc fails here until it does.
+      const unhandled: never = returns;
+      throw new Error(`unhandled returns kind: ${String(unhandled)}`);
+    }
+  }
 }
 
 export type WorkspaceAction<K extends string, V, D> = {
