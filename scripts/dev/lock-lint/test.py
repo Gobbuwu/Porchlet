@@ -141,13 +141,14 @@ class EdgeCases(unittest.TestCase):
         with open(EDGE, encoding="utf-8") as f:
             text = f.read()
         cases = re.findall(r"^-- (e\d\d) expect: (\S+)(?: (\S+) \()?", text, re.M)
-        self.assertEqual(len(cases), 26)
+        self.assertEqual(len(cases), 34)
         code, findings, out, err = run(EDGE)
         self.assertEqual(code, 1, out + err)
         for case, kind, detail in cases:
             with self.subTest(case=case):
                 got = {(k, d) for (_, fn, k, d) in findings
-                       if fn in (f"public.{case}", f"private.{case}_helper")}
+                       if fn in (f"public.{case}", f"private.{case}_helper", f"private.{case}",
+                                 f"public.{case}_old")}
                 want = set() if kind == "none" else {(kind, detail)}
                 self.assertEqual(got, want, out)
 
@@ -163,7 +164,10 @@ class EdgeCases(unittest.TestCase):
 
     def test_truncated_or_unreadable_input_is_a_parse_failure(self):
         for text in ("create function public", "select 1;\ncreate", "create function public.f(",
-                     "alter function public.f"):
+                     "alter function public.f",
+                     "create function public.f() returns void language sql as E'select 1';",
+                     "alter function public.not_here() security definer;",
+                     "alter routine public.not_here() rename to x;"):
             with self.subTest(text=text):
                 path = write_tmp([text])
                 try:

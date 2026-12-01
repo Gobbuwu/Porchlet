@@ -238,3 +238,96 @@ begin
   insert into public.log (x) values (v);
 end;
 $$;
+
+-- Added after the second /code-review round. The lint checks each function as it stands after
+-- every statement has run (create or replace, alter, drop), not every version of it.
+
+-- e27 expect: none (a later create or replace with the lock supersedes the unlocked version)
+create function public.e27() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+create or replace function public.e27() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1 for share;
+  insert into public.log (x) values (v);
+end;
+$$;
+
+-- e28 expect: unlocked-read public.t (made security definer by ALTER ROUTINE)
+create function public.e28() returns void language plpgsql set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+alter routine public.e28() security definer;
+
+-- e29 expect: nolock-reason (an empty reason is reported on any line, even a locked read's)
+create function public.e29() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1 for share; -- nolock:
+  insert into public.log (x) values (v);
+end;
+$$;
+
+-- e30 expect: nolock-unused (a nolock comment that excuses nothing)
+create function public.e30() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t
+   where t.id = 1 for share; -- nolock: stale
+  insert into public.log (x) values (v);
+end;
+$$;
+
+-- e31 expect: none (the lock reaches a FROM subquery that starts with WITH or extra parentheses)
+create function public.e31() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select s.x into v from (with w as (select 1) select t.x from public.t t) s for update;
+  select s.x into v from ((select t.x from public.t t)) s for update;
+  insert into public.log (x) values (v);
+end;
+$$;
+
+-- e32 expect: unlocked-read public.t (moved by SET SCHEMA, then made security definer)
+create function private.e32() returns void language plpgsql set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+alter function private.e32() set schema public;
+alter function public.e32() security definer;
+
+-- e33 expect: unlocked-read public.t (renamed, then made security definer)
+create function public.e33_old() returns void language plpgsql set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+alter function public.e33_old() rename to e33;
+alter function public.e33() security definer;
+
+-- e34 expect: none (dropped)
+create function public.e34() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+drop function public.e34();
+
+-- An ALTER that changes nothing the lint reads, on a function it doesn't define, is fine.
+alter function extensions.not_here() owner to postgres;
