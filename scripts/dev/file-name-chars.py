@@ -7,9 +7,9 @@ The rule refuses by threat, not by look:
 - anywhere: controls (category Cc; line feeds are allowed between lines of multi-line text), the
   line and paragraph separators (Zl, Zp), and the bidi controls (Bidi_Control: they make text
   display in another order than it is stored, as in "invoice<RLO>fdp.exe");
-- anywhere: tag characters (the Tags block, U+E0000 to U+E007F) outside an emoji tag sequence
-  (U+1F3F4, tags U+E0020 to U+E007E, U+E007F, as in the flag of Scotland), since they show nothing
-  and could carry hidden text;
+- anywhere: tag characters (the Tags block, U+E0000 to U+E007F) outside a subdivision flag
+  (U+1F3F4, 1 to 6 tags of lower-case letters and digits, U+E007F, as in the flag of Scotland),
+  since they show nothing and could carry hidden text;
 - at the start: a blank or invisible character (White_Space, U+2800, Default_Ignorable_Code_Point);
 - at the end: the same, once a trailing run of variation selectors and tags is set aside (they
   belong to the character before them, as in an emoji with U+FE0F), so a name can't end in
@@ -61,7 +61,9 @@ if not set(TAG_BLOCK) <= set(INVISIBLE):
     sys.exit('expected every tag to be default-ignorable')
 
 refused_s, invisible_s, trailing_s, tag_block_s = set(REFUSED), set(INVISIBLE), set(TRAILING), set(TAG_BLOCK)
-TAG_SEQUENCE = regex.compile('\U0001F3F4[\U000E0020-\U000E007E]+\U000E007F')
+# A subdivision flag: U+1F3F4, 1 to 6 tags of lower-case letters and digits (CLDR subdivision ids
+# are at most 6), U+E007F. Longer or other tags would let one visible flag carry hidden text.
+TAG_SEQUENCE = regex.compile('\U0001F3F4[\U000E0030-\U000E0039\U000E0061-\U000E007A]{1,6}\U000E007F')
 
 def valid_text(p, lo, hi, multiline):
     """The rule as the migration states it, written from the sets above."""
