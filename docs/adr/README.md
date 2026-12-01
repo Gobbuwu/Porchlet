@@ -17,14 +17,14 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0015](0015-own-auth-rate-limiter.md) | Porchlet counts auth attempts per visitor IP in Postgres | Accepted (amended by 0022) |
 | [0016](0016-held-back-dependency-majors.md) | Hold back @types/node and TypeScript majors; take ESLint 10 | Accepted |
 | [0017](0017-rls-on-private-tables.md) | Row level security on every private table, with no policies | Accepted |
-| [0018](0018-native-form-posts-redirect-with-message.md) | Native form posts get their message through a redirect | Accepted |
+| [0018](0018-native-form-posts-redirect-with-message.md) | Native form posts get their message through a redirect | Accepted (amended by 0037) |
 | [0019](0019-common-and-breached-password-check.md) | New passwords are checked against a bundled common list and Pwned Passwords | Accepted |
 | [0020](0020-session-limits-in-the-database.md) | Session lifetime limits set in the database | Accepted |
 | [0021](0021-password-length-and-login-check.md) | Password length checked like Supabase counts it; passwords checked again at every login | Accepted |
 | [0022](0022-atomic-rate-limit-take.md) | The auth limiter checks and counts an attempt in one atomic step | Accepted |
 | [0023](0023-current-password-to-change-it.md) | A password change asks for the current password; a reset link's session must save a new one | Accepted |
 | [0024](0024-invite-delivery.md) | Invites: Supabase's invite email, a link to copy, accept on POST, unused invited accounts deleted on withdrawal and expiry | Accepted |
-| [0025](0025-workspace-pages-and-forms.md) | Workspace pages: an admin-only "Create workspace", per-form messages, redirect on success, a 200 not-found page for strangers | Accepted |
+| [0025](0025-workspace-pages-and-forms.md) | Workspace pages: an admin-only "Create workspace", per-form messages, redirect on success, a 200 not-found page for strangers | Accepted (amended by 0037) |
 | [0026](0026-withdraw-only-unaccepted-invitations.md) | Owners can withdraw only invitations not yet accepted | Accepted |
 | [0027](0027-password-chosen-after-confirmation.md) | Sign-up asks only for the email; the password is chosen after the address is confirmed | Accepted |
 | [0028](0028-reserve-supabase-ports-in-ci.md) | CI reserves the local Supabase ports before starting the stack | Superseded by 0030 |
@@ -32,5 +32,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0030](0030-supabase-ports-below-ephemeral-range.md) | The local Supabase ports sit below the ephemeral port range | Accepted |
 | [0031](0031-keep-clear-unconfirmed-signup.md) | `clear_unconfirmed_signup` stays as a second layer after ADR 0027 | Accepted |
 | [0032](0032-port-check-fails-closed.md) | The Supabase port check fails closed | Accepted |
+| [0037](0037-form-answer-module.md) | One module owns the form answer, from a Server Action's outcome to the page | Accepted |
 
-ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
+ADRs 0007-0010 are written when their milestone starts (see the M0 doc). 0033 to 0036 are kept for the M3 storage re-plan (spec #48: PR #42's ADRs 0033 to 0035 brought over, then its new ADR).

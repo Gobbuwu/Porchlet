@@ -15,7 +15,7 @@ import { MESSAGES, type MessageCode } from "@/lib/auth/messages";
 
 // What a form's Server Action returns: an error to show, or a notice (for example "check your
 // email"), plus the email typed, so the form can keep it after React resets the form.
-export type FormState = { error?: string; notice?: string; email?: string };
+export type FormAnswer = { error?: string; notice?: string; email?: string };
 
 // What an action answers, by code. `email` goes back only to a form React sent: it is not put in
 // the URL, so a native post doesn't keep it.
@@ -41,6 +41,8 @@ export function field(formData: FormData, name: string): string {
 /** `page` (a same-site path, which may have its own query) with the answer's codes and form key. */
 export function answerUrl(page: string, outcome: Pick<Outcome, "error" | "notice">, form: string = ONLY_FORM): string {
   const url = new URL(page, "http://porchlet.invalid");
+  // The answer replaces any in the page's own query, so an old message or form key can't stay.
+  for (const name of ["error", "notice", "form"]) url.searchParams.delete(name);
   if (outcome.error) url.searchParams.set("error", outcome.error);
   if (outcome.notice) url.searchParams.set("notice", outcome.notice);
   if (form !== ONLY_FORM) url.searchParams.set("form", form);
@@ -56,9 +58,9 @@ export function answerUrl(page: string, outcome: Pick<Outcome, "error" | "notice
 //
 // `form` names which of a page's forms the message is for, when it has several (the workspace
 // page); the page shows a redirected message only on the form whose key matches (ADR 0025).
-export async function answer(page: string, outcome: Outcome, form: string = ONLY_FORM): Promise<FormState> {
+export async function answer(page: string, outcome: Outcome, form: string = ONLY_FORM): Promise<FormAnswer> {
   if ((await headers()).has("next-action")) {
-    const state: FormState = {};
+    const state: FormAnswer = {};
     if (outcome.error) state.error = MESSAGES[outcome.error];
     if (outcome.notice) state.notice = MESSAGES[outcome.notice];
     if (outcome.email !== undefined) state.email = outcome.email;
@@ -94,9 +96,9 @@ export function readAnswer(params: Params): ReadAnswer {
  * the top (`top`): a form that is gone, such as a member already removed, or one this visitor
  * doesn't get. So it shows once, on the form or at the top.
  */
-export function pageAnswers(params: Params, forms: Iterable<string>): { top: FormState; form: (key: string) => FormState } {
+export function pageAnswers(params: Params, forms: Iterable<string>): { top: FormAnswer; form: (key: string) => FormAnswer } {
   const { form: posted, ...codes } = readAnswer(params);
-  const state: FormState = {};
+  const state: FormAnswer = {};
   if (codes.error) state.error = MESSAGES[codes.error];
   if (codes.notice) state.notice = MESSAGES[codes.notice];
   const onForm = posted !== undefined && new Set(forms).has(posted);

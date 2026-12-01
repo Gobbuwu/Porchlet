@@ -1,6 +1,6 @@
 # 0018. Native form posts get their message through a redirect
 
-- Status: Accepted (2026-11-24)
+- Status: Accepted (2026-11-24). Where the code lives, and the side-door parameters, changed by [ADR 0037](0037-form-answer-module.md); the decision stands
 
 ## Context
 
@@ -44,7 +44,3 @@ The typed email is not put in the URL (it would land in history and server logs)
 - E2E tests that check the React path itself (the typed email is kept; replaying React's request with its `Next-Action` header) now wait for hydration first (`waitForHydration` in `e2e/support/test.ts`). Every other test passes either way, so a quick click no longer flakes them.
 - A message stays in the URL, so reloading the page shows it again. It is one of our fixed texts, so a crafted link can show only a message the app could show anyway.
 - When a Next.js release renders native posts with their form state (re-test with the JavaScript-off tests), `answer()` can return the state on both paths and the URL codes can go. Until then, a new form must use `answer()` and read `formStateFromParams`, or its messages won't show without JavaScript.
-
-## Update 2026-12-01: one form answer module (issue #68)
-
-The decision stands; the code moved. `src/lib/form-answer.ts` now owns the whole round trip: `answer()` as above, `redirectWithAnswer()` for every other redirect that carries a message (successes, the auth flow's redirects to `/reset`, logging out), `answerUrl()` (also used by the proxy's password-change redirect), and the page side, `readAnswer()` and `pageAnswers()`, which replace `formStateFromParams` (`src/lib/auth/types.ts` is gone). The old side doors `?password=changed` and `?signed_out=1` are now the codes `password-changed` and `signed-out` in `MESSAGES`, with the same texts. Codes are type-checked both ways. Tests: `e2e/form-answer.spec.ts` (no browser).

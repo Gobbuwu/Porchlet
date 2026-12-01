@@ -10,7 +10,7 @@ import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-lim
 import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
 import { startedFromEmailedLink } from "@/lib/auth/session";
-import { answer, field, type FormState, redirectWithAnswer } from "@/lib/form-answer";
+import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
 import { inviteErrorCode, newInviteCookieName, tokenFromInviteLink } from "@/lib/invites";
 import { isHttps } from "@/lib/http";
 import { hardenCookie, passwordChangeCookieName } from "@/lib/supabase/config";
@@ -90,7 +90,7 @@ function logAuthError(action: string, error: { status?: number; code?: string })
   console.warn(`auth ${action} failed: status=${error.status} code=${error.code}`);
 }
 
-export async function signUp(_state: FormState, formData: FormData): Promise<FormState> {
+export async function signUp(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.signUp);
@@ -109,7 +109,7 @@ export async function signUp(_state: FormState, formData: FormData): Promise<For
   return answer("/signup", { notice: "signup-sent" });
 }
 
-export async function logIn(_state: FormState, formData: FormData): Promise<FormState> {
+export async function logIn(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const next = safeNext(field(formData, "next"));
   const page = `/login?${new URLSearchParams({ next })}`;
@@ -139,7 +139,7 @@ export async function logIn(_state: FormState, formData: FormData): Promise<Form
   redirect(next);
 }
 
-export async function requestReset(_state: FormState, formData: FormData): Promise<FormState> {
+export async function requestReset(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.reset);
@@ -152,7 +152,7 @@ export async function requestReset(_state: FormState, formData: FormData): Promi
   return answer("/forgot", { notice: "reset-sent", email });
 }
 
-export async function setNewPassword(_state: FormState, formData: FormData): Promise<FormState> {
+export async function setNewPassword(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.newPassword);
   if ("error" in taken) return answer("/reset", { error: taken.error });
@@ -201,7 +201,7 @@ export async function setNewPassword(_state: FormState, formData: FormData): Pro
 
 // Email links land on /auth/confirm, which shows a button that posts here. Verifying on POST
 // rather than on GET means mail scanners that open links can't use up the one-time token.
-export async function confirmEmailLink(_state: FormState, formData: FormData): Promise<FormState> {
+export async function confirmEmailLink(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const type = field(formData, "type");
   const tokenHash = field(formData, "token_hash");
   const inviteParam = field(formData, "invite");

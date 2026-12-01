@@ -141,3 +141,19 @@ test("a message for a form not on the page comes back page-level", () => {
   expect(pageAnswers(odd, ["invite", ONLY_FORM]).top).toEqual({ error: notAllowed });
   expect(pageAnswers(odd, ["invite", ONLY_FORM]).form("invite")).toEqual({});
 });
+
+test("an answer replaces any message or form key already in the page's query", () => {
+  // Added after /code-review: answerUrl() kept these, so an old key could move a success onto a form.
+  const stale = `/w/${WID}?form=invite&error=not-allowed&notice=invite-sent`;
+  expect(readAnswer(params(answerUrl(stale, { notice: "project-created" })))).toEqual({
+    notice: "project-created",
+    form: ONLY_FORM,
+  });
+  expect(readAnswer(params(answerUrl(stale, { error: "not-allowed" }, "leave")))).toEqual({
+    error: "not-allowed",
+    form: "leave",
+  });
+  expect(answerUrl("/login?next=%2Fw&signed_out=1&form=x", { error: "wrong-credentials" })).toBe(
+    "/login?next=%2Fw&signed_out=1&error=wrong-credentials",
+  );
+});
