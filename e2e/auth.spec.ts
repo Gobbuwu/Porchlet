@@ -40,7 +40,7 @@ test("sign-up needs the emailed confirmation, then login and logout work", async
   await expect(page).toHaveURL(/\/reset\?error=new-password-required$/);
   await page.getByLabel(/^New password/).fill(user.password);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
   await expect(page.getByText(`Signed in as ${user.email}.`)).toBeVisible();
 
   // Sign-up through Supabase Auth created the user's profile (PR 9's trigger), and the user's
@@ -70,7 +70,7 @@ test("sign-up needs the emailed confirmation, then login and logout work", async
   await expect(page).toHaveURL(/\/w$/);
 
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await expect(page.getByRole("status")).toHaveText("You are signed out.");
   expect((await context.cookies()).filter((c) => isAuthCookie(c.name))).toEqual([]);
   await page.goto("/w");
@@ -150,7 +150,7 @@ test("password reset by email", async ({ page, context }) => {
   const newPassword = `${user.password}-new`;
   await page.getByLabel(/^New password/).fill(newPassword);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
   await expect(page.getByRole("status")).toHaveText("Your password has been changed.");
 
   await page.getByRole("button", { name: "Log out" }).click();
@@ -248,7 +248,7 @@ test("a password reset ends the account's other sessions", async ({ page, browse
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByLabel(/^New password/).fill(`${user.password}-new`);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
 
   // The other browser's refresh token was revoked: once its access token is due for refresh,
   // it is signed out.
@@ -364,6 +364,6 @@ test("login and logout work with JavaScript turned off", async ({ page, browser 
   await fillLogin(noJs, user.email, user.password);
   await expect(noJs).toHaveURL(/\/w$/);
   await noJs.getByRole("button", { name: "Log out" }).click();
-  await expect(noJs).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(noJs).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await context.close();
 });

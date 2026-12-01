@@ -116,7 +116,7 @@ test("a login with a common password set outside the app must change it first", 
   await page.getByLabel("Current password").fill("password1234");
   await page.getByLabel(/^New password/).fill(strong);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
   await page.goto("/w");
   await expect(page).toHaveURL(/\/w$/);
   await page.getByRole("button", { name: "Log out" }).click();
@@ -149,7 +149,7 @@ test("a reset link doesn't get a flagged session past the change", async ({ page
 test("a flagged session can log out from /reset", async ({ page, context }) => {
   await flaggedUser(page, context, "flag-logout");
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   expect((await context.cookies()).map((c) => c.name)).not.toContain("porchlet-password-change");
 });
 

@@ -10,12 +10,12 @@ import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-lim
 import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
 import { startedFromEmailedLink } from "@/lib/auth/session";
-import type { FormState } from "@/lib/auth/types";
-import { answer, field } from "@/lib/form-answer";
+import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
 import { inviteErrorCode, newInviteCookieName, tokenFromInviteLink } from "@/lib/invites";
 import { isHttps } from "@/lib/http";
 import { hardenCookie, passwordChangeCookieName } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { authForms } from "./forms";
 
 // Auth runs here, on the server, so the session cookie can be HttpOnly (ADR 0014).
 // Next.js checks that each Server Action POST comes from this site's Origin
@@ -90,7 +90,7 @@ function logAuthError(action: string, error: { status?: number; code?: string })
   console.warn(`auth ${action} failed: status=${error.status} code=${error.code}`);
 }
 
-export async function signUp(_state: FormState, formData: FormData): Promise<FormState> {
+export async function signUp(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.signUp);
@@ -109,7 +109,7 @@ export async function signUp(_state: FormState, formData: FormData): Promise<For
   return answer("/signup", { notice: "signup-sent" });
 }
 
-export async function logIn(_state: FormState, formData: FormData): Promise<FormState> {
+export async function logIn(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const next = safeNext(field(formData, "next"));
   const page = `/login?${new URLSearchParams({ next })}`;
@@ -133,13 +133,13 @@ export async function logIn(_state: FormState, formData: FormData): Promise<Form
   // breached since. A flagged session can't use the app until the password is changed.
   if (await loginNeedsPasswordChange(password)) {
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: GENERIC_ERROR, email });
-    redirect("/reset?error=password-change-required");
+    redirectWithAnswer("/reset", { error: "password-change-required" });
   }
   await requirePasswordChange(null);
   redirect(next);
 }
 
-export async function requestReset(_state: FormState, formData: FormData): Promise<FormState> {
+export async function requestReset(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.reset);
@@ -152,7 +152,7 @@ export async function requestReset(_state: FormState, formData: FormData): Promi
   return answer("/forgot", { notice: "reset-sent", email });
 }
 
-export async function setNewPassword(_state: FormState, formData: FormData): Promise<FormState> {
+export async function setNewPassword(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.newPassword);
   if ("error" in taken) return answer("/reset", { error: taken.error });
@@ -187,7 +187,7 @@ export async function setNewPassword(_state: FormState, formData: FormData): Pro
     // A form rendered for an emailed-link session has no current-password field; reload the page
     // so this session gets one.
     if (code === "current-password-required" && !formData.has("current_password")) {
-      redirect("/reset?error=current-password-required");
+      redirectWithAnswer("/reset", { error: "current-password-required" });
     }
     // This page has no email field, so Supabase's validation_failed can't be about an email.
     return answer("/reset", { error: code === "invalid-email" ? GENERIC_ERROR : code });
@@ -196,12 +196,12 @@ export async function setNewPassword(_state: FormState, formData: FormData): Pro
   // LogoutAllExceptMe in its models/user.go). Their access tokens stay valid until they expire
   // (jwt_expiry, 1 hour) but can't be refreshed. E2E: "a password reset ends ... other sessions".
   await requirePasswordChange(null);
-  redirect("/w?password=changed");
+  redirectWithAnswer("/w", { notice: "password-changed" });
 }
 
 // Email links land on /auth/confirm, which shows a button that posts here. Verifying on POST
 // rather than on GET means mail scanners that open links can't use up the one-time token.
-export async function confirmEmailLink(_state: FormState, formData: FormData): Promise<FormState> {
+export async function confirmEmailLink(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const type = field(formData, "type");
   const tokenHash = field(formData, "token_hash");
   const inviteParam = field(formData, "invite");
@@ -236,11 +236,9 @@ export async function confirmEmailLink(_state: FormState, formData: FormData): P
     if (inviteToken) {
       const invitePage = `/invite?${new URLSearchParams({ token: inviteToken })}`;
       const signedIn = !!(await supabase.auth.getClaims()).data?.claims?.sub;
-      redirect(
-        signedIn
-          ? `${invitePage}&error=invite-email-link-used`
-          : `/login?${new URLSearchParams({ next: invitePage, error: "invite-email-link-used" })}`,
-      );
+      redirectWithAnswer(signedIn ? invitePage : `/login?${new URLSearchParams({ next: invitePage })}`, {
+        error: "invite-email-link-used",
+      });
     }
     return answer(page, { error: "link-used" });
   }
@@ -253,7 +251,7 @@ export async function confirmEmailLink(_state: FormState, formData: FormData): P
     if (acceptError && !acceptCode) console.warn(`invite accept failed: code=${acceptError.code}`);
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: "link-used" });
     // The reason the database gave, or a general one; the account works either way.
-    redirect(acceptError ? `/reset?error=${acceptCode ?? "invite-not-joined"}` : "/reset?notice=invite-joined");
+    redirectWithAnswer("/reset", acceptError ? { error: acceptCode ?? "invite-not-joined" } : { notice: "invite-joined" });
   }
   // Every other emailed link's session must set a password before it can open the app:
   // - A reset link's session exists to set a new password, and Supabase Auth lets it do so without
@@ -274,10 +272,14 @@ export async function confirmEmailLink(_state: FormState, formData: FormData): P
   // rather than left to the proxy. A session flagged by the login check before this link keeps its
   // reason (ADR 0021).
   if (type === "recovery") redirect("/reset");
-  redirect(flaggedUser && flaggedUser === data.user?.id ? "/reset?error=new-password-required" : "/reset?notice=email-confirmed");
+  redirectWithAnswer(
+    "/reset",
+    flaggedUser && flaggedUser === data.user?.id ? { error: "new-password-required" } : { notice: "email-confirmed" },
+  );
 }
 
 export async function logOut(): Promise<void> {
   await endSession(await createClient());
-  redirect("/login?signed_out=1");
+  // The answer to the log-out form, which the login page doesn't show, so it shows at the top.
+  redirectWithAnswer("/login", { notice: "signed-out" }, authForms.logOut);
 }

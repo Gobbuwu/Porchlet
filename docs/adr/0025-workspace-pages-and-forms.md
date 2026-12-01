@@ -1,6 +1,6 @@
 # 0025. Workspace pages: who sees "Create workspace", how their forms answer, and what a stranger sees
 
-- Status: Accepted (2026-11-25, M2 PR 2). Builds on [ADR 0018](0018-native-form-posts-redirect-with-message.md) (native posts) and decision D5 in [M2.md](../milestones/M2.md) (Server Actions).
+- Status: Accepted (2026-11-25, M2 PR 2). Builds on [ADR 0018](0018-native-form-posts-redirect-with-message.md) (native posts) and decision D5 in [M2.md](../milestones/M2.md) (Server Actions). Section 2's code and its rule for notices changed by [ADR 0037](0037-form-answer-module.md).
 
 ## Context
 

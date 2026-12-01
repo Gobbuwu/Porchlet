@@ -66,7 +66,7 @@ test("someone else's sign-up, then the owner signs up through Porchlet: only the
 
   // Through the app too.
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await fillLogin(page, owner.email, otherPassword);
   await expect(alertIn(page)).toHaveText("Wrong email or password.");
   await fillLogin(page, owner.email, owner.password);

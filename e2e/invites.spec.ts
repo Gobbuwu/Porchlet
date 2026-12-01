@@ -38,7 +38,7 @@ async function ownerWorkspace(page: Page, tag: string) {
 async function choosePassword(page: Page, password: string) {
   await page.getByLabel(/^New password/).fill(password);
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(page).toHaveURL(/\/w\?password=changed$/);
+  await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
 }
 
 test("a new address gets an email, joins, and chooses a password", async ({ browser, page }) => {
@@ -71,7 +71,7 @@ test("a new address gets an email, joins, and chooses a password", async ({ brow
   // The password works, and the owner sees the client and no open invitation.
   await invitee.goto("/w");
   await invitee.getByRole("button", { name: "Log out" }).click();
-  await expect(invitee).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(invitee).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await fillLogin(invitee, client.email, client.password);
   await expect(invitee).toHaveURL(/\/w$/);
   await page.reload();
@@ -109,7 +109,7 @@ test("an existing account gets a link to copy; only that account can use it, onc
 
   // B opens it signed out: log in first, then back to the invite.
   await pageB.getByRole("button", { name: "Log out" }).click();
-  await expect(pageB).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(pageB).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await pageB.goto(link);
   await expect(pageB).toHaveURL(/\/login\?next=/);
   await fillLogin(pageB, b.email, b.password);
@@ -210,7 +210,7 @@ test("withdrawing an invitation deletes the unused account, so the address can s
   await signUp(pageE, e.email);
   await confirmAndChoosePassword(pageE, e.email, e.password, before);
   await pageE.getByRole("button", { name: "Log out" }).click();
-  await expect(pageE).toHaveURL(/\/login\?signed_out=1$/);
+  await expect(pageE).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
   await fillLogin(pageE, e.email, e.password);
   await expect(pageE).toHaveURL(/\/w$/);
   await ctx.close();
