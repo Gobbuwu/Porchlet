@@ -202,6 +202,20 @@ class Migrations(unittest.TestCase):
         self.assertIn("baseline-stale", out)
         self.assertIn("public.gone", out)
 
+    def test_baseline_entry_for_a_new_migration_fails(self):
+        # The baseline holds only migrations from before the gate; a new one uses "-- nolock:".
+        root = self.copy_repo()
+        new = os.path.join(root, MIGRATIONS, "20270101000000_new.sql")
+        with open(new, "w", encoding="utf-8") as f:
+            f.write("create function public.n() returns void language plpgsql security definer\n"
+                    "set search_path = '' as $$\nbegin\n  perform 1 from public.t;\n"
+                    "  insert into public.t values (1);\nend;\n$$;\n")
+        entry = "supabase/migrations/20270101000000_new.sql:4: public.n: unlocked-read: public.t"
+        code, out, err = run_migrations(root, self.write(root, self.baseline_lines() + [entry + "  # reason"]))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("baseline-new", out)
+        self.assertIn(entry, out)
+
     def test_baseline_entry_without_reason_fails(self):
         root = self.copy_repo()
         lines = self.baseline_lines()
