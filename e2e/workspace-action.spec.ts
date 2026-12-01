@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readData, type Returns } from "../src/lib/workspace-action";
 
-// What a workspace action's call gave back, when it had no error (ADR 0041), with no browser or
+// What a workspace action's call gave back, when it had no error (ADR 0042), with no browser or
 // server. postgrest-js answers `data: null, error: null` for a 2xx with an empty body, so null
 // must never read as a success for a call that should return rows or a value.
 

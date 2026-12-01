@@ -4,7 +4,7 @@ import { dbErrorCode } from "@/lib/db-errors";
 import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 
-// A workspace action (GLOSSARY.md, ADR 0041): a signed-in write to a workspace, as a Server Action.
+// A workspace action (GLOSSARY.md, ADR 0042): a signed-in write to a workspace, as a Server Action.
 // This module runs the order every one of them follows, so each action states only what differs:
 //   1. the ID guard on the fields it names (a malformed one answers the workspaces list, at the top);
 //   2. the signed-in check (else a redirect to log in, back to the page afterwards);

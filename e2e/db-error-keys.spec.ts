@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import { MESSAGES } from "../src/lib/auth/messages";
 import { DB_ERROR_KEYS, dbErrorCode } from "../src/lib/db-errors";
 
-// Every key a database function raises has a message (issue #69, ADR 0041), with no browser or
+// Every key a database function raises has a message (issue #69, ADR 0042), with no browser or
 // server. The keys are read from the migrations themselves, so a new `raise` with no message in
 // src/lib/db-errors.ts fails here, not in front of a user as "Something went wrong".
 

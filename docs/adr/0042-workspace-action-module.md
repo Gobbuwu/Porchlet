@@ -1,4 +1,4 @@
-# 0041. One module runs every signed-in workspace write
+# 0042. One module runs every signed-in workspace write
 
 - Status: Accepted (2026-12-01, issue #69, spec #48). Builds on [ADR 0037](0037-form-answer-module.md). Changes no access decision: [ADR 0004](0004-rls-is-the-only-gate.md) and [ADR 0006](0006-inserts-through-security-definer-rpcs.md) stand, and RLS and the security-definer functions still decide every write.
 

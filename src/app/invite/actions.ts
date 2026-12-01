@@ -9,7 +9,7 @@ import { workspacePage } from "@/lib/workspaces";
 // A signed-in person accepts an invitation with the token from the link (ADR 0024). Opening the
 // link only shows the page; this POST accepts, so a mail scanner or a prefetch can't (threat T6).
 // accept_invitation checks that the token is current and is for this account's confirmed address.
-// A workspace action (ADR 0041) whose ID is the token: a malformed one answers /invite.
+// A workspace action (ADR 0042) whose ID is the token: a malformed one answers /invite.
 export async function acceptInvite(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   return runWorkspaceAction(formData, {
     name: "invite accept",

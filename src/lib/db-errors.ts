@@ -1,6 +1,6 @@
 import type { MessageCode } from "@/lib/auth/messages";
 
-// The one mapping from what the database functions raise to the message a form shows (ADR 0041).
+// The one mapping from what the database functions raise to the message a form shows (ADR 0042).
 // Every key a migration raises is here, and nothing else: e2e/db-error-keys.spec.ts reads the
 // migrations and checks both ways. Auth errors have their own mapping (src/lib/auth/messages.ts).
 

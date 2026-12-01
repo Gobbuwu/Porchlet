@@ -14,7 +14,7 @@ import { workspaceForms } from "./[wid]/forms";
 import { workspacesForms } from "./forms";
 
 // Workspace and project writes (M2 PR 2), as Server Actions (decision D5). Each one is a workspace
-// action (src/lib/workspace-action.ts, ADR 0041), which runs the ID guard, the signed-in check, the
+// action (src/lib/workspace-action.ts, ADR 0042), which runs the ID guard, the signed-in check, the
 // call as the signed-in user, and the answer; each action here states only its page, form key,
 // field checks, call and success notice. RLS and the RPCs decide what it may change (ADR 0004,
 // ADR 0006). e2e/workspaces.spec.ts replays a cross-site POST, which Next.js refuses.
