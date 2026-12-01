@@ -332,8 +332,9 @@ SQL
     -c "delete from $parent where id = '$victim';" &
   waited_at=none
   if wait_for porchlet-race-s2 "wait_event_type = 'Lock'"; then
-    waited_at=$(sql "select string_agg(distinct l.relation::regclass::text, ',') from pg_locks l
+    waited_at=$(sql "select string_agg(distinct n.nspname || '.' || c.relname, ',') from pg_locks l
                        join pg_stat_activity a on a.pid = l.pid
+                       join pg_class c on c.oid = l.relation join pg_namespace n on n.oid = c.relnamespace
                       where a.application_name = 'porchlet-race-s2' and l.locktype = 'tuple'")
   fi
   wait

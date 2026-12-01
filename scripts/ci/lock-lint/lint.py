@@ -31,6 +31,8 @@ per line, written as the lint prints it, then two spaces, '#' and why it is safe
 lines starting with '#' are skipped. A listed finding is not reported; these are:
   baseline-reason         a baseline entry with no reason
   baseline-stale          a baseline entry the lint no longer finds (remove it)
+  baseline-new            a baseline entry in a migration from BASELINE_BEFORE on: new code
+                          takes a lock or a "-- nolock: <reason>" comment instead
 Exit 0: no finding. 1: findings. 2: parse failure: input it can't read or lex, a statement with no
 ending ';', an E'' body, or an ALTER of security or name on a function not in the inputs (fail
 closed).
@@ -38,6 +40,7 @@ closed).
 Limits (by design of a text lint): overloads are told apart by name only; triggers fired by a
 write aren't followed; it knows nothing about lock order or which lock covers which read.
 """
+import os
 import re
 import sys
 
@@ -45,6 +48,11 @@ LOCK_STRENGTH = ("update", "share", "no", "key")
 FROM_END = {"where", "group", "having", "order", "limit", "offset", "for", "window", "into",
             "returning", "union", "intersect", "except", "set"}
 BLOCK_END = {"then", "loop", "union", "intersect", "except", "when", "else", "end"}
+
+
+# The first migration written under the gate (issue #54). The baseline holds only findings in
+# migrations before it, which can't be edited.
+BASELINE_BEFORE = "20261201230000"
 
 
 class ParseError(Exception):
@@ -490,6 +498,8 @@ def lint(paths, summary=False, baseline=None):
         for n, key, reason in listed:
             if not reason:
                 out.append(f"{baseline}:{n}: baseline-reason: {key}")
+            if os.path.basename(key.split(":", 1)[0]) >= BASELINE_BEFORE:
+                out.append(f"{baseline}:{n}: baseline-new: {key}")
             if key not in out:
                 out.append(f"{baseline}:{n}: baseline-stale: {key}")
         keys = {key for _, key, _ in listed}

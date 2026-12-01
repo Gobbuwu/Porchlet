@@ -9,13 +9,19 @@
 --
 -- The fix is one rule: a writing function locks every row its checks rely on, to the end of the
 -- transaction. A change to that row then waits for the call to commit, and a call that waits on a
--- change re-reads the row and refuses. private.member_role_locked is the one place that reads a
--- membership for a writing function.
+-- change re-reads the row and refuses. Locks go parent first, in the order a cascading delete
+-- takes them (account, then workspace, then the rows under it), so a delete waits at its own row
+-- instead of deadlocking inside its cascade. private.member_role_locked is the one place that
+-- reads a membership for a writing function.
 
 -- The caller's role in the workspace (null when not a member), with the membership row
 -- share-locked to the end of the transaction: removing the member waits for the caller's call to
--- commit, and a call that waits on a removal sees no row. Only for the functions below (they run
--- as postgres); not granted to the API roles. private.is_owner stays for read-only callers.
+-- commit, and a call that waits on a removal sees no row. The caller's account and the workspace
+-- are key-share locked first (the weakest lock a delete of either still waits on; it doesn't block
+-- create_invitation's `for no key update` or foreign-key checks), so deleting either waits at its
+-- own row, not inside its cascade to workspace_members (db-race-check check 8). Only for the
+-- functions below (they run as postgres); not granted to the API roles. private.is_owner stays for
+-- read-only callers.
 -- security definer like is_owner, per the rule that 000_baseline tests for every function.
 create function private.member_role_locked(p_workspace_id uuid) returns text
 language plpgsql
@@ -26,6 +32,8 @@ as $$
 declare
   v_role text;
 begin
+  perform 1 from auth.users u where u.id = (select auth.uid()) for key share;
+  perform 1 from public.workspaces w where w.id = p_workspace_id for key share;
   select m.role into v_role
     from public.workspace_members m
    where m.workspace_id = p_workspace_id and m.user_id = (select auth.uid())
@@ -36,7 +44,8 @@ $$;
 revoke all on function private.member_role_locked(uuid) from public, anon, authenticated;
 
 -- As in 20261125010000_workspaces.sql, except that the owner check now holds the caller's
--- membership row (taken first, then the workspace row lock, then the per-owner advisory lock).
+-- membership row (member_role_locked's locks first, then the workspace row lock, then the
+-- per-owner advisory lock).
 create or replace function public.create_invitation(p_workspace_id uuid, p_email text)
 returns table (invitation_id uuid, token text)
 language plpgsql
@@ -100,10 +109,11 @@ begin
 end;
 $$;
 
--- As in 20261125040000_invite_account_check.sql, except that the invitation row and the caller's
--- owner membership are share-locked (in that order) before the account is deleted: withdrawing
--- the invitation, accepting it, or removing the owner waits for this call, and a call that waits
--- on one of them re-reads the row and refuses.
+-- As in 20261125040000_invite_account_check.sql, except that the caller's owner membership (through
+-- member_role_locked) and then the invitation row are share-locked before the account is deleted:
+-- withdrawing the invitation, accepting it, or removing the owner waits for this call, and a call
+-- that waits on one of them re-reads the row and refuses. The first read, unlocked, only finds the
+-- workspace of an invitation the caller owns, so the call never locks another workspace's rows.
 create or replace function public.clear_unconfirmed_signup(p_invitation_id uuid) returns integer
 language plpgsql
 security definer
@@ -117,13 +127,20 @@ begin
   if (select auth.uid()) is null then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  select i.email, i.workspace_id into v_email, v_workspace_id
+  select i.workspace_id into v_workspace_id
+    from public.invitations i join public.workspace_members m on m.workspace_id = i.workspace_id -- nolock: finds the workspace only; both rows are locked and re-read below
+   where i.id = p_invitation_id and m.user_id = (select auth.uid()) and m.role = 'owner';
+  if v_workspace_id is null or private.member_role_locked(v_workspace_id) is distinct from 'owner' then
+    raise exception 'not_allowed' using errcode = '42501';
+  end if;
+  select i.email into v_email
     from public.invitations i
    where i.id = p_invitation_id
+     and i.workspace_id = v_workspace_id
      and i.accepted_at is null
      and i.expires_at > now()
      for share;
-  if v_email is null or private.member_role_locked(v_workspace_id) is distinct from 'owner' then
+  if v_email is null then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
   delete from auth.users u
