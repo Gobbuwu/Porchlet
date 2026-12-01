@@ -32,4 +32,13 @@ If the concept you need isn't in the glossary yet, that's a signal: either you'r
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
 
-> _Contradicts ADR-0004 (RLS is the only gate), but worth reopening because…_
+> _Contradicts ADR 0004 (RLS is the only gate), but worth reopening because…_
+
+## Writing an ADR in this repo
+
+This repo's format overrides the one in `/domain-modeling`'s ADR-FORMAT.md:
+
+- Follow `docs/adr/README.md`: one file `NNNN-short-title.md` with Status, Context, Options (with measurements where there was a real choice), Decision and Consequences. A changed decision gets a new ADR that supersedes the old one; old ADRs are not rewritten.
+- Add a row to the table in `docs/adr/README.md`.
+- Update the current milestone's `docs/milestones/Mx.md` (CLAUDE.md, **Decisions**).
+- Pick the number after the highest one in `docs/adr/` **and** in open PRs (`gh pr list --state open`), because in-flight PRs reserve numbers before they merge.

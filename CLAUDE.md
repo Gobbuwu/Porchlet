@@ -75,7 +75,8 @@ Cloud or sandbox tips:
 
 ### Issue tracker
 
-Issues live in GitHub Issues for `Gobbuwu/Porchlet`, via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues for `Gobbuwu/Porchlet`, via the `gh` CLI. Exceptions: weak spots go in a private
+security advisory, SiegeKit bugs go to `Gobbuwu/SiegeKit` (see Rules). See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
