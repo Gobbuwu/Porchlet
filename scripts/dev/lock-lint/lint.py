@@ -4,7 +4,9 @@ function that writes as its definer. Not a CI gate yet; issue #54 decides that.
 
 Usage: python3 -I scripts/dev/lock-lint/lint.py [--summary] FILE.sql...
 
-Run it on every migration at once, in order, so every callee resolves and ALTER FUNCTION applies.
+Run it on every migration at once, in order: it checks each function as it stands after all of
+them (CREATE OR REPLACE, ALTER FUNCTION/PROCEDURE/ROUTINE security, RENAME, SET SCHEMA, DROP), and
+every callee resolves.
 Checked functions: every `security definer` function that writes (insert, update, delete, merge,
 truncate, or dynamic SQL, which may write; or calls a function that writes), plus every function
 they call by a `public.` or `private.` name, transitively. In a checked function, each query block
@@ -17,10 +19,12 @@ Output, one finding per line: FILE:LINE: FUNCTION: KIND: DETAIL
   lock-of                 a lock clause naming tables (FOR ... OF): not analysed
   dynamic-sql             EXECUTE: not analysed
   nolock-reason           a nolock comment with no reason
+  nolock-unused           a nolock comment on a line with nothing to excuse
   missing-callee  NAME    a checked function calls a public./private. function not in the inputs
 --summary adds "summary: FUNCTION: reads=N locked=M checked=yes|no" per function.
 Exit 0: no finding. 1: findings. 2: parse failure: input it can't read or lex, a statement with no
-ending ';', an E'' body, or ALTER FUNCTION ... RENAME (fail closed).
+ending ';', an E'' body, or an ALTER of security or name on a function not in the inputs (fail
+closed).
 
 Limits (by design of a text lint): overloads are told apart by name only; triggers fired by a
 write aren't followed; it knows nothing about lock order or which lock covers which read.
@@ -228,6 +232,22 @@ class Func:
         return (k + 1 < len(t) and t[k].kind == "op" and t[k].val == "("
                 and is_kw(t[k + 1], "select", "values", "with", "insert", "update", "delete"))
 
+    def first_select(self, m):
+        """The SELECT that a parenthesised FROM item starting at token m runs: past extra
+        parentheses and a leading WITH (its main query, at the WITH's depth). None if there's none."""
+        t = self.toks
+        while is_op(at(t, m), "("):
+            m += 1
+        if is_kw(at(t, m), "select"):
+            return m
+        if is_kw(at(t, m), "with"):
+            for n in range(m + 1, len(t)):
+                if self.depths[n] < self.depths[m]:
+                    return None
+                if self.depths[n] == self.depths[m] and is_kw(t[n], "select"):
+                    return n
+        return None
+
     def block(self, k, ctes, from_word):
         """One query block from token k at its depth: its tables (FROM items) and lock clause."""
         t, d = self.toks, self.depths[k]
@@ -253,8 +273,10 @@ class Func:
                     pass  # the FROM item follows
                 elif expect_item:
                     expect_item = False
-                    if is_op(tok, "(") and is_kw(at(t, j + 1), "select"):
-                        sub_selects.append(j + 1)
+                    if is_op(tok, "("):
+                        sub = self.first_select(j + 1)
+                        if sub is not None:
+                            sub_selects.append(sub)
                     elif tok.kind in ("word", "qident"):
                         name, m = ident(tok), j + 1
                         if is_op(at(t, m), ".") and ident(at(t, m + 1)) is not None:
@@ -281,9 +303,10 @@ class Func:
             self.blocks.append((t[k].line, last, tables, lock, lock_of))
 
 
-def parse_file(path, funcs, by_name):
-    """Adds the file's functions to funcs (in order) and by_name (latest definition wins), and
-    applies ALTER FUNCTION ... SECURITY DEFINER | INVOKER to the latest definition."""
+def parse_file(path, state):
+    """Runs the file's statements on state (qualified name -> (path, Func)), so it ends up holding
+    each function as it stands after them: CREATE [OR REPLACE] sets it, ALTER changes its security
+    or name, DROP removes it."""
     with open(path, encoding="utf-8") as f:
         toks, _ = lex(f.read())
     if toks and not is_op(toks[-1], ";"):
@@ -294,16 +317,18 @@ def parse_file(path, funcs, by_name):
         m = k + 1
         if is_kw(first, "create") and is_kw(at(toks, m), "or") and is_kw(at(toks, m + 1), "replace"):
             m += 2
-        if is_kw(first, "create", "alter") and is_kw(at(toks, m), "function", "procedure"):
-            if is_kw(first, "create"):
-                fn = parse_function(toks, m + 1)
-                funcs.append((path, fn))
-                by_name[fn.name] = (path, fn)
-            else:
-                parse_alter(toks, m + 1, by_name)
-            k = m + 1
+        if is_kw(first, "create") and is_kw(at(toks, m), "function", "procedure"):
+            fn = parse_function(toks, m + 1)
+            state.pop(fn.name, None)
+            state[fn.name] = (path, fn)
+        elif is_kw(first, "alter") and is_kw(at(toks, m), "function", "procedure", "routine"):
+            parse_alter(toks, m + 1, state)
+        elif is_kw(first, "drop") and is_kw(at(toks, m), "function", "procedure", "routine"):
+            parse_drop(toks, m + 1, state)
+        else:
+            k += 1
             continue
-        k += 1
+        k = m + 1
 
 
 def statement_end(toks, k, start, what):
@@ -342,29 +367,61 @@ def parse_function(toks, k):
     return Func(name, start, definer, body.val, body.line)
 
 
-def parse_alter(toks, k, by_name):
+def parse_alter(toks, k, state):
     start = toks[k].line if at(toks, k) else "end"
     name, k = qualified_name(toks, k, "function")
     end = statement_end(toks, k, start, f"alter function {name}")
-    if name not in by_name:
-        raise ParseError(f"line {start}: alter function {name}: not defined in the inputs")
-    fn, depth = by_name[name][1], 0
+    definer, new_name, depth = None, name, 0
     for i in range(k, end):
         tok = toks[i]
         if is_op(tok, "("):
             depth += 1
         elif is_op(tok, ")"):
             depth -= 1
-        elif depth == 0 and is_kw(tok, "rename"):
-            raise ParseError(f"line {start}: alter function {name} ... rename isn't analysed")
-        elif depth == 0 and is_kw(tok, "security") and is_kw(toks[i + 1], "definer", "invoker"):
-            fn.definer = toks[i + 1].kw == "definer"
+        elif depth == 0 and is_kw(tok, "security") and is_kw(at(toks, i + 1), "definer", "invoker"):
+            definer = toks[i + 1].kw == "definer"
+        elif depth == 0 and is_kw(tok, "rename") and is_kw(at(toks, i + 1), "to"):
+            new_name = f"{name.split('.')[0]}.{ident(at(toks, i + 2))}"
+        elif depth == 0 and is_kw(tok, "set") and is_kw(at(toks, i + 1), "schema"):
+            new_name = f"{ident(at(toks, i + 2))}.{name.split('.', 1)[1]}"
+    if definer is None and new_name == name:
+        return  # owner, settings and the like: nothing the lint reads
+    if "None" in new_name.split("."):
+        raise ParseError(f"line {start}: alter function {name}: can't read the new name")
+    if name not in state:
+        raise ParseError(f"line {start}: alter function {name}: not defined in the inputs")
+    path, fn = state.pop(name)
+    if definer is not None:
+        fn.definer = definer
+    fn.name = new_name
+    state[new_name] = (path, fn)
+
+
+def parse_drop(toks, k, state):
+    start = toks[k].line if at(toks, k) else "end"
+    if is_kw(at(toks, k), "if") and is_kw(at(toks, k + 1), "exists"):
+        k += 2
+    end = statement_end(toks, k, start, "drop function")
+    while k < end:
+        name, k = qualified_name(toks, k, "function")
+        state.pop(name, None)
+        if is_op(at(toks, k), "("):
+            depth = 0
+            while k < end:
+                depth += 1 if is_op(toks[k], "(") else -1 if is_op(toks[k], ")") else 0
+                k += 1
+                if depth == 0:
+                    break
+        if not is_op(at(toks, k), ","):
+            break
+        k += 1
 
 
 def lint(paths, summary=False):
-    funcs, by_name = [], {}
+    by_name = {}
     for p in paths:
-        parse_file(p, funcs, by_name)
+        parse_file(p, by_name)
+    funcs = list(by_name.values())
     # A function writes if it, or anything it calls, writes. Run it on every migration, so that
     # every public./private. callee resolves; a checked function's unresolved callee is a finding.
     writes = {id(f): f.writes for _, f in funcs}
@@ -390,16 +447,18 @@ def lint(paths, summary=False):
     for p, f in funcs:
         if f.name not in checked:
             continue
-        nolock = [(line, re.sub(r"^\s*nolock:", "", c).strip()) for line, c in f.comments
-                  if re.match(r"\s*nolock:", c)]
+        nolock, used = {}, set()
+        for line, c in f.comments:
+            if re.match(r"\s*nolock:", c):
+                reason = re.sub(r"^\s*nolock:", "", c).strip()
+                nolock[line] = reason if nolock.get(line, reason) else ""
 
         def escaped(line):
             """A nolock comment excuses the findings on its own line only."""
-            reasons = [r for n, r in nolock if n == line]
-            if reasons and not all(reasons):
-                findings.append((p, line, f.name, "nolock-reason", ""))
+            if line in nolock:
+                used.add(line)
                 return True
-            return bool(reasons)
+            return False
 
         for _, _, tables, lock, lock_of in f.blocks:
             if lock_of:
@@ -411,6 +470,11 @@ def lint(paths, summary=False):
         for line in f.dynamic:
             if not escaped(line):
                 findings.append((p, line, f.name, "dynamic-sql", ""))
+        for line, reason in nolock.items():
+            if not reason:
+                findings.append((p, line, f.name, "nolock-reason", ""))
+            elif line not in used:
+                findings.append((p, line, f.name, "nolock-unused", ""))
     for p, line, fn, kind, detail in sorted(set(findings)):
         print(f"{p}:{line}: {fn}: {kind}: {detail}")
     if summary:
