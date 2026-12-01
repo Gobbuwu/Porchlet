@@ -1,7 +1,7 @@
 -- Baseline checks that every later migration must keep passing.
 -- Covers: private.instance, private.rate_limit_hits, private.rate_limit_key
 begin;
-select plan(47);
+select plan(49);
 
 -- 1-3. Nothing in the API schemas is open by default.
 -- private is included as defence in depth (migration 20261124000000_private_rls.sql).
@@ -267,7 +267,7 @@ select is_empty($$ update private.instance set setup_completed_at = now() return
   'with a mistaken grant, authenticated still cannot update private.instance');
 reset role;
 
--- 30-47. The gates catch planted mistakes (rolled back with the transaction). Each planted write
+-- 30-49. The gates catch planted mistakes (rolled back with the transaction). Each planted write
 -- also runs as the role the gate names, to show the gap is real: the write fails with
 -- "permission denied" for the function or sequence, or succeeds where the gate reports nothing.
 -- Gate A plants: an invoker function, a non-empty search_path, no search_path, an allowlisted
@@ -318,6 +318,8 @@ create sequence public.zz_gate_seq;
 revoke all on sequence public.zz_gate_seq from public, anon, authenticated, service_role;
 create domain public.zz_gate_d as int check (private.zz_gate_bool(value));
 create domain public.zz_gate_d2 as public.zz_gate_d;
+create type public.zz_gate_c as (x public.zz_gate_d);
+create type public.zz_gate_r as range (subtype = public.zz_gate_d);
 
 create table public.zz_gate_chk (a int check (private.zz_gate_bool(a)));
 create table public.zz_gate_def (a int default private.zz_gate_int(1));
@@ -326,6 +328,8 @@ create table public.zz_gate_idx (a int);
 create index zz_gate_idx_a on public.zz_gate_idx (private.zz_gate_int(a));
 create table public.zz_gate_dom (a public.zz_gate_d2);
 create table public.zz_gate_arr (a public.zz_gate_d[]);
+create table public.zz_gate_comp (a public.zz_gate_c);
+create table public.zz_gate_rng (a public.zz_gate_r);
 create table public.zz_gate_op (a int check (a <<< 5));
 create table public.zz_gate_seqt (a int default nextval('public.zz_gate_seq'));
 create table public.zz_gate_when (a int);
@@ -345,11 +349,12 @@ create policy zz_gate_pol_ins on public.zz_gate_pol for insert to authenticated
   with check (private.zz_gate_bool(a));
 revoke all on public.zz_gate_chk, public.zz_gate_def, public.zz_gate_gen, public.zz_gate_idx,
   public.zz_gate_dom, public.zz_gate_arr, public.zz_gate_op, public.zz_gate_seqt, public.zz_gate_when,
-  public.zz_gate_trgfn, public.zz_gate_ok, public.zz_gate_pol, public.zz_gate_part
-  from public, anon, authenticated, service_role;
+  public.zz_gate_trgfn, public.zz_gate_ok, public.zz_gate_pol, public.zz_gate_part, public.zz_gate_comp,
+  public.zz_gate_rng from public, anon, authenticated, service_role;
 grant insert on public.zz_gate_chk, public.zz_gate_def, public.zz_gate_gen, public.zz_gate_idx,
   public.zz_gate_dom, public.zz_gate_arr, public.zz_gate_op, public.zz_gate_seqt, public.zz_gate_when,
-  public.zz_gate_trgfn, public.zz_gate_ok, public.zz_gate_pol, public.zz_gate_part to service_role;
+  public.zz_gate_trgfn, public.zz_gate_ok, public.zz_gate_pol, public.zz_gate_part, public.zz_gate_comp,
+  public.zz_gate_rng to service_role;
 grant insert on public.zz_gate_pol to authenticated;
 
 select set_eq($$ select tbl, expr, obj, role from writer_gaps where tbl like 'public.zz\_gate%' $$,
@@ -361,6 +366,10 @@ select set_eq($$ select tbl, expr, obj, role from writer_gaps where tbl like 'pu
     ('public.zz_gate_dom', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
        'function private.zz_gate_bool(integer)', 'service_role'),
     ('public.zz_gate_arr', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
+       'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_comp', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
+       'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_rng', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
        'function private.zz_gate_bool(integer)', 'service_role'),
     ('public.zz_gate_op', 'check constraint zz_gate_op_a_check', 'function private.zz_gate_cmp(integer,integer)',
        'service_role'),
@@ -385,6 +394,10 @@ select throws_ok($$ insert into public.zz_gate_dom values (1) $$, '42501',
   'permission denied for function zz_gate_bool', 'a domain check (domain over domain) runs with the writer''s grant');
 select throws_ok($$ insert into public.zz_gate_arr values (array[1]) $$, '42501',
   'permission denied for function zz_gate_bool', 'a domain check on array elements runs with the writer''s grant');
+select throws_ok($$ insert into public.zz_gate_comp values (row(1)) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a domain check inside a composite runs with the writer''s grant');
+select throws_ok($$ insert into public.zz_gate_rng values (public.zz_gate_r(1, 2)) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a domain check on range bounds runs with the writer''s grant');
 select throws_ok($$ insert into public.zz_gate_op values (1) $$, '42501',
   'permission denied for function zz_gate_cmp', 'an operator''s function runs with the writer''s execute grant');
 select throws_ok($$ insert into public.zz_gate_seqt default values $$, '42501',
