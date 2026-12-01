@@ -14,6 +14,8 @@ Node 22 or later (`.nvmrc`), Docker for the local Supabase stack.
 npm ci
 npm run lint          # ESLint, warnings fail
 npm run typecheck     # next typegen + tsc
+python3 -I scripts/ci/lock-lint/test.py && python3 -I scripts/ci/lock-lint/lint.py \
+  --baseline scripts/ci/lock-lint/baseline.txt supabase/migrations/*.sql   # lock lint (ADR 0044)
 npm run build
 scripts/ci/check-client-bundle.sh .next/static   # no secret key in the browser bundle
 
@@ -23,7 +25,7 @@ npx supabase db start
 npx supabase db lint --schema public,private --level warning --fail-on warning
 npm run test:db 2>&1 | tee /tmp/pgtap.log
 scripts/ci/db-count-check.sh /tmp/pgtap.log       # cross-checks the pgTAP and table counts
-scripts/ci/db-race-check.sh                    # parallel invitation calls in two sessions
+scripts/ci/db-race-check.sh                    # two-session race checks and the race matrix (ADR 0044)
 
 # E2E: full stack minus unused services (keeps Auth, REST and Mailpit)
 npx supabase start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
