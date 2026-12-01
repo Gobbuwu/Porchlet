@@ -1,7 +1,7 @@
 -- Baseline checks that every later migration must keep passing.
 -- Covers: private.instance, private.rate_limit_hits, private.rate_limit_key
 begin;
-select plan(78);
+select plan(85);
 
 -- 1-3. Nothing in the API schemas is open by default.
 -- private is included as defence in depth (migration 20261124000000_private_rls.sql).
@@ -639,7 +639,7 @@ select throws_ok($$ insert into public.zz_gate_pol values (1) $$, '42501',
   'a policy to authenticated does not run for a NOINHERIT member (no policy applies, so RLS refuses the row)');
 reset role;
 
--- 66-78. Write routes (ADR 0043). An auto-updatable view without security_invoker writes its
+-- 66-85. Write routes (ADR 0043). An auto-updatable view without security_invoker writes its
 -- base table with the view owner's table privileges, and a rule's actions write with the rule
 -- owner's, but the base table's expressions still run as the writer, who may hold no grant on
 -- the base table. So gate B also fails on any such route: a view without security_invoker that a
@@ -672,6 +672,29 @@ create function private.zz_gate_vtrg_f() returns trigger language plpgsql securi
   as 'begin insert into public.zz_gate_vbase values (new.a); return new; end';
 create trigger zz_gate_vtrg_t instead of insert on public.zz_gate_vtrg for each row
   execute function private.zz_gate_vtrg_f();
+-- Update-only and delete-only routes (a delete trigger's WHEN clause shows the delete runs as
+-- the writer), a simple view written through a definer INSTEAD OF trigger (control: Postgres
+-- uses the trigger, not the automatic write), and routes from a schema other than public and
+-- private into public: a view and a rule. zz_gate_api.free writes only its own schema's table
+-- (control).
+insert into public.zz_gate_vbase values (1);
+create trigger zz_gate_vbase_d before delete on public.zz_gate_vbase for each row
+  when (private.zz_gate_bool(old.a)) execute function private.zz_gate_trg();
+create view public.zz_gate_vupd as select a from public.zz_gate_vbase;
+create view public.zz_gate_vdel as select a from public.zz_gate_vbase;
+create view public.zz_gate_vitrg as select a from public.zz_gate_vbase;
+create trigger zz_gate_vitrg_t instead of insert on public.zz_gate_vitrg for each row
+  execute function private.zz_gate_vtrg_f();
+create schema zz_gate_api;
+create view zz_gate_api.w as select a from public.zz_gate_vbase;
+create table zz_gate_api.src (a int);
+create rule zz_gate_api_r as on insert to zz_gate_api.src do also insert into public.zz_gate_vbase values (new.a);
+create table zz_gate_api.t (a int);
+create view zz_gate_api.free as select a from zz_gate_api.t;
+grant usage on schema zz_gate_api to authenticated;
+revoke all on zz_gate_api.w, zz_gate_api.src, zz_gate_api.t, zz_gate_api.free
+  from public, anon, authenticated, service_role;
+grant insert on zz_gate_api.w, zz_gate_api.src, zz_gate_api.free, zz_gate_api.t to authenticated;
 create view public.zz_gate_vsr as select a from public.zz_gate_vbase;
 -- A view's own expressions: a query that calls zz_gate_bool and a column default that calls
 -- zz_gate_int, both on security_invoker views over a plain table authenticated may use.
@@ -680,15 +703,26 @@ create view public.zz_gate_vq with (security_invoker = true) as
   select a from public.zz_gate_vplain where private.zz_gate_bool(a);
 create view public.zz_gate_vdef with (security_invoker = true) as select a from public.zz_gate_vplain;
 alter view public.zz_gate_vdef alter column a set default private.zz_gate_int(1);
+-- A security_invoker view reads its relations with the reader's grants (zz_gate_vq2, which reads
+-- zz_gate_secret); a view without it reads them with its owner's (zz_gate_vq3, control).
+create view public.zz_gate_vq2 with (security_invoker = true) as
+  select a from public.zz_gate_vplain where exists (select 1 from public.zz_gate_secret);
+create view public.zz_gate_vq3 as
+  select a from public.zz_gate_vplain where exists (select 1 from public.zz_gate_secret);
 revoke all on public.zz_gate_vbase, public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj,
   public.zz_gate_vr, public.zz_gate_rsrc, public.zz_gate_vro, public.zz_gate_vplain, public.zz_gate_vq,
-  public.zz_gate_vdef, public.zz_gate_vtrg from public, anon, authenticated, service_role;
+  public.zz_gate_vdef, public.zz_gate_vtrg, public.zz_gate_vupd, public.zz_gate_vdel, public.zz_gate_vitrg,
+  public.zz_gate_vq2, public.zz_gate_vq3 from public, anon, authenticated, service_role;
+grant update on public.zz_gate_vupd to authenticated;
+grant delete on public.zz_gate_vdel to authenticated;
+grant insert on public.zz_gate_vitrg to authenticated;
+grant select on public.zz_gate_vq2, public.zz_gate_vq3 to authenticated;
 grant insert on public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj, public.zz_gate_vr,
   public.zz_gate_rsrc, public.zz_gate_vtrg to authenticated;
 grant select on public.zz_gate_vro, public.zz_gate_vsr, public.zz_gate_vq to authenticated;
 grant select, insert on public.zz_gate_vplain, public.zz_gate_vdef to authenticated;
 
-select set_eq($$ select rel, problem from write_route_gaps where rel like 'public.zz\_gate%' $$,
+select set_eq($$ select rel, problem from write_route_gaps where rel like 'public.zz\_gate%' or rel like 'zz\_gate\_api.%' $$,
   $$ values
     ('public.zz_gate_v', 'view without security_invoker that authenticated can write'),
     ('public.zz_gate_vn', 'view without security_invoker that authenticated can write'),
@@ -696,7 +730,11 @@ select set_eq($$ select rel, problem from write_route_gaps where rel like 'publi
     ('public.zz_gate_vr', 'rule zz_gate_vr_r'),
     ('public.zz_gate_vr', 'view without security_invoker that authenticated can write'),
     ('public.zz_gate_rsrc', 'rule zz_gate_rsrc_r'),
-    ('public.zz_gate_rule', 'rule zz_gate_rule_r') $$,
+    ('public.zz_gate_rule', 'rule zz_gate_rule_r'),
+    ('public.zz_gate_vupd', 'view without security_invoker that authenticated can write'),
+    ('public.zz_gate_vdel', 'view without security_invoker that authenticated can write'),
+    ('zz_gate_api.w', 'view without security_invoker that authenticated can write'),
+    ('zz_gate_api.src', 'rule zz_gate_api_r') $$,
   'gate B reports each view without security_invoker that a non-owner can write, and each rule, and no other');
 select set_eq($$ select tbl, expr, obj, role from writer_gaps
                   where tbl like 'public.zz\_gate\_v%' or tbl = 'public.zz_gate_rsrc' $$,
@@ -704,7 +742,9 @@ select set_eq($$ select tbl, expr, obj, role from writer_gaps
     ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'authenticated'),
     ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'supabase_read_only_user'),
     ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'supabase_etl_admin'),
-    ('public.zz_gate_vdef', 'default of column a', 'function private.zz_gate_int(integer)', 'authenticated') $$,
+    ('public.zz_gate_vdef', 'default of column a', 'function private.zz_gate_int(integer)', 'authenticated'),
+    ('public.zz_gate_vi', 'query of view', 'column a of zz_gate_vbase', 'authenticated'),
+    ('public.zz_gate_vq2', 'query of view', 'relation zz_gate_secret', 'authenticated') $$,
   'gate B checks a view''s query and column defaults like a table''s expressions');
 
 set local role authenticated;
@@ -725,6 +765,21 @@ select throws_ok($$ insert into public.zz_gate_vj values (1) $$, '55000',
   'cannot insert into view "zz_gate_vj"', 'a join view with no rule or trigger cannot be written');
 select lives_ok($$ insert into public.zz_gate_vtrg values (1) $$,
   'a view written through a security definer INSTEAD OF trigger runs the base table''s check as the function''s owner');
+select throws_ok($$ update public.zz_gate_vupd set a = 2 $$, '42501',
+  'permission denied for function zz_gate_bool', 'an update through a view runs the base table''s check as the writer');
+select throws_ok($$ delete from public.zz_gate_vdel $$, '42501',
+  'permission denied for function zz_gate_bool',
+  'a delete through a view runs the base table''s delete trigger WHEN clause as the writer');
+select lives_ok($$ insert into public.zz_gate_vitrg values (1) $$,
+  'a simple view with a definer INSTEAD OF trigger is written by the trigger, as the function''s owner');
+select throws_ok($$ insert into zz_gate_api.w values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a view in another schema writes a public table the same way');
+select throws_ok($$ insert into zz_gate_api.src values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a rule in another schema writes a public table the same way');
+select throws_ok($$ select * from public.zz_gate_vq2 $$, '42501',
+  'permission denied for table zz_gate_secret', 'a security_invoker view reads its relations with the reader''s grants');
+select lives_ok($$ select * from public.zz_gate_vq3 $$,
+  'a view without security_invoker reads its relations with its owner''s grants');
 select lives_ok($$ select * from public.zz_gate_vro $$,
   'a view without security_invoker that a role may only select is not a write route');
 select throws_ok($$ select * from public.zz_gate_vq $$, '42501',
