@@ -181,6 +181,13 @@ select signature, 'no reason given' from invoker_allowlist where coalesce(btrim(
 --     roles and the table owner (and roles inheriting it) unless the table forces RLS, and only for
 --     its command (select policies also guard UPDATE,
 --     DELETE and INSERT ... RETURNING, so any privilege counts for them).
+-- Views are checked like tables: a view's query and its column defaults run as the role using the
+-- view (tests 66 to 77).
+-- A write that reaches a table with another role's table privileges would run that table's
+-- expressions as a writer this gate does not count: a view without security_invoker writes its
+-- base table with the view owner's privileges, and a rule's actions with the rule owner's.
+-- write_route_gaps (below) fails on both, so a writer of a table always holds a privilege on it
+-- or on a parent (ADR 0043).
 -- Each row is one table, one expression, one object it uses and one role that can make it run
 -- but cannot use that object.
 create temp view writer_gaps (tbl, expr, obj, role) as
@@ -189,7 +196,7 @@ roles as (select oid, rolname, rolbypassrls from pg_roles where not rolsuper and
 tables as (
   select c.oid, c.relowner, c.relforcerowsecurity, format('%I.%I', n.nspname, c.relname) as tbl
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p')),
+   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v')),
 -- A table and its partition or inheritance parents.
 ancestors (relid, anc) as (
   select oid, oid from tables
@@ -241,10 +248,11 @@ exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
          tg.tgfoid, null::oid
     from pg_trigger tg where not tg.tgisinternal and tg.tgrelid in (select oid from tables)
   union all
-  select rw.ev_class, format('rule %I', rw.rulename), 'pg_rewrite'::regclass, rw.oid,
+  select rw.ev_class, case when rw.rulename = '_RETURN' then 'query of view' else format('rule %I', rw.rulename) end,
+         'pg_rewrite'::regclass, rw.oid,
          case rw.ev_type when '2' then 'w' when '3' then 'a' when '4' then 'd' else 'r' end, false, 0::oid,
          null::oid
-    from pg_rewrite rw where rw.rulename <> '_RETURN' and rw.ev_class in (select oid from tables)
+    from pg_rewrite rw where rw.ev_class in (select oid from tables)
   union all
   select ct.relid, format('check constraint %I of domain %s on column %I', dc.conname, dc.contypid::regtype, a.attname),
          'pg_constraint'::regclass, dc.oid, 'aw', true, 0::oid, null::oid
@@ -310,12 +318,38 @@ select t.tbl, u.expr,
             and (0::oid = any (pl.polroles)
                  or exists (select 1 from unnest(pl.polroles) pr where pg_has_role(r.oid, pr, 'usage')))));
 
+-- Write routes that check table privileges as another role (ADR 0043): a view in public or
+-- private without security_invoker that a role other than its owner (or a role inheriting the
+-- owner) can write automatically, and any rule other than a view's _RETURN rule. A view whose
+-- writes go through an INSTEAD OF trigger is not counted: the trigger's function is security
+-- definer (gate A), so what it writes runs as its owner. Supabase's default privileges give
+-- service_role every privilege on a new public view, so a simple view needs security_invoker or
+-- that grant revoked.
+create temp view write_route_gaps (rel, problem) as
+select format('%I.%I', n.nspname, c.relname), format('view without security_invoker that %s can write', r.rolname)
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       cross join pg_roles r
+ where n.nspname in ('public', 'private') and c.relkind = 'v'
+   and not coalesce((select o.option_value::boolean from pg_options_to_table(c.reloptions) o
+                      where o.option_name = 'security_invoker'), false)
+   and not r.rolsuper and r.rolname !~ '^pg_' and not pg_has_role(r.oid, c.relowner, 'usage')
+   and ((pg_relation_is_updatable(c.oid, false) & 8 <> 0 and has_any_column_privilege(r.oid, c.oid, 'insert'))
+        or (pg_relation_is_updatable(c.oid, false) & 4 <> 0 and has_any_column_privilege(r.oid, c.oid, 'update'))
+        or (pg_relation_is_updatable(c.oid, false) & 16 <> 0 and has_table_privilege(r.oid, c.oid, 'delete')))
+union all
+select format('%I.%I', n.nspname, c.relname), format('rule %I', rw.rulename)
+  from pg_rewrite rw join pg_class c on c.oid = rw.ev_class join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname in ('public', 'private') and rw.rulename <> '_RETURN';
+
 select is_empty($$ select fn || ': ' || problem from definer_gaps $$,
   'every function in public and private is security definer with search_path = '''' (or on the invoker allowlist)');
 select is_empty($$ select signature || ': ' || problem from allowlist_gaps $$,
   'every invoker allowlist entry names an invoker function in public or private and gives a reason');
 select is_empty($$ select format('%s: %s uses %s, but %s can make it run and cannot use that', tbl, expr, obj, role)
-                     from writer_gaps $$,
+                     from writer_gaps
+                   union all
+                   select format('%s: %s (a write route that checks table privileges as another role)', rel, problem)
+                     from write_route_gaps $$,
   'everything a write-time expression, rule or policy uses is usable by every role that makes it run');
 
 -- 30-65. The gates catch planted mistakes (rolled back with the transaction). Each planted write
