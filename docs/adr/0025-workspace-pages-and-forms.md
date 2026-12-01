@@ -55,3 +55,7 @@ A, because the status is not what protects the data (RLS is, ADR 0004), and the 
 - `/w` costs one more database call per load (measured above).
 - New forms on multi-form pages must pass a form key to `answer()` and `formStateFromParams()`, or their native-post messages show on every form.
 - `/w/[wid]` answers 200 for strangers; any check that looks for a 404 there must look for the not-found page instead.
+
+## Update 2026-12-01: form keys and the "show at the top" rule in one place (issue #68)
+
+Each page's form keys are defined once beside it (`src/app/w/forms.ts`, `src/app/w/[wid]/forms.ts`) and used by both the page and its actions. A page passes the keys of the forms it shows to `pageAnswers()` (`src/lib/form-answer.ts`), which returns each form's state and the message for the top of the page; pages with one form use `ONLY_FORM`. The rule now covers notices too, so a message shows once. A new form on a multi-form page adds its key to that page's `forms.ts` and passes it to `answer()` and the page's `pageAnswers()` list.

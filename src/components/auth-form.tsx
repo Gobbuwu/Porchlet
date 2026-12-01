@@ -1,12 +1,12 @@
 "use client";
 
 import { useActionState, useLayoutEffect, useState, type ReactNode } from "react";
-import type { FormState } from "@/lib/auth/types";
+import type { FormState } from "@/lib/form-answer";
 import { EmailField } from "./fields";
 
 type Props = {
   action: (state: FormState, formData: FormData) => Promise<FormState>;
-  /** From formStateFromParams(searchParams). */
+  /** The form's answer from the URL: pageAnswers(searchParams, ...).form(key). */
   initialState?: FormState;
   submitLabel: string;
   /** Show the email field first, keeping what was typed after a failed attempt. */

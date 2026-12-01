@@ -3,11 +3,12 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { logOut } from "@/app/(auth)/actions";
 import { AuthForm } from "@/components/auth-form";
-import { messageText } from "@/lib/auth/messages";
-import { formStateFromParams } from "@/lib/auth/types";
+import { PageAnswer } from "@/components/page-answer";
+import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { workspacePage } from "@/lib/workspaces";
 import { createWorkspace } from "./actions";
+import { workspacesForms } from "./forms";
 
 export const metadata: Metadata = { title: "Workspaces · Porchlet" };
 
@@ -34,28 +35,13 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
   const isAdmin = admin.data === true;
   const list = workspaces.data ?? [];
   const roles = new Map((memberships.data ?? []).map((m) => [m.workspace_id, m.role]));
-  const notice = messageText(params.notice);
   // A message for a form this page doesn't show (ADR 0025) shows at the top instead.
-  const pageError = isAdmin && params.form === "create-workspace" ? undefined : messageText(params.error);
+  const answers = pageAnswers(params, isAdmin ? [workspacesForms.createWorkspace] : []);
 
   return (
     <main className="narrow">
       <h1>Workspaces</h1>
-      {params.password === "changed" ? (
-        <p role="status" className="notice">
-          Your password has been changed.
-        </p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      ) : null}
-      {pageError ? (
-        <p role="alert" className="error">
-          {pageError}
-        </p>
-      ) : null}
+      <PageAnswer answer={answers.top} />
       <p>
         Signed in as <strong>{email}</strong>.
       </p>
@@ -79,7 +65,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
           <h2 id="new-workspace">New workspace</h2>
           <AuthForm
             action={createWorkspace}
-            initialState={formStateFromParams(params, "create-workspace")}
+            initialState={answers.form(workspacesForms.createWorkspace)}
             submitLabel="Create workspace"
           >
             <label>

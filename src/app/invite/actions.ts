@@ -2,8 +2,7 @@
 
 import { redirect } from "next/navigation";
 import { GENERIC_ERROR } from "@/lib/auth/messages";
-import type { FormState } from "@/lib/auth/types";
-import { answer, field } from "@/lib/form-answer";
+import { answer, field, type FormState, redirectWithAnswer } from "@/lib/form-answer";
 import { inviteErrorCode, isInviteToken } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
 import { workspacePage } from "@/lib/workspaces";
@@ -24,5 +23,5 @@ export async function acceptInvite(_state: FormState, formData: FormData): Promi
     if (error && !code) console.warn(`invite accept failed: code=${error.code}`);
     return answer(page, { error: code ?? GENERIC_ERROR });
   }
-  redirect(`${workspacePage(data)}?notice=joined-workspace`);
+  redirectWithAnswer(workspacePage(data), { notice: "joined-workspace" });
 }

@@ -4,14 +4,15 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GENERIC_ERROR, type MessageCode } from "@/lib/auth/messages";
-import type { FormState } from "@/lib/auth/types";
-import { answer, field } from "@/lib/form-answer";
+import { answer, field, type FormState, redirectWithAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteErrorCode, inviteLink, NEW_INVITE_MAX_AGE, newInviteCookieName, siteOrigin } from "@/lib/invites";
 import { hardenCookie } from "@/lib/supabase/config";
 import { sendInviteEmail } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid, nameProblem, workspacePage } from "@/lib/workspaces";
+import { workspaceForms } from "./[wid]/forms";
+import { workspacesForms } from "./forms";
 
 // Workspace and project writes (M2 PR 2), as Server Actions (decision D5). Each one runs as the
 // signed-in user with the publishable key, so RLS and the RPCs decide what it may change (ADR 0004,
@@ -42,7 +43,7 @@ function dbErrorCode(action: string, error: { code?: string }): MessageCode {
 }
 
 export async function createWorkspace(_state: FormState, formData: FormData): Promise<FormState> {
-  const form = "create-workspace";
+  const form = workspacesForms.createWorkspace;
   const { supabase } = await signedIn("/w");
   const name = field(formData, "name").trim();
   if (nameProblem(name, 80)) return answer("/w", { error: "workspace-name-invalid" }, form);
@@ -50,11 +51,11 @@ export async function createWorkspace(_state: FormState, formData: FormData): Pr
   if (error || typeof data !== "string") {
     return answer("/w", { error: error ? dbErrorCode("create", error) : GENERIC_ERROR }, form);
   }
-  redirect(`${workspacePage(data)}?notice=workspace-created`);
+  redirectWithAnswer(workspacePage(data), { notice: "workspace-created" });
 }
 
 export async function createProject(_state: FormState, formData: FormData): Promise<FormState> {
-  const form = "create-project";
+  const form = workspaceForms.createProject;
   const workspaceId = field(formData, "workspace_id");
   if (!isUuid(workspaceId)) return answer("/w", { error: "not-allowed" });
   const page = workspacePage(workspaceId);
@@ -63,7 +64,7 @@ export async function createProject(_state: FormState, formData: FormData): Prom
   if (nameProblem(name, 120)) return answer(page, { error: "project-name-invalid" }, form);
   const { error } = await supabase.from("projects").insert({ workspace_id: workspaceId, name });
   if (error) return answer(page, { error: dbErrorCode("project-create", error) }, form);
-  redirect(`${page}?notice=project-created`);
+  redirectWithAnswer(page, { notice: "project-created" });
 }
 
 // Updates one project of the workspace; no row back means RLS refused it (not an owner) or the
@@ -88,13 +89,13 @@ async function updateProject(
     .select("id");
   if (error) return answer(page, { error: dbErrorCode("project-update", error) }, form(projectId));
   if (!data?.length) return answer(page, { error: "not-allowed" }, form(projectId));
-  redirect(`${page}?notice=${wanted.notice}`);
+  redirectWithAnswer(page, { notice: wanted.notice });
 }
 
 export async function renameProject(_state: FormState, formData: FormData): Promise<FormState> {
   return updateProject(
     formData,
-    (id) => `rename-${id}`,
+    workspaceForms.rename,
     (fd) => {
       const name = field(fd, "name").trim();
       return nameProblem(name, 120) ? "project-name-invalid" : { values: { name }, notice: "project-renamed" };
@@ -105,7 +106,7 @@ export async function renameProject(_state: FormState, formData: FormData): Prom
 export async function setProjectStatus(_state: FormState, formData: FormData): Promise<FormState> {
   return updateProject(
     formData,
-    (id) => `status-${id}`,
+    workspaceForms.status,
     (fd) => {
       const status = field(fd, "status");
       if (status === "archived") return { values: { status }, notice: "project-archived" };
@@ -122,7 +123,7 @@ export async function removeMember(_state: FormState, formData: FormData): Promi
   const userId = field(formData, "user_id");
   if (!isUuid(workspaceId) || !isUuid(userId)) return answer("/w", { error: "not-allowed" });
   const page = workspacePage(workspaceId);
-  const form = `member-${userId}`;
+  const form = workspaceForms.member(userId);
   const { supabase } = await signedIn(page);
   const { data, error } = await supabase
     .from("workspace_members")
@@ -132,12 +133,12 @@ export async function removeMember(_state: FormState, formData: FormData): Promi
     .select("user_id");
   if (error) return answer(page, { error: dbErrorCode("member-remove", error) }, form);
   if (!data?.length) return answer(page, { error: "not-allowed" }, form);
-  redirect(`${page}?notice=member-removed`);
+  redirectWithAnswer(page, { notice: "member-removed" });
 }
 
 // A client leaves. Owners can't (the delete policy), so their attempt gets "not allowed".
 export async function leaveWorkspace(_state: FormState, formData: FormData): Promise<FormState> {
-  const form = "leave";
+  const form = workspaceForms.leave;
   const workspaceId = field(formData, "workspace_id");
   if (!isUuid(workspaceId)) return answer("/w", { error: "not-allowed" });
   const page = workspacePage(workspaceId);
@@ -150,7 +151,7 @@ export async function leaveWorkspace(_state: FormState, formData: FormData): Pro
     .select("user_id");
   if (error) return answer(page, { error: dbErrorCode("leave", error) }, form);
   if (!data?.length) return answer(page, { error: "not-allowed" }, form);
-  redirect("/w?notice=left-workspace");
+  redirectWithAnswer("/w", { notice: "left-workspace" });
 }
 
 // An owner invites an email address (ADR 0024). create_invitation runs as the owner, so the owner
@@ -160,7 +161,7 @@ export async function leaveWorkspace(_state: FormState, formData: FormData): Pro
 // token's hash, and the URL is no place for it (ADR 0024 section 4). The link alone is no use to
 // anyone else: accept_invitation also needs a session of the invited address (threat T5).
 export async function inviteClient(_state: FormState, formData: FormData): Promise<FormState> {
-  const form = "invite";
+  const form = workspaceForms.invite;
   const workspaceId = field(formData, "workspace_id");
   if (!isUuid(workspaceId)) return answer("/w", { error: "not-allowed" });
   const page = workspacePage(workspaceId);
@@ -193,7 +194,7 @@ export async function inviteClient(_state: FormState, formData: FormData): Promi
     sameSite: "strict",
     maxAge: NEW_INVITE_MAX_AGE,
   });
-  redirect(`${page}?notice=${notice}`);
+  redirectWithAnswer(page, { notice });
 }
 
 // Deletes the invitation's address's unconfirmed, never-used account that has a password: someone
@@ -218,7 +219,7 @@ export async function revokeInvitation(_state: FormState, formData: FormData): P
   const invitationId = field(formData, "invitation_id");
   if (!isUuid(workspaceId) || !isUuid(invitationId)) return answer("/w", { error: "not-allowed" });
   const page = workspacePage(workspaceId);
-  const form = `invitation-${invitationId}`;
+  const form = workspaceForms.invitation(invitationId);
   const { supabase } = await signedIn(page);
   const { data, error } = await supabase
     .from("invitations")
@@ -239,5 +240,5 @@ export async function revokeInvitation(_state: FormState, formData: FormData): P
       .maybeSingle<{ accepted_at: string | null }>();
     return answer(page, { error: row?.accepted_at ? "invite-already-accepted" : "not-allowed" }, form);
   }
-  redirect(`${page}?notice=invite-revoked`);
+  redirectWithAnswer(page, { notice: "invite-revoked" });
 }
