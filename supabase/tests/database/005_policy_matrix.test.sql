@@ -11,11 +11,12 @@
 --
 -- Members of X run the same statements, and for every write an API role is granted, some member
 -- must change a victim row. That shows the call form reaches rows (role, claims, columns), so the
--- 0 above means refused, not "never ran".
+-- 0 above means refused, not "never ran"; and every write that failed must have failed with
+-- 42501, not another error.
 --
 -- A new table needs victim rows here, or test 1 fails (fail closed).
 begin;
-select plan(5);
+select plan(6);
 
 -- Victim workspace X: owner A, client C, a project, an open invitation (to G) and an accepted one
 -- (C's). Inserted as postgres, before the outsiders, so only X's rows and A's and C's profiles are
@@ -87,14 +88,20 @@ select name, side, role,
   ) v (name, side, role, id, email);
 
 -- One write as one actor; returns how many victim rows it changed, and the SQLSTATE if it failed.
--- An UPDATE sets every column the role may update to itself (or, if it may update none, the
--- first settable column, so the refusal is Postgres's own). Everything runs in a subtransaction
--- that is always rolled back; an error while counting is raised, never recorded as "0 changed".
+-- An UPDATE sets every column the role may update (or, if it may update none, the first settable
+-- column, so the refusal is Postgres's own) to a constant: that column's value in one row of the
+-- relation, all from the same row, read as postgres beforehand. A constant, because "set c = c"
+-- reads the row, and a read makes Postgres apply the select policy too (measured: a planted
+-- any-owner update policy went unseen with "set c = c"). Everything runs in a subtransaction that
+-- is always rolled back; an error while counting is raised, never recorded as "0 changed".
 create function pg_temp.write_once(p_rel regclass, p_cmd text, p_role text, p_claims text)
 returns table (changed bigint, err text)
 language plpgsql as $f$
 declare
   v_sql text;
+  v_cols text[];
+  v_types text[];
+  v_vals text[];
   v_set text;
   v_counting boolean := false;
   v_changed bigint := 0;
@@ -104,14 +111,22 @@ begin
   if p_cmd = 'delete' then
     v_sql := format('delete from %s', p_rel);
   else
-    select coalesce(
-             string_agg(format('%1$I = %1$I', a.attname), ', ' order by a.attnum)
-               filter (where has_column_privilege(p_role, p_rel, a.attnum, 'UPDATE')),
-             format('%1$I = %1$I', (array_agg(a.attname order by a.attnum))[1]))
-      into v_set
+    select coalesce(array_agg(a.attname::text order by a.attnum)
+                      filter (where has_column_privilege(p_role, p_rel, a.attnum, 'UPDATE')),
+                    (array_agg(a.attname::text order by a.attnum))[1:1]),
+           coalesce(array_agg(format_type(a.atttypid, a.atttypmod) order by a.attnum)
+                      filter (where has_column_privilege(p_role, p_rel, a.attnum, 'UPDATE')),
+                    (array_agg(format_type(a.atttypid, a.atttypmod) order by a.attnum))[1:1])
+      into v_cols, v_types
       from pg_attribute a
      where a.attrelid = p_rel and a.attnum > 0 and not a.attisdropped
        and a.attgenerated = '' and a.attidentity <> 'a';
+    execute format('select array[%s] from %s limit 1',
+                   (select string_agg(format('%I::text', c), ', ') from unnest(v_cols) c), p_rel)
+      into v_vals;
+    select string_agg(format('%I = %L::%s', c, v_vals[i], v_types[i]), ', ' order by i)
+      into v_set
+      from unnest(v_cols) with ordinality u (c, i);
     v_sql := format('update %s set %s', p_rel, v_set);
   end if;
   begin
@@ -198,6 +213,13 @@ select is_empty(
                              else has_table_privilege(r.rolname, c.oid, 'DELETE') end)
       order by 1 $$,
   'every UPDATE, DELETE or ALL policy in public is on a table whose grant lets anon or authenticated reach it');
+
+-- 6. A write that failed was refused (42501: no grant, or a with-check policy), not broken by
+-- something else (a constraint, a trigger, a bad statement), so tests 3 and 4 can be trusted.
+select is_empty(
+  $$ select format('%s %s as %s failed with %s', rel, cmd, actor, err)
+       from result where err is distinct from '42501' and err is not null order by 1 $$,
+  'every write in the matrix that failed was refused with 42501, not stopped by another error');
 
 select * from finish();
 rollback;
