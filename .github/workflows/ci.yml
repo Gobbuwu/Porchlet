@@ -60,6 +60,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0 # the migration gate compares the PR with main's history
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
@@ -79,6 +80,14 @@ jobs:
       - name: Lock lint (writing definer functions lock what they read, ADR 0044)
         if: ${{ !cancelled() }}
         run: python3 -I scripts/ci/lock-lint/lint.py --baseline scripts/ci/lock-lint/baseline.txt supabase/migrations/*.sql
+      - name: Migration gate self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/migration-gate/test.py
+      - name: Migration gate (migrations on main never change; data changes are marked, ADR 0045)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: python3 -I scripts/ci/migration-gate/gate.py --base "$BASE_SHA"
 
   build:
     name: Build (Node ${{ matrix.node }})
