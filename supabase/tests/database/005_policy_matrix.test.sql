@@ -5,7 +5,7 @@
 -- write (no WHERE, no RETURNING). Postgres skips the select policy for such a write, so a write
 -- policy that leaned on it, or that lets any owner or any signed-in user through, changes rows a
 -- filtered test would never touch. After each write, postgres counts which rows of workspace X
--- (the victim) are gone or rewritten: every row in every public table is snapshotted by ctid
+-- (the victim) are gone or rewritten: X's rows in every public table are snapshotted by ctid
 -- before the outsiders exist, and an UPDATE gives a row a new ctid even when no value changes.
 -- The write is then rolled back. Outsiders must change 0 victim rows.
 --
@@ -37,7 +37,9 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by, acc
   ('00000000-0000-4000-c000-0000000000f1', 'c@example.test', sha256('x-accepted'),
    '00000000-0000-4000-a000-00000000000a', now());
 
--- The snapshot: every row of every table in public (partitions included, as the leaf tables).
+-- The snapshot: the rows this test has inserted so far (written by this transaction), in every
+-- table in public (partitions included, as the leaf tables). Rows already in the database, such
+-- as a local stack's leftovers from an E2E run, are not X's, so they don't count for test 1.
 create temp table victim (rel regclass, tid tid);
 do $$
 declare
@@ -45,7 +47,8 @@ declare
 begin
   for r in select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
             where n.nspname = 'public' and c.relkind = 'r' loop
-    execute format('insert into victim select $1, ctid from only %s', r) using r;
+    execute format('insert into victim select $1, ctid from only %s where xmin = pg_current_xact_id()::xid', r)
+      using r;
   end loop;
 end $$;
 
