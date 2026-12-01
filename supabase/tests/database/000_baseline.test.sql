@@ -1,7 +1,7 @@
 -- Baseline checks that every later migration must keep passing.
 -- Covers: private.instance, private.rate_limit_hits, private.rate_limit_key
 begin;
-select plan(77);
+select plan(78);
 
 -- 1-3. Nothing in the API schemas is open by default.
 -- private is included as defence in depth (migration 20261124000000_private_rls.sql).
@@ -639,7 +639,7 @@ select throws_ok($$ insert into public.zz_gate_pol values (1) $$, '42501',
   'a policy to authenticated does not run for a NOINHERIT member (no policy applies, so RLS refuses the row)');
 reset role;
 
--- 66-77. Write routes (ADR 0043). An auto-updatable view without security_invoker writes its
+-- 66-78. Write routes (ADR 0043). An auto-updatable view without security_invoker writes its
 -- base table with the view owner's table privileges, and a rule's actions write with the rule
 -- owner's, but the base table's expressions still run as the writer, who may hold no grant on
 -- the base table. So gate B also fails on any such route: a view without security_invoker that a
@@ -665,6 +665,13 @@ create table public.zz_gate_rsrc (a int);
 create rule zz_gate_rsrc_r as on insert to public.zz_gate_rsrc
   do also insert into public.zz_gate_vbase values (new.a);
 create view public.zz_gate_vro as select a from public.zz_gate_vbase;
+-- zz_gate_vtrg: a join view written through an INSTEAD OF trigger whose function is security
+-- definer (gate A), so the base table's check runs as the function's owner: not a write route.
+create view public.zz_gate_vtrg as select x.a from public.zz_gate_vbase x join public.zz_gate_vbase y using (a);
+create function private.zz_gate_vtrg_f() returns trigger language plpgsql security definer set search_path = ''
+  as 'begin insert into public.zz_gate_vbase values (new.a); return new; end';
+create trigger zz_gate_vtrg_t instead of insert on public.zz_gate_vtrg for each row
+  execute function private.zz_gate_vtrg_f();
 create view public.zz_gate_vsr as select a from public.zz_gate_vbase;
 -- A view's own expressions: a query that calls zz_gate_bool and a column default that calls
 -- zz_gate_int, both on security_invoker views over a plain table authenticated may use.
@@ -675,9 +682,9 @@ create view public.zz_gate_vdef with (security_invoker = true) as select a from 
 alter view public.zz_gate_vdef alter column a set default private.zz_gate_int(1);
 revoke all on public.zz_gate_vbase, public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj,
   public.zz_gate_vr, public.zz_gate_rsrc, public.zz_gate_vro, public.zz_gate_vplain, public.zz_gate_vq,
-  public.zz_gate_vdef from public, anon, authenticated, service_role;
+  public.zz_gate_vdef, public.zz_gate_vtrg from public, anon, authenticated, service_role;
 grant insert on public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj, public.zz_gate_vr,
-  public.zz_gate_rsrc to authenticated;
+  public.zz_gate_rsrc, public.zz_gate_vtrg to authenticated;
 grant select on public.zz_gate_vro, public.zz_gate_vsr, public.zz_gate_vq to authenticated;
 grant select, insert on public.zz_gate_vplain, public.zz_gate_vdef to authenticated;
 
@@ -716,6 +723,8 @@ select throws_ok($$ insert into public.zz_gate_vi values (1) $$, '42501',
   'a security_invoker view needs the writer''s own grant on its base table, which gate B already counts');
 select throws_ok($$ insert into public.zz_gate_vj values (1) $$, '55000',
   'cannot insert into view "zz_gate_vj"', 'a join view with no rule or trigger cannot be written');
+select lives_ok($$ insert into public.zz_gate_vtrg values (1) $$,
+  'a view written through a security definer INSTEAD OF trigger runs the base table''s check as the function''s owner');
 select lives_ok($$ select * from public.zz_gate_vro $$,
   'a view without security_invoker that a role may only select is not a write route');
 select throws_ok($$ select * from public.zz_gate_vq $$, '42501',
