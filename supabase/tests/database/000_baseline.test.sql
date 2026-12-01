@@ -649,7 +649,10 @@ reset role;
 -- over that view (zz_gate_vn), a rule on a table (zz_gate_rsrc), a rule on a join view
 -- (zz_gate_vr). Controls: a security_invoker view (zz_gate_vi), a join view with no rule
 -- (zz_gate_vj), a view only selected (zz_gate_vro). zz_gate_vsr keeps the default privileges,
--- which give service_role every privilege on a new public view.
+-- which give service_role every privilege on a new public view. zz_gate_vr is reported twice: its
+-- instead rule makes it a view that authenticated can write (pg_relation_is_updatable counts
+-- rules). zz_gate_vq is reported for Supabase's two read-only roles too: they read every relation
+-- through pg_read_all_data, and its query runs as them.
 create table public.zz_gate_vbase (a int check (private.zz_gate_bool(a)));
 create view public.zz_gate_v as select a from public.zz_gate_vbase;
 create view public.zz_gate_vn as select a from public.zz_gate_v;
@@ -684,6 +687,7 @@ select set_eq($$ select rel, problem from write_route_gaps where rel like 'publi
     ('public.zz_gate_vn', 'view without security_invoker that authenticated can write'),
     ('public.zz_gate_vsr', 'view without security_invoker that service_role can write'),
     ('public.zz_gate_vr', 'rule zz_gate_vr_r'),
+    ('public.zz_gate_vr', 'view without security_invoker that authenticated can write'),
     ('public.zz_gate_rsrc', 'rule zz_gate_rsrc_r'),
     ('public.zz_gate_rule', 'rule zz_gate_rule_r') $$,
   'gate B reports each view without security_invoker that a non-owner can write, and each rule, and no other');
@@ -691,6 +695,8 @@ select set_eq($$ select tbl, expr, obj, role from writer_gaps
                   where tbl like 'public.zz\_gate\_v%' or tbl = 'public.zz_gate_rsrc' $$,
   $$ values
     ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'supabase_read_only_user'),
+    ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'supabase_etl_admin'),
     ('public.zz_gate_vdef', 'default of column a', 'function private.zz_gate_int(integer)', 'authenticated') $$,
   'gate B checks a view''s query and column defaults like a table''s expressions');
 
