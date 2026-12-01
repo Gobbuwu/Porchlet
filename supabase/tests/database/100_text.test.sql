@@ -3,7 +3,7 @@
 -- from M1 and M2. The expected refused code points come from scripts/dev/file-name-chars.py
 -- (Unicode 15.1), so a change to any class in the function changes a range below.
 begin;
-select plan(38);
+select plan(39);
 
 -- 1-7. Shape, settings and grants.
 select has_function('private', 'valid_text', array['text', 'integer', 'integer', 'boolean'],
@@ -140,7 +140,7 @@ select ok(private.valid_text(e'a\n b', 1, 2000, true), 'a line may start with a 
 select ok(not private.valid_text(e'\n\n', 0, 2000, true) and not private.valid_text(e'\u200B\n\u200B', 1, 2000, true),
   'multi-line text of only line feeds or invisible characters is refused');
 
--- 32-38. Examples of what the rule is for.
+-- 32-39. Examples of what the rule is for.
 select ok(not private.valid_text(e'invoice\u202Efdp.exe', 1, 200, false),
   'a name that would display as "invoiceexe.pdf" (right-to-left override) is refused');
 select ok(not private.valid_text(e'a\u00A0', 1, 200, false) and not private.valid_text(e'\u3000a', 1, 200, false)
@@ -157,6 +157,9 @@ select ok(not private.valid_text(e'Q3.pdf\U000E0069\U000E0067\U000E006E\U000E006
           and not private.valid_text(e'a\U000E0001b', 1, 200, false)
           and not private.valid_text(e'\U0001F3F4\U000E007F', 1, 200, false),
   'tag characters outside an emoji tag sequence (hidden text, a language tag, a sequence with no tags) are refused');
+select ok(not private.valid_text(e'Logo \U0001F3F4\U000E0069\U000E0067\U000E006E\U000E006F\U000E0072\U000E0065\U000E0074\U000E0068\U000E0069\U000E0073\U000E007F', 1, 200, false)
+          and not private.valid_text(e'Logo \U0001F3F4\U000E0047\U000E0042\U000E0053\U000E0043\U000E0054\U000E007F', 1, 200, false),
+  'a tag sequence longer than a subdivision flag (6 tags) or with other than lower-case letters and digits is refused (hidden text behind a flag)');
 select ok(private.valid_text(e'Done \u2764\uFE0F', 1, 200, false)
           and private.valid_text(e'Go \U0001F3F4\U000E0067\U000E0062\U000E0077\U000E006C\U000E0073\U000E007F', 1, 200, false),
   'text may end in an emoji with a variation selector or in a tag flag');
