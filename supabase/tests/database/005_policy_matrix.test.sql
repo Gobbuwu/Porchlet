@@ -1,26 +1,41 @@
 -- Policy write matrix (issue #51, bug class 1, ADR 0041): generated from the catalog, so a table,
--- view or policy a later migration adds is tested with no edit here.
+-- view or policy a later migration adds is tested with no edit here (only X's rows, below).
 --
--- For every relation in public, and for UPDATE and for DELETE, each outsider runs one unfiltered
--- write (no WHERE, no RETURNING). Postgres skips the select policy for such a write, so a write
--- policy that leaned on it, or that lets any owner or any signed-in user through, changes rows a
--- filtered test would never touch. After each write, postgres counts which rows of workspace X
--- (the victim) are gone or rewritten: X's rows in every public table are snapshotted by ctid
--- before the outsiders exist, and an UPDATE gives a row a new ctid even when no value changes.
--- The write is then rolled back. Outsiders must change 0 victim rows.
+-- For every table and writable view in public, and for UPDATE and for DELETE, each outsider of
+-- workspace X runs one unfiltered write (no WHERE, no RETURNING). Postgres skips the select policy
+-- for such a write, so a write policy that leaned on it, or that lets any owner or any signed-in
+-- user through, changes rows a filtered test would never touch. After each write, postgres counts
+--   - X's rows that are gone or rewritten: the rows the X fixture added, in public, private, auth
+--     and storage (an UPDATE gives a row a new ctid even when no value changes), and
+--   - new row versions in those schemas that hold one of X's ids: an outsider's own row moved into
+--     X, or a trigger writing into X.
+-- The write is then rolled back. Outsiders must touch 0 rows of X.
 --
--- Members of X run the same statements, and for every write an API role is granted, some member
--- must change a victim row. That shows the call form reaches rows (role, claims, columns), so the
--- 0 above means refused, not "never ran"; and every write that failed must have failed with
--- 42501, not another error.
---
--- A new table needs victim rows here, or test 1 fails (fail closed).
+-- Members of X run the same statements, and for every write authenticated is granted, some member
+-- must change a victim row: the call form reaches rows (role, claims, columns), so a 0 above means
+-- refused, not "never ran". (anon holds no table privilege in public: 000_baseline test 2.) Every
+-- write that failed must have failed with 42501, not another error.
 begin;
 select plan(6);
 
+-- Every row (table, ctid) in the schemas that hold app data and accounts.
+create function pg_temp.rows_now() returns table (rel regclass, tid tid)
+language plpgsql as $f$
+declare
+  r regclass;
+begin
+  for r in select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+            where n.nspname in ('public', 'private', 'auth', 'storage') and c.relkind = 'r' loop
+    return query execute format('select $1, ctid from only %s', r) using r;
+  end loop;
+end $f$;
+
+-- Rows already in the database (a local stack's E2E leftovers, the instance row) are not X's.
+create temp table before_x as select * from pg_temp.rows_now();
+
 -- Victim workspace X: owner A, client C, a project, an open invitation (to G) and an accepted one
--- (C's). Inserted as postgres, before the outsiders, so only X's rows and A's and C's profiles are
--- in the snapshot.
+-- (C's). Inserted as postgres, before the outsiders, so the victim rows are X's rows and A's and
+-- C's accounts and profiles. A migration that adds a table adds X's rows for it here.
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-4000-a000-00000000000a', 'a@example.test', now()),
   ('00000000-0000-4000-a000-00000000000c', 'c@example.test', now());
@@ -37,22 +52,27 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by, acc
   ('00000000-0000-4000-c000-0000000000f1', 'c@example.test', sha256('x-accepted'),
    '00000000-0000-4000-a000-00000000000a', now());
 
--- The snapshot: the rows this test has inserted so far (written by this transaction), in every
--- table in public (partitions included, as the leaf tables). Rows already in the database, such
--- as a local stack's leftovers from an E2E run, are not X's, so they don't count for test 1.
-create temp table victim (rel regclass, tid tid);
+-- The victim rows: what the X fixture added (a set difference, so rows a trigger wrote in a
+-- subtransaction count too). X's ids: the uuids in X's rows in public.
+create temp table victim as select * from pg_temp.rows_now() except select * from before_x;
+create temp table x_id (id text primary key);
 do $$
 declare
   r regclass;
 begin
-  for r in select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
-            where n.nspname = 'public' and c.relkind = 'r' loop
-    execute format('insert into victim select $1, ctid from only %s where xmin = pg_current_xact_id()::xid', r)
-      using r;
+  for r in select distinct v.rel from victim v join pg_class c on c.oid = v.rel
+            join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' loop
+    execute format(
+      $q$insert into x_id
+         select distinct j.value #>> '{}'
+           from only %s t cross join lateral jsonb_each(to_jsonb(t)) j
+          where t.ctid in (select v.tid from victim v where v.rel = $1)
+            and j.value #>> '{}' ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+         on conflict do nothing$q$, r) using r;
   end loop;
 end $$;
 
--- Outsiders, made after the snapshot: B owns workspace Y, D is a client of Y, E belongs to
+-- Outsiders, made after the victim rows are taken: B owns workspace Y, D is a client of Y, E belongs to
 -- nothing, F is the instance admin (not a member of X), G is invited to X but hasn't accepted.
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-4000-a000-00000000000b', 'b@example.test', now()),
@@ -72,6 +92,10 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by) val
   ('00000000-0000-4000-c000-0000000000f2', 'e@example.test', sha256('y-open'),
    '00000000-0000-4000-a000-00000000000b');
 
+-- Every row once everything is set up; each write is rolled back to this.
+create temp table settled as select * from pg_temp.rows_now();
+create index on settled (rel, tid);
+
 -- Who writes. Every signed-in actor has aal2: an attacker can turn on 2FA for their own account.
 create temp table actor (name text primary key, side text, role text, claims text);
 insert into actor
@@ -90,24 +114,38 @@ select name, side, role,
     ('C client of X', 'member',  'authenticated', '00000000-0000-4000-a000-00000000000c', 'c@example.test')
   ) v (name, side, role, id, email);
 
--- One write as one actor; returns how many victim rows it changed, and the SQLSTATE if it failed.
--- An UPDATE sets every column the role may update (or, if it may update none, the first settable
--- column, so the refusal is Postgres's own) to a constant: that column's value in one row of the
--- relation, all from the same row, read as postgres beforehand. A constant, because "set c = c"
--- reads the row, and a read makes Postgres apply the select policy too (measured: a planted
--- any-owner update policy went unseen with "set c = c"). Everything runs in a subtransaction that
--- is always rolled back; an error while counting is raised, never recorded as "0 changed".
+-- What the matrix writes: every table in public, and every view Postgres can write (itself or
+-- through an INSTEAD OF trigger), for UPDATE and DELETE. A view it can't write is refused before
+-- any grant or policy is looked at, so it has nothing to test.
+create temp table target as
+select c.oid::regclass as rel, m.cmd
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       cross join (values ('update', 4), ('delete', 16)) m (cmd, bit)
+ where n.nspname = 'public'
+   and (c.relkind in ('r', 'p') or (c.relkind = 'v' and pg_relation_is_updatable(c.oid, true) & m.bit <> 0));
+
+-- One write as one actor. Returns the victim rows it changed, the new row versions holding one of
+-- X's ids, and the SQLSTATE if it failed. An UPDATE sets every column the role may update (or, if
+-- it may update none, the first writable column, so the refusal is Postgres's own) to a constant:
+-- the column's value in X's first row of that table (for a view, its first row as text), read as
+-- postgres beforehand, so every run writes the same values. A constant, because "set c = c" reads
+-- the row, and a read makes Postgres apply the select policy too (measured: a planted any-owner
+-- update policy went unseen with "set c = c"). The write runs in a subtransaction that is always
+-- rolled back; an error while counting is raised, never recorded as "0 changed".
 create function pg_temp.write_once(p_rel regclass, p_cmd text, p_role text, p_claims text)
-returns table (changed bigint, err text)
+returns table (changed bigint, moved_in bigint, err text)
 language plpgsql as $f$
 declare
+  v_is_view boolean := (select relkind = 'v' from pg_class where oid = p_rel);
   v_sql text;
   v_cols text[];
   v_types text[];
   v_vals text[];
   v_set text;
+  v_ids text := (select string_agg(id, '|') from x_id);
   v_counting boolean := false;
   v_changed bigint := 0;
+  v_moved bigint := 0;
   v_n bigint;
   v_rel regclass;
 begin
@@ -123,9 +161,13 @@ begin
       into v_cols, v_types
       from pg_attribute a
      where a.attrelid = p_rel and a.attnum > 0 and not a.attisdropped
-       and a.attgenerated = '' and a.attidentity <> 'a';
-    execute format('select array[%s] from %s limit 1',
-                   (select string_agg(format('%I::text', c), ', ') from unnest(v_cols) c), p_rel)
+       and a.attgenerated = '' and a.attidentity <> 'a'
+       and pg_column_is_updatable(p_rel, a.attnum, true);
+    execute format('select array[%s] from %s t %s limit 1',
+                   (select string_agg(format('t.%I::text', c), ', ') from unnest(v_cols) c), p_rel,
+                   case when v_is_view then 'order by t::text'
+                        else 'where exists (select 1 from victim v where v.rel = t.tableoid and v.tid = t.ctid)
+                              order by t.tableoid::oid, t.ctid' end)
       into v_vals;
     select string_agg(format('%I = %L::%s', c, v_vals[i], v_types[i]), ', ' order by i)
       into v_set
@@ -138,35 +180,37 @@ begin
     execute v_sql;
     execute 'reset role';
     v_counting := true;
-    for v_rel in select distinct rel from victim loop
+    for v_rel in select distinct rel from settled loop
       execute format('select count(*) from victim v where v.rel = $1
                         and not exists (select 1 from only %s t where t.ctid = v.tid)', v_rel)
         using v_rel into v_n;
       v_changed := v_changed + v_n;
+      execute format('select count(*) from only %s t
+                       where not exists (select 1 from settled s where s.rel = $1 and s.tid = t.ctid)
+                         and t::text ~ $2', v_rel)
+        using v_rel, v_ids into v_n;
+      v_moved := v_moved + v_n;
     end loop;
     raise exception 'roll back this write' using errcode = 'PTMRB';
   exception
     when sqlstate 'PTMRB' then
-      return query select v_changed, null::text;
+      return query select v_changed, v_moved, null::text;
       return;
     when others then
       if v_counting then
         raise;
       end if;
-      return query select 0::bigint, sqlstate::text;
+      return query select 0::bigint, 0::bigint, sqlstate::text;
       return;
   end;
 end $f$;
 
 create temp table result as
-select r.oid::regclass as rel, c.cmd, a.name as actor, a.side, w.changed, w.err
-  from pg_class r join pg_namespace n on n.oid = r.relnamespace
-       cross join (values ('update'), ('delete')) c (cmd)
-       cross join actor a
-       cross join lateral pg_temp.write_once(r.oid, c.cmd, a.role, a.claims) w
- where n.nspname = 'public' and r.relkind in ('r', 'p', 'v');
+select t.rel, t.cmd, a.name as actor, a.side, w.changed, w.moved_in, w.err
+  from target t cross join actor a
+       cross join lateral pg_temp.write_once(t.rel, t.cmd, a.role, a.claims) w;
 
--- 1. The fixture reaches every table: a table with no victim rows can't show a write.
+-- 1. The fixture reaches every table: a table with no rows of X can't show a write.
 select is_empty(
   $$ select c.oid::regclass::text
        from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -174,30 +218,39 @@ select is_empty(
         and not exists (select 1 from victim v where v.rel = c.oid) $$,
   'every table in public has rows in workspace X for the matrix to hit (add them above for a new table)');
 
--- 2. Every relation, command and actor ran once.
-select is(
-  (select count(*) from result),
-  (select count(*) from pg_class c join pg_namespace n on n.oid = c.relnamespace
-    where n.nspname = 'public' and c.relkind in ('r', 'p', 'v')) * 2 * (select count(*) from actor),
-  'the matrix ran every public table and view, for UPDATE and DELETE, as every actor');
-
--- 3. The gate: no unfiltered write by an outsider changes a row of workspace X.
+-- 2. Cross-check against information_schema (a separate catalog view): every table, and every
+-- view it calls updatable, ran UPDATE and DELETE as every actor.
 select is_empty(
-  $$ select format('%s %s as %s changed %s row(s)', rel, cmd, actor, changed)
-       from result where side = 'outside' and changed > 0 order by 1 $$,
-  'no unfiltered UPDATE or DELETE by anon, a non-member, another workspace''s owner or client, the instance admin or an invitee changes a row of workspace X');
+  $$ select format('%s %s as %s', t.table_name, m.cmd, a.name)
+       from information_schema.tables t
+            left join information_schema.views v using (table_schema, table_name)
+            cross join (values ('update'), ('delete')) m (cmd)
+            cross join actor a
+      where t.table_schema = 'public'
+        and (t.table_type = 'BASE TABLE'
+             or (t.table_type = 'VIEW' and 'YES' in (v.is_updatable, case m.cmd when 'update'
+                   then v.is_trigger_updatable else v.is_trigger_deletable end)))
+        and not exists (select 1 from result r
+                         where r.rel = format('%I.%I', t.table_schema, t.table_name)::regclass
+                           and r.cmd = m.cmd and r.actor = a.name)
+      order by 1 $$,
+  'the matrix ran every table and writable view in public, for UPDATE and DELETE, as every actor');
+
+-- 3. The gate: no unfiltered write by an outsider changes a row of workspace X or moves a row in.
+select is_empty(
+  $$ select format('%s %s as %s changed %s row(s) of X and wrote %s new row(s) with an id of X',
+                   rel, cmd, actor, changed, moved_in)
+       from result where side = 'outside' and (changed > 0 or moved_in > 0) order by 1 $$,
+  'no unfiltered UPDATE or DELETE by anon, a non-member, another workspace''s owner or client, the instance admin or an invitee touches a row of workspace X');
 
 -- 4. The control: every write authenticated is granted changes a victim row for some member of X.
 select is_empty(
-  $$ select format('%s %s', p.rel, p.cmd)
-       from (select c.oid::regclass as rel, m.cmd
-               from pg_class c join pg_namespace n on n.oid = c.relnamespace
-                    cross join (values ('update'), ('delete')) m (cmd)
-              where n.nspname = 'public' and c.relkind in ('r', 'p', 'v')
-                and case m.cmd when 'update' then has_any_column_privilege('authenticated', c.oid, 'UPDATE')
-                               else has_table_privilege('authenticated', c.oid, 'DELETE') end) p
-      where not exists (select 1 from result r
-                         where r.rel = p.rel and r.cmd = p.cmd and r.side = 'member' and r.changed > 0)
+  $$ select format('%s %s', t.rel, t.cmd)
+       from target t
+      where case t.cmd when 'update' then has_any_column_privilege('authenticated', t.rel, 'UPDATE')
+                       else has_table_privilege('authenticated', t.rel, 'DELETE') end
+        and not exists (select 1 from result r
+                         where r.rel = t.rel and r.cmd = t.cmd and r.side = 'member' and r.changed > 0)
       order by 1 $$,
   'every UPDATE or DELETE granted to authenticated in public changes a row of X for its owner or client (the statements reach rows)');
 
