@@ -159,3 +159,82 @@ begin
   insert into public.log (x) values (v);
 end;
 $fn$;
+
+-- Added after /code-review (the first 18 cases are unchanged).
+
+-- e19 expect: unlocked-read public.t (a definer that writes only through a helper still writes)
+create function private.e19_helper(p int) returns void language plpgsql set search_path = '' as $$
+begin
+  insert into public.log (x) values (p);
+end;
+$$;
+create function public.e19() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  perform private.e19_helper(v);
+end;
+$$;
+
+-- e20 expect: unlocked-read public.t (FROM ONLY still reads the table)
+create function public.e20() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from only public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+
+-- e21 expect: unlocked-read public.t (a nolock comment excuses only the reads on its own line)
+create function public.e21() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t
+   where t.k = (select c.k from public.cfg c limit 1); -- nolock: cfg is static
+  insert into public.log (x) values (v);
+end;
+$$;
+
+-- e22 expect: unlocked-read public.u (MERGE ... USING reads public.u without a lock)
+create function public.e22() returns void language plpgsql security definer set search_path = '' as $$
+begin
+  merge into public.t t using public.u u on u.id = t.id
+   when matched then update set x = u.x;
+end;
+$$;
+
+-- e23 expect: unlocked-read public.t (a call with a quoted schema name is followed too)
+create function private.e23_helper() returns int language sql stable set search_path = '' as $$
+  select t.x from public.t t where t.id = 1;
+$$;
+create function public.e23() returns void language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.log (x) values ("private".e23_helper());
+end;
+$$;
+
+-- e24 expect: unlocked-read public.t (made security definer by a later ALTER FUNCTION)
+create function public.e24() returns void language plpgsql set search_path = '' as $$
+declare v int;
+begin
+  select t.x into v from public.t t where t.id = 1;
+  insert into public.log (x) values (v);
+end;
+$$;
+alter function public.e24() security definer;
+
+-- e25 expect: unlocked-read public.t (a body in single quotes: its doubled quotes are a string)
+create function public.e25() returns void language plpgsql security definer set search_path = '' as '
+begin
+  insert into public.log (x) select t.x from public.t t where t.n = ''a for share'';
+end;
+';
+
+-- e26 expect: none (a lock clause on a query locks the tables of its FROM subquery too)
+create function public.e26() returns void language plpgsql security definer set search_path = '' as $$
+declare v int;
+begin
+  select s.x into v from (select t.x from public.t t where t.id = 1) s for update;
+  insert into public.log (x) values (v);
+end;
+$$;

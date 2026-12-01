@@ -141,7 +141,7 @@ class EdgeCases(unittest.TestCase):
         with open(EDGE, encoding="utf-8") as f:
             text = f.read()
         cases = re.findall(r"^-- (e\d\d) expect: (\S+)(?: (\S+) \()?", text, re.M)
-        self.assertEqual(len(cases), 18)
+        self.assertEqual(len(cases), 26)
         code, findings, out, err = run(EDGE)
         self.assertEqual(code, 1, out + err)
         for case, kind, detail in cases:
@@ -160,6 +160,21 @@ class EdgeCases(unittest.TestCase):
             os.unlink(path)
         self.assertEqual(code, 2, out + err)
         self.assertIn("parse", err.lower())
+
+    def test_truncated_or_unreadable_input_is_a_parse_failure(self):
+        for text in ("create function public", "select 1;\ncreate", "create function public.f(",
+                     "alter function public.f"):
+            with self.subTest(text=text):
+                path = write_tmp([text])
+                try:
+                    code, _, out, err = run(path)
+                finally:
+                    os.unlink(path)
+                self.assertEqual(code, 2, out + err)
+                self.assertNotIn("Traceback", err)
+        code, _, out, err = run(os.path.join(HERE, "no-such-file.sql"))
+        self.assertEqual(code, 2, out + err)
+        self.assertNotIn("Traceback", err)
 
 
 if __name__ == "__main__":
