@@ -3,7 +3,8 @@ import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
 import { PasswordField } from "@/components/fields";
 import { startedFromEmailedLink } from "@/lib/auth/session";
-import { formStateFromParams } from "@/lib/auth/types";
+import { PageAnswer } from "@/components/page-answer";
+import { ONLY_FORM, pageAnswers, readAnswer } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { logOut, setNewPassword } from "../actions";
 
@@ -19,7 +20,8 @@ export default async function ResetPage({ searchParams }: PageProps<"/reset">) {
     // These codes come with a password session (the login check's redirect, or the form's answer
     // once the session ended); that visitor never had a reset link, so the reset-link text would be
     // wrong (ADR 0023).
-    const passwordSession = params.error === "password-change-required" || params.error === "session-ended";
+    const { error } = readAnswer(params);
+    const passwordSession = error === "password-change-required" || error === "session-ended";
     return (
       <main className="narrow">
         <h1>Choose a new password</h1>
@@ -38,10 +40,12 @@ export default async function ResetPage({ searchParams }: PageProps<"/reset">) {
   // Supabase Auth asks for the current password unless the session came from an emailed link
   // (require_current_password, ADR 0023), so the field shows only when it will be checked.
   const askCurrent = !startedFromEmailedLink(data.claims.amr);
+  const answers = pageAnswers(params, [ONLY_FORM]);
   return (
     <main className="narrow">
       <h1>Choose a new password</h1>
-      <AuthForm action={setNewPassword} initialState={formStateFromParams(params)} submitLabel="Save new password">
+      <PageAnswer answer={answers.top} />
+      <AuthForm action={setNewPassword} initialState={answers.form(ONLY_FORM)} submitLabel="Save new password">
         {askCurrent ? <PasswordField label="Current password" name="current_password" autoComplete="current-password" /> : null}
         <PasswordField label="New password (at least 10 characters)" autoComplete="new-password" />
       </AuthForm>

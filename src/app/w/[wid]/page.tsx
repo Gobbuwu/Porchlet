@@ -3,8 +3,8 @@ import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
-import { messageText } from "@/lib/auth/messages";
-import { formStateFromParams } from "@/lib/auth/types";
+import { PageAnswer } from "@/components/page-answer";
+import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
@@ -18,6 +18,7 @@ import {
   revokeInvitation,
   setProjectStatus,
 } from "../actions";
+import { workspaceForms as forms } from "./forms";
 
 export const metadata: Metadata = { title: "Workspace · Porchlet" };
 
@@ -60,23 +61,21 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
   const list = (projects.data ?? []) as Project[];
   const active = list.filter((p) => p.status === "active");
   const archived = list.filter((p) => p.status === "archived");
-  const notice = messageText(query.notice);
-  // The forms this page shows, by answer()'s key (ADR 0025). A message for any other form (one
+  // The forms this page shows, by their answers' key (ADR 0025). A message for any other form (one
   // that is gone, such as a member already removed, or one this user doesn't get) shows at the top.
-  const formKeys = new Set(
+  const answers = pageAnswers(
+    query,
     owner
       ? [
-          "create-project",
-          ...active.flatMap((p) => [`rename-${p.id}`, `status-${p.id}`]),
-          ...archived.map((p) => `status-${p.id}`),
-          ...(members ?? []).filter((m) => m.userId !== uid).map((m) => `member-${m.userId}`),
-          "invite",
-          ...(invitations ?? []).map((i) => `invitation-${i.id}`),
+          forms.createProject,
+          ...active.flatMap((p) => [forms.rename(p.id), forms.status(p.id)]),
+          ...archived.map((p) => forms.status(p.id)),
+          ...(members ?? []).filter((m) => m.userId !== uid).map((m) => forms.member(m.userId)),
+          forms.invite,
+          ...(invitations ?? []).map((i) => forms.invitation(i.id)),
         ]
-      : ["leave"],
+      : [forms.leave],
   );
-  const pageError =
-    typeof query.form === "string" && formKeys.has(query.form) ? undefined : messageText(query.error);
   const hidden = <input type="hidden" name="workspace_id" value={wid} />;
 
   return (
@@ -86,16 +85,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
       </p>
       <h1>{workspace.data.name}</h1>
       <p>You are {owner ? "an owner" : "a client"} of this workspace.</p>
-      {notice ? (
-        <p role="status" className="notice">
-          {notice}
-        </p>
-      ) : null}
-      {pageError ? (
-        <p role="alert" className="error">
-          {pageError}
-        </p>
-      ) : null}
+      <PageAnswer answer={answers.top} />
       {newLink ? (
         <p>
           <label>
@@ -116,7 +106,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                 <>
                   <AuthForm
                     action={renameProject}
-                    initialState={formStateFromParams(query, `rename-${p.id}`)}
+                    initialState={answers.form(forms.rename(p.id))}
                     submitLabel="Rename"
                   >
                     {hidden}
@@ -128,7 +118,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                   </AuthForm>
                   <AuthForm
                     action={setProjectStatus}
-                    initialState={formStateFromParams(query, `status-${p.id}`)}
+                    initialState={answers.form(forms.status(p.id))}
                     submitLabel="Archive"
                   >
                     {hidden}
@@ -150,7 +140,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                   {owner ? (
                     <AuthForm
                       action={setProjectStatus}
-                      initialState={formStateFromParams(query, `status-${p.id}`)}
+                      initialState={answers.form(forms.status(p.id))}
                       submitLabel="Restore"
                     >
                       {hidden}
@@ -168,7 +158,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
             <h3>New project</h3>
             <AuthForm
               action={createProject}
-              initialState={formStateFromParams(query, "create-project")}
+              initialState={answers.form(forms.createProject)}
               submitLabel="Create project"
             >
               {hidden}
@@ -204,7 +194,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                 {owner && m.userId !== uid ? (
                   <AuthForm
                     action={removeMember}
-                    initialState={formStateFromParams(query, `member-${m.userId}`)}
+                    initialState={answers.form(forms.member(m.userId))}
                     submitLabel="Remove from workspace"
                   >
                     {hidden}
@@ -224,7 +214,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
               email&apos;s sign-in button works only for a short while, then the person uses &quot;Forgot your
               password?&quot; first.
             </p>
-            <AuthForm action={inviteClient} initialState={formStateFromParams(query, "invite")} submitLabel="Send invitation">
+            <AuthForm action={inviteClient} initialState={answers.form(forms.invite)} submitLabel="Send invitation">
               {hidden}
               <label>
                 Client&apos;s email
@@ -246,7 +236,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                     {new Date(i.expires_at) > new Date() ? `· expires ${i.expires_at.slice(0, 10)}` : "· expired"}
                     <AuthForm
                       action={revokeInvitation}
-                      initialState={formStateFromParams(query, `invitation-${i.id}`)}
+                      initialState={answers.form(forms.invitation(i.id))}
                       submitLabel="Withdraw invitation"
                     >
                       {hidden}
@@ -258,7 +248,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
             )}
           </>
         ) : (
-          <AuthForm action={leaveWorkspace} initialState={formStateFromParams(query, "leave")} submitLabel="Leave workspace">
+          <AuthForm action={leaveWorkspace} initialState={answers.form(forms.leave)} submitLabel="Leave workspace">
             {hidden}
           </AuthForm>
         )}

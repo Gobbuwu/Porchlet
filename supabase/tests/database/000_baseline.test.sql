@@ -165,7 +165,7 @@ select signature, 'no reason given' from invoker_allowlist where coalesce(btrim(
 -- Gate B: Postgres runs some expressions on a table with the privileges of the role writing it,
 -- so that role needs execute on every function (and operator function) they call, usage on every
 -- sequence they take values from, and, for a policy, select on every other table it reads.
--- Measured on PostgreSQL 17 (M3.md section 9, and tests 33 to 65): check constraints, column
+-- Measured on PostgreSQL 17 (M3.md section 10, and tests 33 to 65): check constraints, column
 -- defaults, generated columns, index expressions, trigger WHEN clauses, domain checks, domain
 -- defaults, rule actions (functions only; a rule's table writes use the owner's grants) and
 -- policies check the writer's grants; a trigger's own function does not. Which writes run which

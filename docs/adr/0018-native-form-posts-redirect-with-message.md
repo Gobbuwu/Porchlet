@@ -1,6 +1,6 @@
 # 0018. Native form posts get their message through a redirect
 
-- Status: Accepted (2026-11-24)
+- Status: Accepted (2026-11-24). Where the code lives, and the side-door parameters, changed by [ADR 0037](0037-form-answer-module.md); the decision stands
 
 ## Context
 

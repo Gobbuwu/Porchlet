@@ -63,7 +63,7 @@ test.describe("with JavaScript turned off", () => {
     // Sign-up notice, the email confirmation and the first password (checked inside the helpers), all
     // without JavaScript.
     const user = await signUpAndConfirm(page, "nojs-flow");
-    await expect(page).toHaveURL(/\/w\?password=changed$/);
+    await expect(page).toHaveURL(/\/w\?notice=password-changed$/);
 
     // /reset is open to a signed-in user. Its errors come back to it.
     await page.goto("/reset");
@@ -77,7 +77,7 @@ test.describe("with JavaScript turned off", () => {
 
     await page.getByRole("button", { name: "Log out" }).click();
     // Wait for the logout to land before the next navigation, so the two don't overlap.
-    await expect(page).toHaveURL(/\/login\?signed_out=1$/);
+    await expect(page).toHaveURL(/\/login\?notice=signed-out&form=log-out$/);
     await page.goto("/forgot");
     await page.getByLabel("Email").fill(user.email);
     await page.getByRole("button", { name: "Send reset link" }).click();

@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
+import { answerUrl } from "@/lib/form-answer";
 import { isFormPage } from "@/lib/form-pages";
 import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
@@ -88,7 +89,7 @@ export async function proxy(request: NextRequest) {
     // A reset link's session is flagged until it saves a new password (ADR 0023); it didn't log in
     // with a password, so the login check's text would be wrong for it.
     const reason = emailedLinkSession ? "new-password-required" : "password-change-required";
-    response = NextResponse.redirect(new URL(`/reset?error=${reason}`, request.url));
+    response = NextResponse.redirect(new URL(answerUrl("/reset", { error: reason }), request.url));
   } else if (signedIn && under(path, SIGNED_OUT_ONLY)) {
     response = NextResponse.redirect(new URL("/w", request.url));
   } else {

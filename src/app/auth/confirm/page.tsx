@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { confirmEmailLink } from "@/app/(auth)/actions";
 import { AuthForm } from "@/components/auth-form";
-import { formStateFromParams } from "@/lib/auth/types";
+import { PageAnswer } from "@/components/page-answer";
+import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
 
 export const metadata: Metadata = { title: "Confirm · Porchlet" };
 
@@ -14,11 +15,13 @@ export default async function ConfirmPage({ searchParams }: PageProps<"/auth/con
   const type = params.type === "recovery" || params.type === "invite" ? params.type : "email";
   const invite = typeof params.invite === "string" ? params.invite : "";
   const heading = { recovery: "Reset your password", invite: "Join your Porchlet workspace", email: "Confirm your email" }[type];
+  const answers = pageAnswers(params, [ONLY_FORM]);
   const label = { recovery: "Continue", invite: "Accept invitation", email: "Confirm email" }[type];
   return (
     <main className="narrow">
       <h1>{heading}</h1>
-      <AuthForm action={confirmEmailLink} initialState={formStateFromParams(params)} submitLabel={label}>
+      <PageAnswer answer={answers.top} />
+      <AuthForm action={confirmEmailLink} initialState={answers.form(ONLY_FORM)} submitLabel={label}>
         <input type="hidden" name="token_hash" value={tokenHash} />
         <input type="hidden" name="type" value={type} />
         {type === "invite" ? <input type="hidden" name="invite" value={invite} /> : null}

@@ -1,7 +1,8 @@
 // Every message the app's forms show (auth, and from M2 the workspace pages), by code. Raw server
 // and database messages are never shown.
-// The codes also travel in the URL after a form posted without JavaScript (ADR 0018), so a
-// page only ever shows one of these fixed texts, never text taken from the URL.
+// The codes also travel in the URL after a form posted without JavaScript (ADR 0018) and in
+// redirects; src/lib/form-answer.ts reads back only these, so a page only ever shows one of these
+// fixed texts, never text taken from the URL.
 // Error codes: https://supabase.com/docs/guides/auth/debugging/error-codes
 
 export const MESSAGES = {
@@ -29,6 +30,8 @@ export const MESSAGES = {
   "email-confirmed": "Your email is confirmed. Choose a password to continue.",
   "confirmed-use-forgot": "Your email is confirmed, but your session could not start. Use “Forgot your password?” to choose a password.",
   "reset-sent": "If an account uses that email, we sent it a link to choose a new password.",
+  "password-changed": "Your password has been changed.",
+  "signed-out": "You are signed out.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
   "workspace-name-invalid": "Enter a workspace name of 1 to 80 characters.",
@@ -68,11 +71,6 @@ export type MessageCode = keyof typeof MESSAGES;
 
 export const TOO_MANY_ATTEMPTS: MessageCode = "too-many-attempts";
 export const GENERIC_ERROR: MessageCode = "something-went-wrong";
-
-/** The code's text, or undefined for anything that is not one of our codes. */
-export function messageText(code: unknown): string | undefined {
-  return typeof code === "string" && Object.hasOwn(MESSAGES, code) ? MESSAGES[code as MessageCode] : undefined;
-}
 
 type AuthErrorLike = { status?: number; code?: string };
 
