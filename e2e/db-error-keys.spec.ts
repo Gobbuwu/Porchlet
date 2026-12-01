@@ -33,8 +33,12 @@ function raises(): { found: Raise[]; statements: number; words: number } {
   const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith(".sql"));
   expect(files.length, "migrations found").toBeGreaterThan(0);
   for (const file of files) {
-    const sql = code(readFileSync(join(MIGRATIONS, file), "utf8"));
-    words += (sql.match(/\braise\b/gi) ?? []).length;
+    const raw = readFileSync(join(MIGRATIONS, file), "utf8");
+    // Counted on the raw file, independently of code(): every `raise` word outside a whole-line
+    // comment. So a stripper that eats code (a `--` inside a string, say) makes the counts differ,
+    // and a `raise` in a trailing comment fails closed rather than slipping by.
+    for (const line of raw.split("\n")) if (!/^\s*--/.test(line)) words += (line.match(/\braise\b/gi) ?? []).length;
+    const sql = code(raw);
     for (const [statement] of sql.matchAll(/\braise\b[^;]*;/gi)) {
       statements += 1;
       // Not errors, or a re-raise of the error being handled: nothing new reaches the app.
@@ -44,7 +48,13 @@ function raises(): { found: Raise[]; statements: number; words: number } {
       const text = literal![1];
       if (INTERNAL.has(text)) continue;
       expect(text, `${file}: a raise whose text is neither a key nor a listed internal check`).toMatch(KEY);
-      const errcode = /\busing\s+errcode\s*=\s*'([0-9A-Z]{5})'/i.exec(statement)?.[1] ?? "P0001";
+      // The SQLSTATE the app sees: P0001 unless the raise names one. A condition name
+      // (errcode = 'insufficient_privilege') or any other spelling fails here, so a key is never
+      // checked under the wrong code.
+      const named = /\berrcode\s*=\s*'([^']*)'/i.exec(statement);
+      expect(/\berrcode\b/i.test(statement) === !!named, `${file}: an errcode this spec can't read: ${statement}`).toBe(true);
+      if (named) expect(named[1], `${file}: errcode must be a 5-character SQLSTATE: ${statement}`).toMatch(/^[0-9A-Z]{5}$/);
+      const errcode = named?.[1] ?? "P0001";
       found.push({ file, key: text, errcode });
     }
   }
@@ -53,8 +63,8 @@ function raises(): { found: Raise[]; statements: number; words: number } {
 
 test("every key a migration raises has a message, for the error code it is raised with", () => {
   const { found, statements, words } = raises();
-  // Cross-check: every `raise` word is the start of a statement the loop read.
-  expect(statements, "raise statements read vs raise words").toBe(words);
+  // Cross-check: every `raise` word in the raw files is a statement the loop read.
+  expect(statements, "raise statements read vs raise words in the raw files").toBe(words);
   expect(found.length, "keys found").toBeGreaterThan(0);
   for (const { file, key, errcode } of found) {
     const where = `${file}: ${key} (${errcode})`;
