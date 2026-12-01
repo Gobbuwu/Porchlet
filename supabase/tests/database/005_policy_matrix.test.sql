@@ -92,9 +92,13 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by) val
   ('00000000-0000-4000-c000-0000000000f2', 'e@example.test', sha256('y-open'),
    '00000000-0000-4000-a000-00000000000b');
 
--- Every row once everything is set up; each write is rolled back to this.
+-- Every row once everything is set up; each write is rolled back to this. scanned: every table
+-- the counts look in, empty ones included (a trigger may write into an empty table).
 create temp table settled as select * from pg_temp.rows_now();
 create index on settled (rel, tid);
+create temp table scanned as
+select c.oid::regclass as rel from pg_class c join pg_namespace n on n.oid = c.relnamespace
+ where n.nspname in ('public', 'private', 'auth', 'storage') and c.relkind = 'r';
 
 -- Who writes. Every signed-in actor has aal2: an attacker can turn on 2FA for their own account.
 create temp table actor (name text primary key, side text, role text, claims text);
@@ -180,7 +184,7 @@ begin
     execute v_sql;
     execute 'reset role';
     v_counting := true;
-    for v_rel in select distinct rel from settled loop
+    for v_rel in select rel from scanned loop
       execute format('select count(*) from victim v where v.rel = $1
                         and not exists (select 1 from only %s t where t.ctid = v.tid)', v_rel)
         using v_rel into v_n;
