@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the lock lint prototype (issue #53). Run: python3 -I scripts/dev/lock-lint/test.py
+"""Tests for the lock lint (issues #53, #54). Run: python3 -I scripts/ci/lock-lint/test.py
 
 pr42-files.sql is supabase/migrations/20261129000000_files.sql from PR #42 at ef46544, copied
 unchanged. Its 14 lock clauses are removed one at a time; each removal must give exactly one new
@@ -9,6 +9,7 @@ migration, not from the lint's output.
 import hashlib
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,9 @@ LINT = os.path.join(HERE, "lint.py")
 PR42 = os.path.join(HERE, "pr42-files.sql")
 EDGE = os.path.join(HERE, "edge-cases.sql")
 PR42_MD5 = "cfd6f061de1f26644b0b539f17c6a39b"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
+BASELINE = os.path.join(HERE, "baseline.txt")
+MIGRATIONS = os.path.join("supabase", "migrations")
 
 SU, RF, SA = "public.start_upload", "public.register_file", "public.set_approval"
 UB, LIVE = "private.upload_buckets", "private.upload_slot_live"
@@ -134,6 +138,78 @@ class Pr42(unittest.TestCase):
         locked = [int(m.group(1)) for m in re.finditer(r"^summary: \S+: reads=\d+ locked=(\d+) ", out, re.M)]
         self.assertTrue(locked, out + err)
         self.assertEqual(sum(locked), 14, out)
+
+
+def run_migrations(root, baseline):
+    """The lint as CI runs it: every migration in order, paths relative to the repository root."""
+    paths = sorted(os.path.join(MIGRATIONS, f) for f in os.listdir(os.path.join(root, MIGRATIONS))
+                   if f.endswith(".sql"))
+    p = subprocess.run([sys.executable, "-I", LINT, "--baseline", baseline, *paths], cwd=root,
+                       capture_output=True, text=True, timeout=60)
+    return p.returncode, p.stdout, p.stderr
+
+
+class Migrations(unittest.TestCase):
+    """The gate on the real migrations (issue #54): clean with the reviewed baseline, and a planted
+    missing lock, a stale baseline entry or a baseline entry with no reason each fail it."""
+
+    def copy_repo(self):
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp)
+        shutil.copytree(os.path.join(ROOT, MIGRATIONS), os.path.join(tmp, MIGRATIONS))
+        return tmp
+
+    def baseline_lines(self):
+        with open(BASELINE, encoding="utf-8") as f:
+            return f.read().split("\n")
+
+    def write(self, root, lines):
+        path = os.path.join(root, "baseline.txt")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("\n".join(lines))
+        return path
+
+    def test_main_migrations_pass_with_the_baseline(self):
+        code, out, err = run_migrations(ROOT, BASELINE)
+        self.assertEqual((code, out), (0, ""), out + err)
+
+    def test_planted_missing_lock_fails(self):
+        root = self.copy_repo()
+        d = os.path.join(root, MIGRATIONS)
+        # The last migration that defines create_invitation is the version the lint checks.
+        last = [f for f in sorted(os.listdir(d))
+                if "function public.create_invitation" in open(os.path.join(d, f), encoding="utf-8").read()][-1]
+        path = os.path.join(d, last)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        planted, n = re.subn(r"(from public\.workspaces w where w\.id = p_workspace_id) for no key update",
+                             r"\1", text, count=1)
+        self.assertEqual(n, 1)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(planted)
+        code, out, err = run_migrations(root, BASELINE)
+        self.assertEqual(code, 1, out + err)
+        lines = out.splitlines()
+        self.assertEqual(len(lines), 1, out)
+        self.assertRegex(lines[0], r": public\.create_invitation: unlocked-read: public\.workspaces$")
+
+    def test_stale_baseline_entry_fails(self):
+        root = self.copy_repo()
+        lines = self.baseline_lines() + [
+            "supabase/migrations/20261125010000_workspaces.sql:1: public.gone: unlocked-read: public.t  # was fixed"]
+        code, out, err = run_migrations(root, self.write(root, lines))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("baseline-stale", out)
+        self.assertIn("public.gone", out)
+
+    def test_baseline_entry_without_reason_fails(self):
+        root = self.copy_repo()
+        lines = self.baseline_lines()
+        i = next(i for i, line in enumerate(lines) if line.strip() and not line.startswith("#"))
+        lines[i] = lines[i].split("  #", 1)[0]
+        code, out, err = run_migrations(root, self.write(root, lines))
+        self.assertEqual(code, 1, out + err)
+        self.assertIn("baseline-reason", out)
 
 
 class EdgeCases(unittest.TestCase):
