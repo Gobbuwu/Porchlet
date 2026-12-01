@@ -1,4 +1,4 @@
--- The one rule for text people type (ADR 0037): private.valid_text(text, min, max, multiline).
+-- The one rule for text people type (ADR 0039): private.valid_text(text, min, max, multiline).
 -- No column uses it yet; later migrations add it to file names, approval comments and the names
 -- from M1 and M2. The expected refused code points come from scripts/dev/file-name-chars.py
 -- (Unicode 15.1), so a change to any class in the function changes a range below.
@@ -14,7 +14,7 @@ select is(
   'boolean i f {"search_path=\"\""}',
   'valid_text returns boolean, is immutable, runs as the caller (it reads no data) with search_path pinned to empty');
 select results_eq(
-  $$ select r.rolname::text from pg_roles r
+  $$ select r.rolname::text collate "default" from pg_roles r
       where r.rolname in ('anon', 'authenticated', 'service_role')
         and has_function_privilege(r.rolname, 'private.valid_text(text,integer,integer,boolean)', 'execute')
       order by 1 $$,
@@ -53,9 +53,12 @@ select c,
  where c not between 55296 and 57343;
 
 -- Code points as ranges in hex ("0001-001F 061C"), as the generator prints them.
+-- (lpad cuts longer text, so the width is at least 4, not exactly 4.)
+create function pg_temp.hex(c integer) returns text language sql as $$
+  select upper(lpad(to_hex(c), greatest(4, length(to_hex(c))), '0'));
+$$;
 create function pg_temp.ranges(cs integer[]) returns text language sql as $$
-  select coalesce(string_agg(case when lo = hi then upper(lpad(to_hex(lo), 4, '0'))
-                                  else upper(lpad(to_hex(lo), 4, '0')) || '-' || upper(lpad(to_hex(hi), 4, '0')) end,
+  select coalesce(string_agg(case when lo = hi then pg_temp.hex(lo) else pg_temp.hex(lo) || '-' || pg_temp.hex(hi) end,
                              ' ' order by lo), '')
     from (select min(c) lo, max(c) hi
             from (select c, c - row_number() over (order by c) g from unnest(cs) c) x group by g) r;
