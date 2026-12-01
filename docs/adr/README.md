@@ -33,7 +33,7 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0031](0031-keep-clear-unconfirmed-signup.md) | `clear_unconfirmed_signup` stays as a second layer after ADR 0027 | Accepted |
 | [0032](0032-port-check-fails-closed.md) | The Supabase port check fails closed | Accepted |
 | [0037](0037-form-answer-module.md) | One module owns the form answer, from a Server Action's outcome to the page | Accepted |
-| [0038](0038-catalog-gates-for-definer-and-writer-grants.md) | Catalog gates: every function definer with an empty search_path; everything a write-time expression uses is usable by its writers | Accepted |
+| [0038](0038-catalog-gates-for-definer-and-writer-grants.md) | Catalog gates: every function definer with an empty search_path; everything a write-time expression uses is usable by its writers | Accepted (amended by 0043) |
 | [0039](0039-one-text-rule.md) | One rule for text people type: `private.valid_text` | Accepted |
 | [0040](0040-security-fixes-skip-the-release-age-rule.md) | A security fix may take a release younger than 7 days, after a full diff review | Accepted |
 | [0041](0041-generated-policy-write-matrix.md) | A generated write matrix tests every UPDATE and DELETE in `public` as outsiders | Accepted |
