@@ -1,7 +1,7 @@
 -- Baseline checks that every later migration must keep passing.
 -- Covers: private.instance, private.rate_limit_hits, private.rate_limit_key
 begin;
-select plan(26);
+select plan(65);
 
 -- 1-3. Nothing in the API schemas is open by default.
 -- private is included as defence in depth (migration 20261124000000_private_rls.sql).
@@ -47,7 +47,7 @@ select is_empty(
           or (c.relkind = 'S' and has_sequence_privilege(r.rolname, c.oid, 'usage,select,update'))) $$,
   'anon and authenticated have no privileges on any table, view or sequence in private');
 
--- 6-11. private.instance: one row, no second row, no API access.
+-- 7-12. private.instance: one row, no second row, no API access.
 select has_table('private', 'instance', 'private.instance exists');
 select is((select count(*)::int from private.instance), 1, 'private.instance has exactly one row');
 select throws_ok($$ insert into private.instance default values $$, '23505', null,
@@ -59,7 +59,7 @@ select ok(not has_table_privilege('anon', 'private.instance', 'select,insert,upd
 select ok(not has_table_privilege('authenticated', 'private.instance', 'select,insert,update,delete'),
   'authenticated has no privileges on private.instance');
 
--- 12-16. Objects that later migrations create in public get no API grants by default.
+-- 13-17. Objects that later migrations create in public get no API grants by default.
 -- The probes are rolled back with the transaction.
 create table public.zz_default_privs_probe (id uuid primary key default gen_random_uuid());
 create function public.zz_default_privs_probe_fn() returns int language sql as 'select 1';
@@ -75,12 +75,12 @@ select ok(not has_function_privilege('authenticated', 'public.zz_default_privs_p
 select is(current_user::text, 'postgres',
   'tests run as postgres, the role whose default privileges the migration changes');
 
--- 17. pgTAP still works after switching to an API role (M2's policy tests rely on this).
+-- 18. pgTAP still works after switching to an API role (M2's policy tests rely on this).
 set local role authenticated;
 select ok(true, 'pgTAP functions run as authenticated');
 reset role;
 
--- 18-25. RLS on private tables, with no policies, is a lock behind the missing grants.
+-- 19-26. RLS on private tables, with no policies, is a lock behind the missing grants.
 -- No policy may exist: a policy here would open rows to whoever a later grant reaches.
 select is_empty(
   $$ select schemaname || '.' || tablename || ' ' || policyname from pg_policies where schemaname = 'private' $$,
@@ -117,6 +117,492 @@ select throws_ok($$ insert into private.rate_limit_hits (bucket) values ('forged
   'with a mistaken grant, authenticated still cannot insert into private.rate_limit_hits');
 select is_empty($$ update private.instance set setup_completed_at = now() returning id $$,
   'with a mistaken grant, authenticated still cannot update private.instance');
+reset role;
+
+-- 27-29. Catalog gates (issue #50, bug class 5): checked over the whole catalog, not per-file
+-- lists, so a function or table a later migration adds is checked without being named. Tests 30
+-- onwards plant mistakes and show each gate reports what it is meant to catch. The gates must see
+-- only migration objects, so first undo the probes and the simulated grants above.
+drop table public.zz_default_privs_probe;
+drop function public.zz_default_privs_probe_fn();
+revoke select, insert, update, delete on private.instance, private.rate_limit_hits, private.rate_limit_key
+  from authenticated;
+
+-- Gate A: every function in public and private is security definer with search_path = '', or is
+-- on this allowlist of reviewed security invoker functions (which still need search_path = '').
+-- Each entry names the function as schema.name(argument types) and says why it must run as the
+-- caller. Left out: extension members, functions Postgres generates for a type (range and
+-- multirange constructors), and aggregates, which can be neither security definer nor SET a
+-- search_path (their support functions are checked like any other function).
+create temp table invoker_allowlist (signature text primary key, reason text);
+insert into invoker_allowlist (signature, reason) values
+  ('private.valid_text(p text, p_min integer, p_max integer, p_multiline boolean)',
+   'reads no data, so running as its owner would add rights and nothing else (ADR 0039)');
+
+create temp view definer_gaps (fn, problem) as
+with fns as (
+  select p.oid, p.prosecdef, p.proconfig,
+         format('%I.%I(%s)', n.nspname, p.proname, pg_get_function_identity_arguments(p.oid)) as fn
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname in ('public', 'private') and p.prokind <> 'a'
+     and not exists (select 1 from pg_depend d
+                      where d.classid = 'pg_proc'::regclass and d.objid = p.oid and d.deptype in ('e', 'i')))
+select fn, 'security invoker and not on the allowlist'
+  from fns where not prosecdef and fn not in (select signature from invoker_allowlist)
+union all
+select fn, case when exists (select 1 from unnest(proconfig) s where s like 'search_path=%')
+                then 'search_path is not empty' else 'search_path is not set' end
+  from fns where not ('search_path=""' = any (coalesce(proconfig, '{}')));
+
+create temp view allowlist_gaps (signature, problem) as
+select signature, 'no security invoker function in public or private has this signature'
+  from invoker_allowlist a
+ where not exists (select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+                    where n.nspname in ('public', 'private') and not p.prosecdef
+                      and format('%I.%I(%s)', n.nspname, p.proname,
+                                 pg_get_function_identity_arguments(p.oid)) = a.signature)
+union all
+select signature, 'no reason given' from invoker_allowlist where coalesce(btrim(reason), '') = '';
+
+-- Gate B: Postgres runs some expressions on a table with the privileges of the role writing it,
+-- so that role needs execute on every function (and operator function) they call, usage on every
+-- sequence they take values from, and, for a policy, select on every other table it reads.
+-- Measured on PostgreSQL 17 (M3.md section 10, and tests 33 to 65): check constraints, column
+-- defaults, generated columns, index expressions, trigger WHEN clauses, domain checks, domain
+-- defaults, rule actions (functions only; a rule's table writes use the owner's grants) and
+-- policies check the writer's grants; a trigger's own function does not. Which writes run which
+-- expression:
+--   * a write through a partition or inheritance parent runs the child's checks, generated
+--     columns, indexes and triggers, but not its column defaults, rules or policies;
+--   * a domain default runs only for a column whose own type is the domain (or a domain over
+--     it, nearest default first) and that has no default of its own;
+--   * a trigger's WHEN clause runs for the events the trigger fires on;
+--   * a policy applies to the roles it names (or all) and roles that inherit them, except BYPASSRLS
+--     roles and the table owner (and roles inheriting it) unless the table forces RLS, and only for
+--     its command (select policies also guard UPDATE,
+--     DELETE and INSERT ... RETURNING, so any privilege counts for them).
+-- Each row is one table, one expression, one object it uses and one role that can make it run
+-- but cannot use that object.
+create temp view writer_gaps (tbl, expr, obj, role) as
+with recursive
+roles as (select oid, rolname, rolbypassrls from pg_roles where not rolsuper and rolname !~ '^pg_'),
+tables as (
+  select c.oid, c.relowner, c.relforcerowsecurity, format('%I.%I', n.nspname, c.relname) as tbl
+    from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p')),
+-- A table and its partition or inheritance parents.
+ancestors (relid, anc) as (
+  select oid, oid from tables
+  union
+  select a.relid, i.inhparent from ancestors a join pg_inherits i on i.inhrelid = a.anc),
+-- The types a column's values pass through: its own type, then each domain's base type, each
+-- array's element type, each range's subtype and each composite type's attribute types. top: the
+-- type is the column's own type or a domain base of it; shadowed: a domain nearer the column has
+-- its own default.
+col_types (relid, colnum, typid, top, shadowed) as (
+  select a.attrelid, a.attnum, a.atttypid, true, false
+    from pg_attribute a join tables t on t.oid = a.attrelid
+   where a.attnum > 0 and not a.attisdropped
+  union
+  select ct.relid, ct.colnum, nxt.typid, ct.top and nxt.is_base,
+         ct.shadowed or (ty.typtype = 'd' and ty.typdefaultbin is not null)
+    from col_types ct join pg_type ty on ty.oid = ct.typid
+         cross join lateral (
+           select ty.typbasetype, true where ty.typtype = 'd'
+           union all select ty.typelem, false where ty.typcategory = 'A' and ty.typelem <> 0
+           union all select r.rngsubtype, false from pg_range r where ty.oid in (r.rngtypid, r.rngmultitypid)
+           union all select ca.atttypid, false from pg_attribute ca
+                      where ty.typtype = 'c' and ca.attrelid = ty.typrelid and ca.attnum > 0
+                        and not ca.attisdropped) nxt (typid, is_base)),
+-- Each expression that runs as the writer, with the table it guards. cmd lists the privileges
+-- that make it run: a insert, w update, d delete, t truncate; r or * any.
+-- via_parent: writers of a parent run it too. skip_fn: the trigger's own function, which runs
+-- without an execute check. policy: the pg_policy row, for the policy rules above.
+exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
+  select c.conrelid, format('check constraint %I', c.conname), 'pg_constraint'::regclass, c.oid, 'aw', true,
+         0::oid, null::oid
+    from pg_constraint c where c.contype = 'c' and c.conrelid in (select oid from tables)
+  union all
+  select d.adrelid,
+         format('%s of column %I', case when a.attgenerated <> '' then 'generated expression' else 'default' end,
+                a.attname),
+         'pg_attrdef'::regclass, d.oid, 'aw', a.attgenerated <> '', 0::oid, null::oid
+    from pg_attrdef d join pg_attribute a on a.attrelid = d.adrelid and a.attnum = d.adnum
+   where d.adrelid in (select oid from tables)
+  union all
+  select i.indrelid, format('index %I', ic.relname), 'pg_class'::regclass, i.indexrelid, 'aw', true, 0::oid,
+         null::oid
+    from pg_index i join pg_class ic on ic.oid = i.indexrelid where i.indrelid in (select oid from tables)
+  union all
+  select tg.tgrelid, format('WHEN clause of trigger %I', tg.tgname), 'pg_trigger'::regclass, tg.oid,
+         case when tg.tgtype & 4 <> 0 then 'a' else '' end || case when tg.tgtype & 8 <> 0 then 'd' else '' end
+         || case when tg.tgtype & 16 <> 0 then 'w' else '' end || case when tg.tgtype & 32 <> 0 then 't' else '' end,
+         true,
+         tg.tgfoid, null::oid
+    from pg_trigger tg where not tg.tgisinternal and tg.tgrelid in (select oid from tables)
+  union all
+  select rw.ev_class, format('rule %I', rw.rulename), 'pg_rewrite'::regclass, rw.oid,
+         case rw.ev_type when '2' then 'w' when '3' then 'a' when '4' then 'd' else 'r' end, false, 0::oid,
+         null::oid
+    from pg_rewrite rw where rw.rulename <> '_RETURN' and rw.ev_class in (select oid from tables)
+  union all
+  select ct.relid, format('check constraint %I of domain %s on column %I', dc.conname, dc.contypid::regtype, a.attname),
+         'pg_constraint'::regclass, dc.oid, 'aw', true, 0::oid, null::oid
+    from col_types ct join pg_constraint dc on dc.contypid = ct.typid and dc.contype = 'c'
+         join pg_attribute a on a.attrelid = ct.relid and a.attnum = ct.colnum
+  union all
+  select ct.relid, format('default of domain %s on column %I', ct.typid::regtype, a.attname), 'pg_type'::regclass,
+         ct.typid, 'aw', false, 0::oid, null::oid
+    from col_types ct join pg_type ty on ty.oid = ct.typid
+         join pg_attribute a on a.attrelid = ct.relid and a.attnum = ct.colnum
+   where ct.top and not ct.shadowed and ty.typtype = 'd' and ty.typdefaultbin is not null
+     and not exists (select 1 from pg_attrdef d where d.adrelid = ct.relid and d.adnum = ct.colnum)
+  union all
+  select pl.polrelid, format('policy %I', pl.polname), 'pg_policy'::regclass, pl.oid, pl.polcmd::text, false,
+         0::oid, pl.oid
+    from pg_policy pl where pl.polrelid in (select oid from tables)),
+-- What each expression uses: functions, the functions behind operators, sequences, and (for
+-- policies only) the other tables, and columns of them, that it reads.
+uses (relid, cmd, via_parent, policy, expr, kind, ref, sub) as (
+  select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'function', d.refobjid, 0
+    from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
+   where d.refclassid = 'pg_proc'::regclass and d.refobjid <> e.skip_fn
+  union all
+  select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'function', o.oprcode::oid, 0
+    from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
+         join pg_operator o on d.refclassid = 'pg_operator'::regclass and o.oid = d.refobjid
+  union all
+  select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'sequence', d.refobjid, 0
+    from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
+         join pg_class s on d.refclassid = 'pg_class'::regclass and s.oid = d.refobjid and s.relkind = 'S'
+  union all
+  select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'relation', d.refobjid, d.refobjsubid
+    from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
+         join pg_class rc on d.refclassid = 'pg_class'::regclass and rc.oid = d.refobjid
+   where e.policy is not null and d.deptype = 'n' and d.refobjid <> e.relid
+     and rc.relkind in ('r', 'p', 'v', 'm', 'f'))
+select t.tbl, u.expr,
+       case when u.kind = 'function' then format('function %s', u.ref::regprocedure)
+            when u.kind = 'sequence' then format('sequence %s', u.ref::regclass)
+            when u.sub = 0 then format('relation %s', u.ref::regclass)
+            else format('column %I of %s', (select attname from pg_attribute
+                                              where attrelid = u.ref and attnum = u.sub), u.ref::regclass) end,
+       r.rolname
+  from uses u join tables t on t.oid = u.relid
+       left join pg_policy pl on pl.oid = u.policy
+       cross join roles r
+ where case u.kind
+         when 'function' then not has_function_privilege(r.oid, u.ref, 'execute')
+         when 'sequence' then not has_sequence_privilege(r.oid, u.ref, 'usage,update')
+         else case when u.sub = 0 then not has_any_column_privilege(r.oid, u.ref, 'select')
+                   else not has_column_privilege(r.oid, u.ref, u.sub::smallint, 'select') end end
+   and exists (select 1 from ancestors an
+                where an.relid = u.relid and (u.via_parent or an.anc = u.relid)
+                  and ((u.cmd ~ 'a' and has_any_column_privilege(r.oid, an.anc, 'insert'))
+                       or (u.cmd ~ 'w' and has_any_column_privilege(r.oid, an.anc, 'update'))
+                       or (u.cmd ~ 'd' and has_table_privilege(r.oid, an.anc, 'delete'))
+                       or (u.cmd ~ 't' and has_table_privilege(r.oid, an.anc, 'truncate'))
+                       or (u.cmd ~ '[r*]' and (has_any_column_privilege(r.oid, an.anc, 'select,insert,update')
+                                               or has_table_privilege(r.oid, an.anc, 'delete')))))
+   and (pl.oid is null
+        or (not r.rolbypassrls
+            and (not pg_has_role(r.oid, t.relowner, 'usage') or t.relforcerowsecurity)
+            and (0::oid = any (pl.polroles)
+                 or exists (select 1 from unnest(pl.polroles) pr where pg_has_role(r.oid, pr, 'usage')))));
+
+select is_empty($$ select fn || ': ' || problem from definer_gaps $$,
+  'every function in public and private is security definer with search_path = '''' (or on the invoker allowlist)');
+select is_empty($$ select signature || ': ' || problem from allowlist_gaps $$,
+  'every invoker allowlist entry names an invoker function in public or private and gives a reason');
+select is_empty($$ select format('%s: %s uses %s, but %s can make it run and cannot use that', tbl, expr, obj, role)
+                     from writer_gaps $$,
+  'everything a write-time expression, rule or policy uses is usable by every role that makes it run');
+
+-- 30-65. The gates catch planted mistakes (rolled back with the transaction). Each planted write
+-- also runs as the role the gate names, to show the gap is real: the write fails with
+-- "permission denied" for the function or sequence, or succeeds where the gate reports nothing.
+-- Gate A plants: an invoker function, a non-empty search_path, no search_path, an allowlisted
+-- invoker function (passes), three bad allowlist entries, and objects gate A leaves out: a range
+-- type's generated constructors and an aggregate.
+create function public.zz_gate_invoker() returns int language sql set search_path = '' as 'select 1';
+create function private.zz_gate_path() returns int language sql security definer set search_path = public
+  as 'select 1';
+create function private.zz_gate_nopath() returns int language sql security definer as 'select 1';
+create function public.zz_gate_allowed() returns int language sql set search_path = '' as 'select 1';
+create type public.zz_gate_ar as range (subtype = int4);
+create aggregate public.zz_gate_agg(int) (sfunc = int4pl, stype = int);
+insert into invoker_allowlist (signature, reason) values
+  ('public.zz_gate_allowed()', 'planted: an allowlisted invoker function passes'),
+  ('public.zz_gate_gone()', 'planted: names no function'),
+  ('private.zz_gate_path()', 'planted: names a security definer function'),
+  ('public.zz_gate_invoker()', ' ');
+
+select set_eq($$ select fn, problem from definer_gaps where fn like '%zz\_gate%' $$,
+  $$ values ('private.zz_gate_path()', 'search_path is not empty'),
+            ('private.zz_gate_nopath()', 'search_path is not set') $$,
+  'gate A reports definer functions with a non-empty or unset search_path, and skips allowlisted invokers, range constructors and aggregates');
+select set_eq($$ select signature, problem from allowlist_gaps where signature like '%zz\_gate%' $$,
+  $$ values ('public.zz_gate_gone()', 'no security invoker function in public or private has this signature'),
+            ('private.zz_gate_path()', 'no security invoker function in public or private has this signature'),
+            ('public.zz_gate_invoker()', 'no reason given') $$,
+  'gate A reports allowlist entries for missing or definer functions, and entries with no reason');
+delete from invoker_allowlist where signature = 'public.zz_gate_invoker()';
+select set_eq($$ select fn, problem from definer_gaps where fn = 'public.zz_gate_invoker()' $$,
+  $$ values ('public.zz_gate_invoker()', 'security invoker and not on the allowlist') $$,
+  'gate A reports an invoker function that is not on the allowlist');
+
+-- Gate B plants: private functions that service_role and authenticated cannot execute (private
+-- has no default grants, the trap behind bug class 5), one they can, and one table per kind of
+-- expression, writable by service_role.
+create function private.zz_gate_bool(int) returns boolean language sql immutable security definer
+  set search_path = '' as 'select true';
+create function private.zz_gate_int(int) returns int language sql immutable security definer
+  set search_path = '' as 'select $1';
+create function private.zz_gate_cmp(int, int) returns boolean language sql immutable security definer
+  set search_path = '' as 'select true';
+create function private.zz_gate_trg() returns trigger language plpgsql security definer
+  set search_path = '' as 'begin return new; end';
+create function private.zz_gate_ok(int) returns boolean language sql immutable security definer
+  set search_path = '' as 'select true';
+revoke all on function private.zz_gate_bool(int), private.zz_gate_int(int), private.zz_gate_cmp(int, int),
+  private.zz_gate_trg(), private.zz_gate_ok(int) from public, anon, authenticated, service_role;
+grant execute on function private.zz_gate_ok(int) to authenticated, service_role;
+create operator public.<<< (function = private.zz_gate_cmp, leftarg = int, rightarg = int);
+create sequence public.zz_gate_seq;
+revoke all on sequence public.zz_gate_seq from public, anon, authenticated, service_role;
+create domain public.zz_gate_d as int check (private.zz_gate_bool(value));
+create domain public.zz_gate_d2 as public.zz_gate_d;
+create domain public.zz_gate_dd as int default private.zz_gate_int(1);
+create domain public.zz_gate_dd2 as public.zz_gate_dd default 5;
+create type public.zz_gate_c as (x public.zz_gate_d);
+create type public.zz_gate_r as range (subtype = public.zz_gate_d);
+
+create table public.zz_gate_chk (a int check (private.zz_gate_bool(a)));
+create table public.zz_gate_def (a int default private.zz_gate_int(1));
+create table public.zz_gate_gen (a int, b int generated always as (private.zz_gate_int(a)) stored);
+create table public.zz_gate_idx (a int);
+create index zz_gate_idx_a on public.zz_gate_idx (private.zz_gate_int(a));
+create table public.zz_gate_dom (a public.zz_gate_d2);
+create table public.zz_gate_arr (a public.zz_gate_d[]);
+create table public.zz_gate_comp (a public.zz_gate_c);
+create table public.zz_gate_rng (a public.zz_gate_r);
+create table public.zz_gate_op (a int check (a <<< 5));
+create table public.zz_gate_seqt (a int default nextval('public.zz_gate_seq'));
+create table public.zz_gate_when (a int);
+create trigger zz_gate_when_t before insert on public.zz_gate_when for each row
+  when (private.zz_gate_bool(new.a)) execute function private.zz_gate_trg();
+create table public.zz_gate_trgfn (a int);
+create trigger zz_gate_trgfn_t before insert on public.zz_gate_trgfn for each row
+  execute function private.zz_gate_trg();
+create table public.zz_gate_wdel (a int);
+create trigger zz_gate_wdel_t before delete on public.zz_gate_wdel for each row
+  when (private.zz_gate_bool(old.a)) execute function private.zz_gate_trg();
+insert into public.zz_gate_wdel values (1);
+create table public.zz_gate_wupd (a int);
+create trigger zz_gate_wupd_t before update on public.zz_gate_wupd for each row
+  when (private.zz_gate_bool(new.a)) execute function private.zz_gate_trg();
+create table public.zz_gate_ok (a int check (private.zz_gate_ok(a)));
+create table public.zz_gate_part (a int) partition by list (a);
+create table public.zz_gate_part_1 partition of public.zz_gate_part (check (private.zz_gate_bool(a)))
+  for values in (1);
+revoke all on public.zz_gate_part_1 from public, anon, authenticated, service_role;
+create table public.zz_gate_ddef (a public.zz_gate_dd);
+create table public.zz_gate_ddown (a public.zz_gate_dd default 0);
+create table public.zz_gate_ddsh (a public.zz_gate_dd2);
+create table public.zz_gate_ddarr (a public.zz_gate_dd[], b int);
+create table public.zz_gate_pdef (a int, b int) partition by list (a);
+create table public.zz_gate_pdef_1 partition of public.zz_gate_pdef (b default private.zz_gate_int(1))
+  for values in (1);
+revoke all on public.zz_gate_pdef_1 from public, anon, authenticated, service_role;
+create table public.zz_gate_log (a int);
+revoke all on public.zz_gate_log from public, anon, authenticated, service_role;
+create table public.zz_gate_rule (a int);
+create rule zz_gate_rule_r as on insert to public.zz_gate_rule
+  do also insert into public.zz_gate_log values (private.zz_gate_int(new.a));
+create table public.zz_gate_pol (a int);
+create policy zz_gate_pol_ins on public.zz_gate_pol for insert to authenticated
+  with check (private.zz_gate_bool(a));
+create table public.zz_gate_psel (a int);
+create policy zz_gate_psel_p on public.zz_gate_psel for select to public using (private.zz_gate_bool(a));
+create table public.zz_gate_pupd (a int);
+create policy zz_gate_pupd_p on public.zz_gate_pupd for update to public using (private.zz_gate_bool(a));
+create table public.zz_gate_pdel (a int);
+create policy zz_gate_pdel_p on public.zz_gate_pdel for delete to public using (private.zz_gate_bool(a));
+create table public.zz_gate_pall (a int);
+create policy zz_gate_pall_p on public.zz_gate_pall for all to public using (private.zz_gate_bool(a));
+create table public.zz_gate_pmis (a int);
+create policy zz_gate_pmis_p on public.zz_gate_pmis for update to public using (private.zz_gate_bool(a));
+create table public.zz_gate_secret (a int);
+revoke all on public.zz_gate_secret from public, anon, authenticated, service_role;
+create table public.zz_gate_pread (a int);
+create policy zz_gate_pread_p on public.zz_gate_pread for insert to authenticated
+  with check (exists (select 1 from public.zz_gate_secret s where s.a = zz_gate_pread.a));
+create table public.zz_gate_pown (a int);
+create policy zz_gate_pown_p on public.zz_gate_pown for insert to public with check (private.zz_gate_bool(a));
+create table public.zz_gate_pfrc (a int);
+create policy zz_gate_pfrc_p on public.zz_gate_pfrc for insert to public with check (private.zz_gate_bool(a));
+alter table public.zz_gate_pfrc force row level security;
+create table public.zz_gate_pinh (a int);
+create policy zz_gate_pinh_p on public.zz_gate_pinh for insert to public with check (private.zz_gate_bool(a));
+insert into public.zz_gate_psel values (1);
+insert into public.zz_gate_pupd values (1);
+insert into public.zz_gate_pdel values (1);
+revoke all on public.zz_gate_chk, public.zz_gate_def, public.zz_gate_gen, public.zz_gate_idx,
+  public.zz_gate_dom, public.zz_gate_arr, public.zz_gate_op, public.zz_gate_seqt, public.zz_gate_when,
+  public.zz_gate_trgfn, public.zz_gate_ok, public.zz_gate_pol, public.zz_gate_part, public.zz_gate_comp,
+  public.zz_gate_rng, public.zz_gate_ddef, public.zz_gate_ddown, public.zz_gate_ddsh, public.zz_gate_ddarr,
+  public.zz_gate_pdef, public.zz_gate_rule, public.zz_gate_psel, public.zz_gate_pupd, public.zz_gate_pdel,
+  public.zz_gate_pall, public.zz_gate_pmis, public.zz_gate_pread, public.zz_gate_pown, public.zz_gate_pfrc,
+  public.zz_gate_pinh, public.zz_gate_wdel, public.zz_gate_wupd from public, anon, authenticated, service_role;
+alter table public.zz_gate_pol enable row level security;
+alter table public.zz_gate_psel enable row level security;
+alter table public.zz_gate_pupd enable row level security;
+alter table public.zz_gate_pdel enable row level security;
+alter table public.zz_gate_pall enable row level security;
+alter table public.zz_gate_pmis enable row level security;
+alter table public.zz_gate_pread enable row level security;
+alter table public.zz_gate_pown enable row level security;
+alter table public.zz_gate_pfrc enable row level security;
+alter table public.zz_gate_pinh enable row level security;
+-- The table owner is exempt from its policies unless the table forces RLS (postgres, the usual
+-- owner, also has BYPASSRLS, so these two belong to authenticated).
+-- (a new owner needs create on the schema; the grant is taken back at once)
+grant create on schema public to authenticated;
+alter table public.zz_gate_pown owner to authenticated;
+alter table public.zz_gate_pfrc owner to authenticated;
+revoke create on schema public from authenticated;
+-- Roles (rolled back): zz_gate_heir inherits the owner of zz_gate_pinh, so it skips that table's
+-- policy; zz_gate_noinh is a NOINHERIT member of authenticated, so zz_gate_pol's policy (to
+-- authenticated) never applies to it. postgres joins both to SET ROLE to them.
+create role zz_gate_owner nologin;
+create role zz_gate_heir nologin inherit in role zz_gate_owner;
+create role zz_gate_noinh nologin noinherit in role authenticated;
+grant zz_gate_owner, zz_gate_heir, zz_gate_noinh to postgres;
+grant create, usage on schema public to zz_gate_owner;
+grant usage on schema public, extensions to zz_gate_heir, zz_gate_noinh;  -- extensions holds pgTAP
+alter table public.zz_gate_pinh owner to zz_gate_owner;
+revoke create on schema public from zz_gate_owner;
+grant insert on public.zz_gate_chk, public.zz_gate_def, public.zz_gate_gen, public.zz_gate_idx,
+  public.zz_gate_dom, public.zz_gate_arr, public.zz_gate_op, public.zz_gate_seqt, public.zz_gate_when,
+  public.zz_gate_trgfn, public.zz_gate_ok, public.zz_gate_pol, public.zz_gate_part, public.zz_gate_comp,
+  public.zz_gate_rng, public.zz_gate_ddef, public.zz_gate_ddown, public.zz_gate_ddsh, public.zz_gate_ddarr,
+  public.zz_gate_pdef, public.zz_gate_rule, public.zz_gate_wupd to service_role;
+grant delete on public.zz_gate_wdel to service_role;
+grant insert on public.zz_gate_pol to zz_gate_noinh;
+grant insert on public.zz_gate_pol, public.zz_gate_pread to authenticated;
+grant select on public.zz_gate_psel, public.zz_gate_pall, public.zz_gate_pmis to authenticated, service_role;
+grant update on public.zz_gate_pupd to authenticated, service_role;
+grant delete on public.zz_gate_pdel to authenticated, service_role;
+
+select set_eq($$ select tbl, expr, obj, role from writer_gaps where tbl like 'public.zz\_gate%' $$,
+  $$ values
+    ('public.zz_gate_chk', 'check constraint zz_gate_chk_a_check', 'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_def', 'default of column a', 'function private.zz_gate_int(integer)', 'service_role'),
+    ('public.zz_gate_gen', 'generated expression of column b', 'function private.zz_gate_int(integer)', 'service_role'),
+    ('public.zz_gate_idx', 'index zz_gate_idx_a', 'function private.zz_gate_int(integer)', 'service_role'),
+    ('public.zz_gate_dom', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
+       'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_arr', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
+       'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_comp', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
+       'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_rng', 'check constraint zz_gate_d_check of domain zz_gate_d on column a',
+       'function private.zz_gate_bool(integer)', 'service_role'),
+    ('public.zz_gate_op', 'check constraint zz_gate_op_a_check', 'function private.zz_gate_cmp(integer,integer)',
+       'service_role'),
+    ('public.zz_gate_seqt', 'default of column a', 'sequence zz_gate_seq', 'service_role'),
+    ('public.zz_gate_when', 'WHEN clause of trigger zz_gate_when_t', 'function private.zz_gate_bool(integer)',
+       'service_role'),
+    ('public.zz_gate_part_1', 'check constraint zz_gate_part_1_a_check', 'function private.zz_gate_bool(integer)',
+       'service_role'),
+    ('public.zz_gate_wdel', 'WHEN clause of trigger zz_gate_wdel_t', 'function private.zz_gate_bool(integer)',
+       'service_role'),
+    ('public.zz_gate_ddef', 'default of domain zz_gate_dd on column a', 'function private.zz_gate_int(integer)',
+       'service_role'),
+    ('public.zz_gate_rule', 'rule zz_gate_rule_r', 'function private.zz_gate_int(integer)', 'service_role'),
+    ('public.zz_gate_pol', 'policy zz_gate_pol_ins', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_psel', 'policy zz_gate_psel_p', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_pupd', 'policy zz_gate_pupd_p', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_pdel', 'policy zz_gate_pdel_p', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_pall', 'policy zz_gate_pall_p', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_pread', 'policy zz_gate_pread_p', 'column a of zz_gate_secret', 'authenticated'),
+    ('public.zz_gate_pfrc', 'policy zz_gate_pfrc_p', 'function private.zz_gate_bool(integer)', 'authenticated') $$,
+  'gate B reports each planted expression whose function, sequence or table a writer cannot use, and no other');
+
+set local role service_role;
+select throws_ok($$ insert into public.zz_gate_chk values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a check constraint runs with the writer''s execute grant');
+select throws_ok($$ insert into public.zz_gate_def default values $$, '42501',
+  'permission denied for function zz_gate_int', 'a column default runs with the writer''s execute grant');
+select throws_ok($$ insert into public.zz_gate_gen (a) values (1) $$, '42501',
+  'permission denied for function zz_gate_int', 'a generated column runs with the writer''s execute grant');
+select throws_ok($$ insert into public.zz_gate_idx values (1) $$, '42501',
+  'permission denied for function zz_gate_int', 'an index expression runs with the writer''s execute grant');
+select throws_ok($$ insert into public.zz_gate_dom values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a domain check (domain over domain) runs with the writer''s grant');
+select throws_ok($$ insert into public.zz_gate_arr values (array[1]) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a domain check on array elements runs with the writer''s grant');
+select throws_ok($$ insert into public.zz_gate_comp values (row(1)) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a domain check inside a composite runs with the writer''s grant');
+select throws_ok($$ insert into public.zz_gate_rng values (public.zz_gate_r(1, 2)) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a domain check on range bounds runs with the writer''s grant');
+select throws_ok($$ insert into public.zz_gate_op values (1) $$, '42501',
+  'permission denied for function zz_gate_cmp', 'an operator''s function runs with the writer''s execute grant');
+select throws_ok($$ insert into public.zz_gate_seqt default values $$, '42501',
+  'permission denied for sequence zz_gate_seq', 'a nextval default needs the writer''s usage on the sequence');
+select throws_ok($$ insert into public.zz_gate_when values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a trigger WHEN clause runs with the writer''s execute grant');
+select throws_ok($$ insert into public.zz_gate_part values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a partition''s check runs with the grant of a writer of its parent');
+select throws_ok($$ delete from public.zz_gate_wdel $$, '42501',
+  'permission denied for function zz_gate_bool', 'a delete trigger''s WHEN clause runs with the deleter''s grant');
+select lives_ok($$ insert into public.zz_gate_wupd values (1) $$,
+  'an update trigger''s WHEN clause does not run on insert');
+select lives_ok($$ insert into public.zz_gate_trgfn values (1) $$,
+  'a trigger''s own function runs without the writer''s execute grant (so gate B skips it)');
+select lives_ok($$ insert into public.zz_gate_ok values (1) $$,
+  'a granted check constraint function lets the write through (gate B reports nothing for it)');
+select throws_ok($$ insert into public.zz_gate_ddef default values $$, '42501',
+  'permission denied for function zz_gate_int', 'a domain default runs with the writer''s execute grant');
+select lives_ok($$ insert into public.zz_gate_ddown default values;
+                   insert into public.zz_gate_ddsh default values;
+                   insert into public.zz_gate_ddarr (b) values (1) $$,
+  'a domain default does not run under a column default, a nearer domain default or an array');
+select lives_ok($$ insert into public.zz_gate_pdef (a) values (1) $$,
+  'a partition''s own column default does not run for a write through its parent');
+select throws_ok($$ insert into public.zz_gate_rule values (1) $$, '42501',
+  'permission denied for function zz_gate_int', 'a rule action runs with the writer''s execute grant');
+select lives_ok($$ select * from public.zz_gate_psel $$,
+  'policies do not apply to service_role (BYPASSRLS), so gate B skips it');
+reset role;
+set local role authenticated;
+select throws_ok($$ insert into public.zz_gate_pol values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'an insert policy runs with the writer''s execute grant');
+select throws_ok($$ select * from public.zz_gate_psel $$, '42501',
+  'permission denied for function zz_gate_bool', 'a select policy runs with the reader''s execute grant');
+select throws_ok($$ update public.zz_gate_pupd set a = 2 $$, '42501',
+  'permission denied for function zz_gate_bool', 'an update policy runs with the writer''s execute grant');
+select throws_ok($$ delete from public.zz_gate_pdel $$, '42501',
+  'permission denied for function zz_gate_bool', 'a delete policy runs with the writer''s execute grant');
+select throws_ok($$ select * from public.zz_gate_pall $$, '42501',
+  'permission denied for function zz_gate_bool', 'a policy for all commands runs with the reader''s execute grant');
+select lives_ok($$ select * from public.zz_gate_pmis $$,
+  'an update policy does not run for a role that can only select');
+select throws_ok($$ insert into public.zz_gate_pread values (1) $$, '42501',
+  'permission denied for table zz_gate_secret', 'a policy reads other tables with the writer''s grants');
+select lives_ok($$ insert into public.zz_gate_pown values (1) $$,
+  'the table owner skips its policies when RLS is not forced');
+select throws_ok($$ insert into public.zz_gate_pfrc values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'the table owner runs its policies when RLS is forced');
+reset role;
+set local role zz_gate_heir;
+select lives_ok($$ insert into public.zz_gate_pinh values (1) $$,
+  'a role inheriting the table owner skips its policies when RLS is not forced');
+reset role;
+set local role zz_gate_noinh;
+select throws_ok($$ insert into public.zz_gate_pol values (1) $$, '42501',
+  'new row violates row-level security policy for table "zz_gate_pol"',
+  'a policy to authenticated does not run for a NOINHERIT member (no policy applies, so RLS refuses the row)');
 reset role;
 
 select * from finish();
