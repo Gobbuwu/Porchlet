@@ -1,7 +1,7 @@
 -- Baseline checks that every later migration must keep passing.
 -- Covers: private.instance, private.rate_limit_hits, private.rate_limit_key
 begin;
-select plan(65);
+select plan(87);
 
 -- 1-3. Nothing in the API schemas is open by default.
 -- private is included as defence in depth (migration 20261124000000_private_rls.sql).
@@ -181,6 +181,16 @@ select signature, 'no reason given' from invoker_allowlist where coalesce(btrim(
 --     roles and the table owner (and roles inheriting it) unless the table forces RLS, and only for
 --     its command (select policies also guard UPDATE,
 --     DELETE and INSERT ... RETURNING, so any privilege counts for them).
+-- Views are checked like tables: a view's query and its column defaults run as the role using the
+-- view, and a security_invoker view also reads its relations with that role's grants (tests 66
+-- to 87). A view's query runs for SELECT, UPDATE and DELETE, and for INSERT only under a check
+-- option; an INSERT is counted too when another view reads this one (a cascaded check option
+-- there would run this query), which may over-report, failing closed (ADR 0043).
+-- A write that reaches a table with another role's table privileges would run that table's
+-- expressions as a writer this gate does not count: a view without security_invoker writes its
+-- base table with the view owner's privileges, and a rule's actions with the rule owner's.
+-- write_route_gaps (below) fails on both, so a writer of a table always holds a privilege on it
+-- or on a parent (ADR 0043).
 -- Each row is one table, one expression, one object it uses and one role that can make it run
 -- but cannot use that object.
 create temp view writer_gaps (tbl, expr, obj, role) as
@@ -189,7 +199,7 @@ roles as (select oid, rolname, rolbypassrls from pg_roles where not rolsuper and
 tables as (
   select c.oid, c.relowner, c.relforcerowsecurity, format('%I.%I', n.nspname, c.relname) as tbl
     from pg_class c join pg_namespace n on n.oid = c.relnamespace
-   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p')),
+   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'v')),
 -- A table and its partition or inheritance parents.
 ancestors (relid, anc) as (
   select oid, oid from tables
@@ -215,7 +225,7 @@ col_types (relid, colnum, typid, top, shadowed) as (
                       where ty.typtype = 'c' and ca.attrelid = ty.typrelid and ca.attnum > 0
                         and not ca.attisdropped) nxt (typid, is_base)),
 -- Each expression that runs as the writer, with the table it guards. cmd lists the privileges
--- that make it run: a insert, w update, d delete, t truncate; r or * any.
+-- that make it run: s select, a insert, w update, d delete, t truncate; r or * any.
 -- via_parent: writers of a parent run it too. skip_fn: the trigger's own function, which runs
 -- without an execute check. policy: the pg_policy row, for the policy rules above.
 exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
@@ -241,10 +251,19 @@ exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
          tg.tgfoid, null::oid
     from pg_trigger tg where not tg.tgisinternal and tg.tgrelid in (select oid from tables)
   union all
-  select rw.ev_class, format('rule %I', rw.rulename), 'pg_rewrite'::regclass, rw.oid,
-         case rw.ev_type when '2' then 'w' when '3' then 'a' when '4' then 'd' else 'r' end, false, 0::oid,
+  select rw.ev_class, case when rw.rulename = '_RETURN' then 'query of view' else format('rule %I', rw.rulename) end,
+         'pg_rewrite'::regclass, rw.oid,
+         case when rw.rulename = '_RETURN'
+              then 'swd' || case when exists (select 1 from pg_options_to_table(vc.reloptions) o
+                                               where o.option_name = 'check_option')
+                                      or exists (select 1 from pg_depend vd
+                                                  where vd.refclassid = 'pg_class'::regclass and vd.refobjid = rw.ev_class
+                                                    and vd.classid = 'pg_rewrite'::regclass and vd.objid <> rw.oid)
+                                 then 'a' else '' end
+              when rw.ev_type = '2' then 'w' when rw.ev_type = '3' then 'a' when rw.ev_type = '4' then 'd'
+              else 'r' end, false, 0::oid,
          null::oid
-    from pg_rewrite rw where rw.rulename <> '_RETURN' and rw.ev_class in (select oid from tables)
+    from pg_rewrite rw join pg_class vc on vc.oid = rw.ev_class where rw.ev_class in (select oid from tables)
   union all
   select ct.relid, format('check constraint %I of domain %s on column %I', dc.conname, dc.contypid::regtype, a.attname),
          'pg_constraint'::regclass, dc.oid, 'aw', true, 0::oid, null::oid
@@ -262,7 +281,8 @@ exprs (relid, expr, classid, objid, cmd, via_parent, skip_fn, policy) as (
          0::oid, pl.oid
     from pg_policy pl where pl.polrelid in (select oid from tables)),
 -- What each expression uses: functions, the functions behind operators, sequences, and (for
--- policies only) the other tables, and columns of them, that it reads.
+-- policies and security_invoker views' queries only) the other tables, and columns of them, that
+-- it reads.
 uses (relid, cmd, via_parent, policy, expr, kind, ref, sub) as (
   select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'function', d.refobjid, 0
     from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
@@ -279,7 +299,12 @@ uses (relid, cmd, via_parent, policy, expr, kind, ref, sub) as (
   select e.relid, e.cmd, e.via_parent, e.policy, e.expr, 'relation', d.refobjid, d.refobjsubid
     from exprs e join pg_depend d on d.classid = e.classid and d.objid = e.objid
          join pg_class rc on d.refclassid = 'pg_class'::regclass and rc.oid = d.refobjid
-   where e.policy is not null and d.deptype = 'n' and d.refobjid <> e.relid
+   where (e.policy is not null
+          or (e.expr = 'query of view'
+              and coalesce((select o.option_value::boolean
+                              from pg_class v cross join pg_options_to_table(v.reloptions) o
+                             where v.oid = e.relid and o.option_name = 'security_invoker'), false)))
+     and d.deptype = 'n' and d.refobjid <> e.relid
      and rc.relkind in ('r', 'p', 'v', 'm', 'f'))
 select t.tbl, u.expr,
        case when u.kind = 'function' then format('function %s', u.ref::regprocedure)
@@ -298,7 +323,8 @@ select t.tbl, u.expr,
                    else not has_column_privilege(r.oid, u.ref, u.sub::smallint, 'select') end end
    and exists (select 1 from ancestors an
                 where an.relid = u.relid and (u.via_parent or an.anc = u.relid)
-                  and ((u.cmd ~ 'a' and has_any_column_privilege(r.oid, an.anc, 'insert'))
+                  and ((u.cmd ~ 's' and has_any_column_privilege(r.oid, an.anc, 'select'))
+                       or (u.cmd ~ 'a' and has_any_column_privilege(r.oid, an.anc, 'insert'))
                        or (u.cmd ~ 'w' and has_any_column_privilege(r.oid, an.anc, 'update'))
                        or (u.cmd ~ 'd' and has_table_privilege(r.oid, an.anc, 'delete'))
                        or (u.cmd ~ 't' and has_table_privilege(r.oid, an.anc, 'truncate'))
@@ -310,12 +336,61 @@ select t.tbl, u.expr,
             and (0::oid = any (pl.polroles)
                  or exists (select 1 from unnest(pl.polroles) pr where pg_has_role(r.oid, pr, 'usage')))));
 
+-- Write routes that check table privileges as another role (ADR 0043), in any schema, that reach
+-- public or private: a view without security_invoker that a role other than its owner (or a role
+-- inheriting the owner) can write automatically, and any rule other than a view's _RETURN rule.
+-- A relation reaches public or private when it is there, is a partition or inheritance parent of
+-- one that does, or is a view whose query reads one that does; a rule when it is on, or names,
+-- such a relation. A view command that an
+-- INSTEAD OF trigger handles is not counted: the trigger's function is security definer (gate A),
+-- so what it writes runs as its owner. Supabase's default privileges give service_role every
+-- privilege on a new public view, so a simple view needs security_invoker or that grant revoked.
+create temp view write_route_gaps (rel, problem) as
+with recursive
+reach (oid) as (
+  select c.oid from pg_class c join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname in ('public', 'private')
+  union
+  select nxt.oid from reach r
+         cross join lateral (
+           select rw.ev_class from pg_depend d
+                  join pg_rewrite rw on rw.oid = d.objid and rw.rulename = '_RETURN'
+            where d.refclassid = 'pg_class'::regclass and d.refobjid = r.oid and d.classid = 'pg_rewrite'::regclass
+           union all
+           select i.inhparent from pg_inherits i where i.inhrelid = r.oid) nxt (oid)),
+-- Each command a view can be written with automatically: bit of pg_relation_is_updatable, the
+-- privilege, and the INSTEAD OF trigger type bit (tgtype: 4 insert, 8 delete, 16 update).
+cmds (bit, priv, tgbit) as (values (8, 'insert', 4), (4, 'update', 16), (16, 'delete', 8))
+select format('%I.%I', n.nspname, c.relname), format('view without security_invoker that %s can write', r.rolname)
+  from pg_class c join pg_namespace n on n.oid = c.relnamespace
+       cross join pg_roles r
+ where c.relkind = 'v' and c.oid in (select oid from reach)
+   and not coalesce((select o.option_value::boolean from pg_options_to_table(c.reloptions) o
+                      where o.option_name = 'security_invoker'), false)
+   and not r.rolsuper and r.rolname !~ '^pg_' and not pg_has_role(r.oid, c.relowner, 'usage')
+   and exists (select 1 from cmds m
+                where pg_relation_is_updatable(c.oid, false) & m.bit <> 0
+                  and case m.priv when 'delete' then has_table_privilege(r.oid, c.oid, 'delete')
+                                  else has_any_column_privilege(r.oid, c.oid, m.priv) end
+                  and not exists (select 1 from pg_trigger tg
+                                   where tg.tgrelid = c.oid and tg.tgtype & 64 <> 0 and tg.tgtype & m.tgbit <> 0))
+union all
+select format('%I.%I', n.nspname, c.relname), format('rule %I', rw.rulename)
+  from pg_rewrite rw join pg_class c on c.oid = rw.ev_class join pg_namespace n on n.oid = c.relnamespace
+ where rw.rulename <> '_RETURN'
+   and exists (select 1 from pg_depend d
+                where d.classid = 'pg_rewrite'::regclass and d.objid = rw.oid
+                  and d.refclassid = 'pg_class'::regclass and d.refobjid in (select oid from reach));
+
 select is_empty($$ select fn || ': ' || problem from definer_gaps $$,
   'every function in public and private is security definer with search_path = '''' (or on the invoker allowlist)');
 select is_empty($$ select signature || ': ' || problem from allowlist_gaps $$,
   'every invoker allowlist entry names an invoker function in public or private and gives a reason');
 select is_empty($$ select format('%s: %s uses %s, but %s can make it run and cannot use that', tbl, expr, obj, role)
-                     from writer_gaps $$,
+                     from writer_gaps
+                   union all
+                   select format('%s: %s (a write route that checks table privileges as another role)', rel, problem)
+                     from write_route_gaps $$,
   'everything a write-time expression, rule or policy uses is usable by every role that makes it run');
 
 -- 30-65. The gates catch planted mistakes (rolled back with the transaction). Each planted write
@@ -603,6 +678,176 @@ set local role zz_gate_noinh;
 select throws_ok($$ insert into public.zz_gate_pol values (1) $$, '42501',
   'new row violates row-level security policy for table "zz_gate_pol"',
   'a policy to authenticated does not run for a NOINHERIT member (no policy applies, so RLS refuses the row)');
+reset role;
+
+-- 66-87. Write routes (ADR 0043). An auto-updatable view without security_invoker writes its
+-- base table with the view owner's table privileges, and a rule's actions write with the rule
+-- owner's, but the base table's expressions still run as the writer, who may hold no grant on
+-- the base table. So gate B also fails on any such route: a view without security_invoker that a
+-- role other than its owner can write, and any rule. A view's own expressions (its query and its
+-- column defaults) run as the role using the view, so gate B checks views like tables.
+-- zz_gate_vbase: a check no API role can run, no grants. Its routes: a view (zz_gate_v), a view
+-- over that view (zz_gate_vn), a rule on a table (zz_gate_rsrc), a rule on a join view
+-- (zz_gate_vr). Controls: a security_invoker view (zz_gate_vi), a join view with no rule
+-- (zz_gate_vj), a view only selected (zz_gate_vro). zz_gate_vsr keeps the default privileges,
+-- which give service_role every privilege on a new public view. zz_gate_vr is reported twice: its
+-- instead rule makes it a view that authenticated can write (pg_relation_is_updatable counts
+-- rules). zz_gate_vq is reported for Supabase's two read-only roles too: they read every relation
+-- through pg_read_all_data, and its query runs as them.
+create table public.zz_gate_vbase (a int check (private.zz_gate_bool(a)));
+create view public.zz_gate_v as select a from public.zz_gate_vbase;
+create view public.zz_gate_vn as select a from public.zz_gate_v;
+create view public.zz_gate_vi with (security_invoker = true) as select a from public.zz_gate_vbase;
+create view public.zz_gate_vj as select x.a from public.zz_gate_vbase x join public.zz_gate_vbase y using (a);
+create view public.zz_gate_vr as select x.a from public.zz_gate_vbase x join public.zz_gate_vbase y using (a);
+create rule zz_gate_vr_r as on insert to public.zz_gate_vr
+  do instead insert into public.zz_gate_vbase values (new.a);
+create table public.zz_gate_rsrc (a int);
+create rule zz_gate_rsrc_r as on insert to public.zz_gate_rsrc
+  do also insert into public.zz_gate_vbase values (new.a);
+create view public.zz_gate_vro as select a from public.zz_gate_vbase;
+-- zz_gate_vtrg: a join view written through an INSTEAD OF trigger whose function is security
+-- definer (gate A), so the base table's check runs as the function's owner: not a write route.
+create view public.zz_gate_vtrg as select x.a from public.zz_gate_vbase x join public.zz_gate_vbase y using (a);
+create function private.zz_gate_vtrg_f() returns trigger language plpgsql security definer set search_path = ''
+  as 'begin insert into public.zz_gate_vbase values (new.a); return new; end';
+create trigger zz_gate_vtrg_t instead of insert on public.zz_gate_vtrg for each row
+  execute function private.zz_gate_vtrg_f();
+-- Update-only and delete-only routes (a delete trigger's WHEN clause shows the delete runs as
+-- the writer), a simple view written through a definer INSTEAD OF trigger (control: Postgres
+-- uses the trigger, not the automatic write), and routes from a schema other than public and
+-- private into public: a view and a rule. zz_gate_api.free writes only its own schema's table
+-- (control).
+insert into public.zz_gate_vbase values (1);
+create trigger zz_gate_vbase_d before delete on public.zz_gate_vbase for each row
+  when (private.zz_gate_bool(old.a)) execute function private.zz_gate_trg();
+create view public.zz_gate_vupd as select a from public.zz_gate_vbase;
+create view public.zz_gate_vdel as select a from public.zz_gate_vbase;
+create view public.zz_gate_vitrg as select a from public.zz_gate_vbase;
+create trigger zz_gate_vitrg_t instead of insert on public.zz_gate_vitrg for each row
+  execute function private.zz_gate_vtrg_f();
+create schema zz_gate_api;
+create view zz_gate_api.w as select a from public.zz_gate_vbase;
+create table zz_gate_api.src (a int);
+create rule zz_gate_api_r as on insert to zz_gate_api.src do also insert into public.zz_gate_vbase values (new.a);
+create table zz_gate_api.t (a int);
+-- A view on a partitioned parent outside public and private whose partition is in public.
+create table zz_gate_api.parent (a int) partition by list (a);
+create table public.zz_gate_vchild partition of zz_gate_api.parent (check (private.zz_gate_bool(a))) for values in (1);
+create view zz_gate_api.pv as select a from zz_gate_api.parent;
+create view zz_gate_api.free as select a from zz_gate_api.t;
+grant usage on schema zz_gate_api to authenticated;
+revoke all on zz_gate_api.w, zz_gate_api.src, zz_gate_api.t, zz_gate_api.free, zz_gate_api.parent, zz_gate_api.pv,
+  public.zz_gate_vchild from public, anon, authenticated, service_role;
+grant insert on zz_gate_api.w, zz_gate_api.src, zz_gate_api.free, zz_gate_api.t, zz_gate_api.pv to authenticated;
+create view public.zz_gate_vsr as select a from public.zz_gate_vbase;
+-- A view's own expressions: a query that calls zz_gate_bool and a column default that calls
+-- zz_gate_int, both on security_invoker views over a plain table authenticated may use.
+create table public.zz_gate_vplain (a int);
+create view public.zz_gate_vq with (security_invoker = true) as
+  select a from public.zz_gate_vplain where private.zz_gate_bool(a);
+create view public.zz_gate_vdef with (security_invoker = true) as select a from public.zz_gate_vplain;
+alter view public.zz_gate_vdef alter column a set default private.zz_gate_int(1);
+-- A security_invoker view reads its relations with the reader's grants (zz_gate_vq2, which reads
+-- zz_gate_secret); a view without it reads them with its owner's (zz_gate_vq3, control).
+create view public.zz_gate_vq2 with (security_invoker = true) as
+  select a from public.zz_gate_vplain where exists (select 1 from public.zz_gate_secret);
+create view public.zz_gate_vq3 as
+  select a from public.zz_gate_vplain where exists (select 1 from public.zz_gate_secret);
+-- A plain INSERT through a view runs its query only under a check option: zz_gate_vi (insert
+-- only, no check option) is not reported for reading zz_gate_vbase; zz_gate_vq4 (insert only,
+-- check option) is reported for reading zz_gate_secret.
+create view public.zz_gate_vq4 with (security_invoker = true, check_option = local) as
+  select a from public.zz_gate_vplain where exists (select 1 from public.zz_gate_secret);
+revoke all on public.zz_gate_vbase, public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj,
+  public.zz_gate_vr, public.zz_gate_rsrc, public.zz_gate_vro, public.zz_gate_vplain, public.zz_gate_vq,
+  public.zz_gate_vdef, public.zz_gate_vtrg, public.zz_gate_vupd, public.zz_gate_vdel, public.zz_gate_vitrg,
+  public.zz_gate_vq2, public.zz_gate_vq3, public.zz_gate_vq4 from public, anon, authenticated, service_role;
+grant insert on public.zz_gate_vq4 to authenticated;
+grant update on public.zz_gate_vupd to authenticated;
+grant delete on public.zz_gate_vdel to authenticated;
+grant insert on public.zz_gate_vitrg to authenticated;
+grant select on public.zz_gate_vq2, public.zz_gate_vq3 to authenticated;
+grant insert on public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj, public.zz_gate_vr,
+  public.zz_gate_rsrc, public.zz_gate_vtrg to authenticated;
+grant select on public.zz_gate_vro, public.zz_gate_vsr, public.zz_gate_vq to authenticated;
+grant select, insert on public.zz_gate_vplain, public.zz_gate_vdef to authenticated;
+
+select set_eq($$ select rel, problem from write_route_gaps where rel like 'public.zz\_gate%' or rel like 'zz\_gate\_api.%' $$,
+  $$ values
+    ('public.zz_gate_v', 'view without security_invoker that authenticated can write'),
+    ('public.zz_gate_vn', 'view without security_invoker that authenticated can write'),
+    ('public.zz_gate_vsr', 'view without security_invoker that service_role can write'),
+    ('public.zz_gate_vr', 'rule zz_gate_vr_r'),
+    ('public.zz_gate_vr', 'view without security_invoker that authenticated can write'),
+    ('public.zz_gate_rsrc', 'rule zz_gate_rsrc_r'),
+    ('public.zz_gate_rule', 'rule zz_gate_rule_r'),
+    ('public.zz_gate_vupd', 'view without security_invoker that authenticated can write'),
+    ('public.zz_gate_vdel', 'view without security_invoker that authenticated can write'),
+    ('zz_gate_api.w', 'view without security_invoker that authenticated can write'),
+    ('zz_gate_api.src', 'rule zz_gate_api_r'),
+    ('zz_gate_api.pv', 'view without security_invoker that authenticated can write') $$,
+  'gate B reports each view without security_invoker that a non-owner can write, and each rule, and no other');
+select set_eq($$ select tbl, expr, obj, role from writer_gaps
+                  where tbl like 'public.zz\_gate\_v%' or tbl = 'public.zz_gate_rsrc' $$,
+  $$ values
+    ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'authenticated'),
+    ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'supabase_read_only_user'),
+    ('public.zz_gate_vq', 'query of view', 'function private.zz_gate_bool(integer)', 'supabase_etl_admin'),
+    ('public.zz_gate_vdef', 'default of column a', 'function private.zz_gate_int(integer)', 'authenticated'),
+    ('public.zz_gate_vq4', 'query of view', 'relation zz_gate_secret', 'authenticated'),
+    ('public.zz_gate_vq2', 'query of view', 'relation zz_gate_secret', 'authenticated') $$,
+  'gate B checks a view''s query and column defaults like a table''s expressions');
+
+set local role authenticated;
+select throws_ok($$ insert into public.zz_gate_v values (1) $$, '42501',
+  'permission denied for function zz_gate_bool',
+  'a write through a view runs the base table''s check as the writer, who has no grant on that table');
+select throws_ok($$ insert into public.zz_gate_vn values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'the same holds through a view over a view');
+select throws_ok($$ insert into public.zz_gate_rsrc values (1) $$, '42501',
+  'permission denied for function zz_gate_bool',
+  'a rule''s action runs the target table''s check as the writer, who has no grant on that table');
+select throws_ok($$ insert into public.zz_gate_vr values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'the same holds for an instead rule on a view');
+select throws_ok($$ insert into public.zz_gate_vi values (1) $$, '42501',
+  'permission denied for table zz_gate_vbase',
+  'a security_invoker view needs the writer''s own grant on its base table, which gate B already counts');
+select throws_ok($$ insert into public.zz_gate_vj values (1) $$, '55000',
+  'cannot insert into view "zz_gate_vj"', 'a join view with no rule or trigger cannot be written');
+select lives_ok($$ insert into public.zz_gate_vtrg values (1) $$,
+  'a view written through a security definer INSTEAD OF trigger runs the base table''s check as the function''s owner');
+select throws_ok($$ update public.zz_gate_vupd set a = 2 $$, '42501',
+  'permission denied for function zz_gate_bool', 'an update through a view runs the base table''s check as the writer');
+select throws_ok($$ delete from public.zz_gate_vdel $$, '42501',
+  'permission denied for function zz_gate_bool',
+  'a delete through a view runs the base table''s delete trigger WHEN clause as the writer');
+select lives_ok($$ insert into public.zz_gate_vitrg values (1) $$,
+  'a simple view with a definer INSTEAD OF trigger is written by the trigger, as the function''s owner');
+select throws_ok($$ insert into zz_gate_api.w values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a view in another schema writes a public table the same way');
+select throws_ok($$ insert into zz_gate_api.src values (1) $$, '42501',
+  'permission denied for function zz_gate_bool', 'a rule in another schema writes a public table the same way');
+select throws_ok($$ insert into zz_gate_api.pv values (1) $$, '42501',
+  'permission denied for function zz_gate_bool',
+  'a view on a parent in another schema writes a public partition the same way');
+select throws_ok($$ insert into public.zz_gate_vq4 values (1) $$, '42501',
+  'permission denied for table zz_gate_secret', 'an insert through a view with a check option runs its query');
+select throws_ok($$ select * from public.zz_gate_vq2 $$, '42501',
+  'permission denied for table zz_gate_secret', 'a security_invoker view reads its relations with the reader''s grants');
+select lives_ok($$ select * from public.zz_gate_vq3 $$,
+  'a view without security_invoker reads its relations with its owner''s grants');
+select lives_ok($$ select * from public.zz_gate_vro $$,
+  'a view without security_invoker that a role may only select is not a write route');
+select throws_ok($$ select * from public.zz_gate_vq $$, '42501',
+  'permission denied for function zz_gate_bool', 'a view''s query runs with the reader''s execute grant');
+select throws_ok($$ insert into public.zz_gate_vdef default values $$, '42501',
+  'permission denied for function zz_gate_int', 'a view''s column default runs with the writer''s execute grant');
+reset role;
+set local role service_role;
+select throws_ok($$ insert into public.zz_gate_vsr values (1) $$, '42501',
+  'permission denied for function zz_gate_bool',
+  'the default privileges let service_role write a new public view, and the base table''s check runs as service_role');
 reset role;
 
 select * from finish();
