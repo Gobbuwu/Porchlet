@@ -97,7 +97,9 @@ test("types some systems use for listed formats are taken as the listed type", a
   await upload(page, "win.zip", "application/x-zip-compressed", Buffer.from("PK\x05\x06" + "\0".repeat(18), "binary"));
   await expect(page.getByRole("status")).toHaveText("File uploaded.");
   await upload(page, "song.mp3", "audio/mp3", Buffer.from("ID3"));
-  await expect(page.getByRole("status")).toHaveText("File uploaded.");
+  // The status still says "File uploaded." from the first upload, so wait for the second file's
+  // download link (a webkit run read the row while it was still storing, run 46811685217).
+  await expect(fileItem(page, "song.mp3").getByRole("link", { name: "Download" })).toBeVisible();
   const res = await page.request.get(`/files/${(await fileRows(context, projectId))[0].id}`);
   expect(res.headers()["content-type"]).toBe("application/zip");
   const { url, key } = supabaseEnv();
