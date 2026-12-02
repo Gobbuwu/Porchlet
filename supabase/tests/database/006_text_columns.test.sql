@@ -28,14 +28,6 @@ select plan(10);
 create temp table text_rule_allowlist (col text primary key, reason text);
 -- >>> allowlist (filled with the gate below)
 insert into text_rule_allowlist (col, reason) values
-  ('public.profiles.display_name',
-   'takes the rule in issue #79 (a name people type)'),
-  ('public.workspaces.name',
-   'takes the rule in issue #79 (a name people type)'),
-  ('public.projects.name',
-   'takes the rule in issue #79 (a name people type)'),
-  ('public.invitations.email',
-   'takes the rule in issue #79 (an email address an owner types)'),
   ('public.projects.status',
    'one of a fixed list (active, archived), held by its own check constraint'),
   ('public.workspace_members.role',

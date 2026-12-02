@@ -179,6 +179,41 @@ test("a replayed create-project action is refused from another origin and for a 
   await admin.close();
 });
 
+// Issue #79, ADR 0046: the database's text rule refuses what the forms' own checks let through
+// (here U+202E, a bidi control, which trim() keeps), and each form shows its own message, not the
+// general error. The browser's email check would stop the address first, so that form is posted
+// without it, as a script or another client could.
+test("each form shows its message when the text rule refuses a hidden character", async ({ page }) => {
+  const hidden = "\u202E";
+  await logInAsAdmin(page);
+  await page.goto("/w");
+  await page.getByLabel("Workspace name").fill(`Studio${hidden}`);
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(alertIn(page)).toHaveText("Enter a workspace name of 1 to 80 characters.");
+
+  await createWorkspace(page, uniqueName("Rule"));
+  await page.getByLabel("Project name").fill(`Web${hidden}site`);
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters.");
+  await expect(alertIn(page)).toHaveCount(1);
+
+  await createProject(page, "Plain");
+  const plain = projectItem(page, "Plain");
+  await plain.getByLabel("New name").fill(`Pla${hidden}in`);
+  await plain.getByRole("button", { name: "Rename" }).click();
+  await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters.");
+  await expect(alertIn(page)).toHaveCount(1);
+
+  const email = page.getByLabel("Client's email");
+  await email.evaluate((input: HTMLInputElement) => {
+    input.form!.noValidate = true;
+  });
+  await email.fill(`c${hidden}@example.test`);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(alertIn(page)).toHaveText("Enter a valid email address.");
+  await expect(alertIn(page)).toHaveCount(1);
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 

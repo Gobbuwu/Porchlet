@@ -1,6 +1,6 @@
 -- The one rule for text people type (ADR 0039): private.valid_text(text, min, max, multiline).
--- No column uses it yet; later migrations add it to file names, approval comments and the names
--- from M1 and M2. The expected refused code points come from scripts/dev/file-name-chars.py
+-- The names from M1 and M2 and the invitation email use it (ADR 0046, 110_name_text_rule); later
+-- migrations add it to file names and approval comments. The expected refused code points come from scripts/dev/file-name-chars.py
 -- (Unicode 15.1), so a change to any class in the function changes a range below.
 begin;
 select plan(39);
@@ -18,8 +18,8 @@ select results_eq(
       where r.rolname in ('anon', 'authenticated', 'service_role')
         and has_function_privilege(r.rolname, 'private.valid_text(text,integer,integer,boolean)', 'execute')
       order by 1 $$,
-  $$ values ('service_role') $$,
-  'of the API roles only service_role may execute valid_text (anon has no PUBLIC grant either)');
+  $$ values ('authenticated'), ('service_role') $$,
+  'of the API roles authenticated (it writes checked tables, ADR 0046) and service_role may execute valid_text (anon has no PUBLIC grant either)');
 
 -- A check constraint runs its function as the writing role, on every insert and every update of
 -- the row, whichever columns change. The probe table is rolled back.
@@ -33,10 +33,10 @@ select throws_ok($$ insert into public.zz_text_probe values (' ok') $$, '23514',
   'the same write with a leading space is refused by the check');
 reset role;
 set local role authenticated;
-select throws_ok($$ select private.valid_text('ok', 1, 10, false) $$, '42501', null,
-  'authenticated cannot call valid_text directly');
-select throws_ok($$ update public.zz_text_probe set n = 1 $$, '42501', null,
-  'authenticated cannot write a table with the check either, even a column the check does not read');
+select lives_ok($$ update public.zz_text_probe set n = 1 $$,
+  'an authenticated write to a table with the check works, even to a column the check does not read');
+select throws_ok($$ update public.zz_text_probe set t = ' ok' $$, '23514', null,
+  'an authenticated write that breaks the rule is refused by the check');
 reset role;
 
 -- 8-20. Every code point from U+0001 to U+10FFFF (U+0000 can't be stored; surrogates aren't
