@@ -15,20 +15,26 @@ head (in CI, head is the PR's merge commit, so that is main's tip), plus main's 
   out-of-order  a new migration that doesn't sort after every migration on main (the CLI would
                 skip it on a database that already has the later ones)
 and, in each new migration, every statement that runs at migration time (not function bodies):
-  data-change   it changes rows of a table this file didn't create: update, delete, truncate,
-                merge, insert ... on conflict do update, drop table, drop column, a column type or
-                generation expression change, drop ... cascade, drop extension, drop owned, an enum
-                value rename, a sequence restart; or it runs code the gate can't see (a top-level
-                select other than set_config, call, and in a DO block execute, perform, call or a
-                schema-qualified function); or it is a statement the gate doesn't know
+  data-change   it writes rows: insert, update, delete, truncate, merge (also in WITH and DO),
+                drop table, drop column, a column type or generation-expression change, a CASCADE
+                that isn't a foreign key action, drop extension, drop owned, an enum value rename,
+                a sequence restart; or it runs code the gate can't see: a top-level select other
+                than set_config, call, alter extension update, and in DML, DO blocks, ALTER TABLE
+                (outside CHECK) and CREATE TABLE AS: execute, perform, a schema-qualified call
+                outside pg_catalog, or an unqualified call of a function some migration defines;
+                or it is a top-level statement the gate doesn't know
+                The one exemption: an insert into a table this file created earlier, by the same
+                schema-qualified name, at top level, not temp or "if not exists", with no trigger
+                or rule on it yet
   marker-bad    a comment mentions data-change but isn't "-- data-change: ADR NNNN"
   marker-adr    the marker's ADR isn't in docs/adr at head
-  marker-unused a marker on a statement that changes nothing
+  marker-unused a marker with no change to excuse
   unsupported   a BEGIN ATOMIC body (the gate can't split it)
-A data-change finding is excused by a marker "-- data-change: ADR NNNN [why]" on a line from the
-one after the previous statement's end to the statement's last line (so before it, inside it, or
-after its ';' on the same line). The ADR records why the change is safe and the owner's OK.
-Output: FILE[:LINE]: KIND: DETAIL. Exit 0 clean, 1 findings, 2 a git or parse error.
+Each change (one per line) needs its own marker "-- data-change: ADR NNNN [why]", on a line after
+the previous change (or the previous statement's end) up to the change's own line; the last change
+in a statement may also have it anywhere up to the statement's end. The ADR records why the change
+is safe and the owner's OK. Output: FILE[:LINE]: KIND: DETAIL. Exit 0 clean, 1 findings, 2 a git or
+parse error.
 """
 import os
 import re
@@ -44,11 +50,15 @@ __all__ = ["ParseError", "check_sql"]
 MIGRATIONS = "supabase/migrations"
 NAME_RE = re.compile(r"\d{14}_[a-z0-9_]+\.sql")
 MARKER_RE = re.compile(r"\s*data-change: ADR (\d{4})\b")
+# Words after which a plpgsql statement starts (DDL pieces of a DO body).
 STARTS = {"begin", "then", "else", "loop", "in"}
 SAFE_FIRST = {"create", "grant", "revoke", "comment", "set", "reset", "security", "begin", "commit",
               "start", "end", "savepoint", "release", "lock", "analyze", "vacuum", "reindex",
-              "refresh", "cluster", "notify", "import"}
+              "cluster", "notify", "import"}
 QUIET_SCHEMAS = {"pg_catalog", "information_schema"}
+# A name( after these is a table, type or function being named, not called.
+NOT_CALL = {"into", "table", "references", "function", "procedure", "routine", "aggregate", "on",
+            "only", "view", "type", "trigger"}
 
 
 def kw(t):
@@ -63,20 +73,22 @@ def at(toks, i):
     return toks[i] if 0 <= i < len(toks) else None
 
 
+def ident(t):
+    if t is not None and t.kind == "word":
+        return t.kw
+    if t is not None and t.kind == "qident":
+        return t.val
+    return None
+
+
 def name_at(toks, i):
-    """(schema.name, index after) for a name at toks[i]; unqualified means public."""
-    def part(t):
-        if t is not None and t.kind == "word":
-            return t.kw
-        if t is not None and t.kind == "qident":
-            return t.val
-        return None
-    first = part(at(toks, i))
+    """(schema.name, index after, qualified) for a name at toks[i]; unqualified reads as public."""
+    first = ident(at(toks, i))
     if first is None:
-        return None, i
-    if op(at(toks, i + 1)) == "." and part(at(toks, i + 2)) is not None:
-        return f"{first}.{part(at(toks, i + 2))}", i + 3
-    return f"public.{first}", i + 1
+        return None, i, False
+    if op(at(toks, i + 1)) == "." and ident(at(toks, i + 2)) is not None:
+        return f"{first}.{ident(at(toks, i + 2))}", i + 3, True
+    return f"public.{first}", i + 1, False
 
 
 def skip(toks, i, *words):
@@ -91,7 +103,7 @@ def names_list(toks, i):
     names = []
     while True:
         i = skip(toks, i, "only")
-        name, i = name_at(toks, i)
+        name, i, _ = name_at(toks, i)
         if name is None:
             return names
         names.append(name)
@@ -128,55 +140,108 @@ def split(toks):
     return out
 
 
-def scan_dml(toks, created, plpgsql):
-    """First data change in a token list where statements may start after ; ( ) and plpgsql words."""
-    def keep(names):
-        return [n for n in names if n not in created]
+def defined_functions(toks):
+    """Bare names of the functions and procedures a migration creates."""
+    names = set()
     for i, t in enumerate(toks):
+        if kw(t) == "create":
+            j = skip(toks, i + 1, "or", "replace")
+            if kw(at(toks, j)) in ("function", "procedure"):
+                name, _, _ = name_at(toks, j + 1)
+                if name:
+                    names.add(name.split(".", 1)[1])
+    return names
+
+
+class Ctx:
+    def __init__(self, defined):
+        self.created = set()  # schema-qualified tables this file created, open to inserts
+        self.defined = defined  # bare names of functions migrations define
+
+
+def scan_dml(toks, ctx, plpgsql):
+    """Every row write in a token list where statements start after ; ( ) and plpgsql words."""
+    hits = []
+    for i, t in enumerate(toks):
+        w = kw(t)
+        if plpgsql and w == "execute" and kw(at(toks, i + 1)) not in ("function", "procedure", "on"):
+            hits.append((t.line, "runs code: execute"))
+            continue
         prev = at(toks, i - 1)
         if not (prev is None or op(prev) in (";", "(", ")") or kw(prev) in STARTS):
             continue
-        w = kw(t)
         if w == "update" and kw(at(toks, i + 1)) != "set":
-            name, _ = name_at(toks, skip(toks, i + 1, "only"))
-            if name and keep([name]):
-                return t.line, f"update {name}"
+            name, _, _ = name_at(toks, skip(toks, i + 1, "only"))
+            if name:
+                hits.append((t.line, f"update {name}"))
         elif w == "delete" and kw(at(toks, i + 1)) == "from":
-            name, _ = name_at(toks, skip(toks, i + 2, "only"))
-            if name and keep([name]):
-                return t.line, f"delete {name}"
+            name, _, _ = name_at(toks, skip(toks, i + 2, "only"))
+            if name:
+                hits.append((t.line, f"delete {name}"))
         elif w == "truncate":
-            names = keep(names_list(toks, skip(toks, i + 1, "table")))
+            names = names_list(toks, skip(toks, i + 1, "table"))
             if names:
-                return t.line, "truncate " + ", ".join(names)
+                hits.append((t.line, "truncate " + ", ".join(names)))
         elif w == "merge" and kw(at(toks, i + 1)) == "into":
-            name, _ = name_at(toks, skip(toks, i + 2, "only"))
-            if name and keep([name]):
-                return t.line, f"merge {name}"
+            name, _, _ = name_at(toks, skip(toks, i + 2, "only"))
+            if name:
+                hits.append((t.line, f"merge {name}"))
         elif w == "insert" and kw(at(toks, i + 1)) == "into":
-            name, _ = name_at(toks, i + 2)
-            depth = 0
-            for j in range(i + 1, len(toks)):
-                o = op(toks[j])
-                if o == "(":
-                    depth += 1
-                elif o == ")":
-                    depth -= 1
-                if depth < 0 or (o == ";" and depth == 0):
-                    break
-                if depth == 0 and kw(toks[j]) == "do" and kw(at(toks, j + 1)) == "update":
-                    if name and keep([name]):
-                        return t.line, f"upsert {name}"
-                    break
-        elif plpgsql and w in ("execute", "perform", "call"):
-            return t.line, f"runs code: {w}"
-    return None
+            name, _, qualified = name_at(toks, i + 2)
+            if name and not (qualified and name in ctx.created):
+                hits.append((t.line, f"insert {name}"))
+        elif plpgsql and w in ("perform", "call"):
+            hits.append((t.line, f"runs code: {w}"))
+    return hits
 
 
-def scan_do(toks, created):
-    """First data change in a DO body: its statements and the pieces after then/else/loop/begin.
-    DDL pieces are checked like top-level statements; the rest for DML and schema-qualified calls
-    (a name after into, table or references is a table with a column list, not a call)."""
+def calls(toks, ctx):
+    """Calls of code that may write: schema-qualified outside pg_catalog, or a migration's function."""
+    hits = []
+    for i, t in enumerate(toks):
+        if op(at(toks, i + 1)) != "(" or ident(t) is None:
+            continue
+        if op(at(toks, i - 1)) == ".":
+            schema, prev, line = ident(at(toks, i - 2)), at(toks, i - 3), at(toks, i - 2).line
+            if schema is None or schema in QUIET_SCHEMAS:
+                continue
+            name = f"{schema}.{ident(t)}"
+        else:
+            name, prev, line = ident(t), at(toks, i - 1), t.line
+            if name not in ctx.defined:
+                continue
+        if kw(prev) not in NOT_CALL:
+            hits.append((line, f"runs code: {name}"))
+    return hits
+
+
+def outside_check(toks):
+    """The tokens outside CHECK (...) groups: a check expression must not write (ADR 0045)."""
+    out, i = [], 0
+    while i < len(toks):
+        if kw(toks[i]) == "check" and op(at(toks, i + 1)) == "(":
+            depth, i = 0, i + 1
+            while i < len(toks):
+                depth += {"(": 1, ")": -1}.get(op(toks[i]), 0)
+                i += 1
+                if depth == 0:
+                    break
+            continue
+        out.append(toks[i])
+        i += 1
+    return out
+
+
+def cascades(toks):
+    """A CASCADE that isn't a foreign key's ON DELETE / ON UPDATE action."""
+    return [t.line for i, t in enumerate(toks)
+            if kw(t) == "cascade" and kw(at(toks, i - 1)) not in ("delete", "update")]
+
+
+def scan_do(toks, ctx):
+    """Every change in a DO body. Row writes and execute are found in the whole body; DDL pieces
+    (after ; begin then else loop in) are checked like top-level statements, the rest for calls."""
+    hits = scan_dml(toks, ctx, True)
     pieces, cur = [], []
     for t in toks:
         if op(t) == ";" or kw(t) in STARTS:
@@ -189,19 +254,10 @@ def scan_do(toks, created):
         pieces.append(cur)
     for piece in pieces:
         if kw(piece[0]) in ("create", "alter", "drop"):
-            hit = scan_statement(piece, created, [])
+            hits += scan_statement(piece, ctx, [], record=False)
         else:
-            hit = scan_dml(piece, created, True)
-            for i, t in enumerate(piece):
-                if hit:
-                    break
-                if (t.kind == "word" and t.kw not in QUIET_SCHEMAS and op(at(piece, i + 1)) == "."
-                        and op(at(piece, i + 3)) == "("
-                        and kw(at(piece, i - 1)) not in ("into", "table", "references")):
-                    hit = t.line, f"runs code: {name_at(piece, i)[0]}"
-        if hit:
-            return hit
-    return None
+            hits += calls(piece, ctx)
+    return hits
 
 
 def only_set_config(toks):
@@ -214,13 +270,13 @@ def only_set_config(toks):
                    for j in range(i + 2, len(toks) - 1))
 
 
-def alter_table(toks, created):
+def alter_table(toks):
     i = skip(toks, 2, "if", "exists")
     i = skip(toks, i, "only")
-    table, i = name_at(toks, i)
-    if table is None or table in created:
-        return None
-    depth, action = 0, True
+    table, i, _ = name_at(toks, i)
+    if table is None:
+        return []
+    hits, depth, action = [], 0, True
     while i < len(toks):
         t, o = toks[i], op(toks[i])
         if o == "(":
@@ -234,80 +290,101 @@ def alter_table(toks, created):
         if action and depth == 0:
             action = False
             if kw(t) == "drop" and kw(at(toks, i + 1)) != "constraint":
-                return t.line, f"drop column {table}"
-            if kw(t) == "alter":
+                hits.append((t.line, f"drop column {table}"))
+            elif kw(t) == "alter":
                 j = skip(toks, i + 1, "column") + 1
                 if kw(at(toks, j)) == "type" or (kw(at(toks, j)) == "set" and kw(at(toks, j + 1)) == "data"):
-                    return t.line, f"column type {table}"
-                if kw(at(toks, j)) == "set" and kw(at(toks, j + 1)) == "expression":
-                    return t.line, f"column expression {table}"
+                    hits.append((t.line, f"column type {table}"))
+                elif kw(at(toks, j)) == "set" and kw(at(toks, j + 1)) == "expression":
+                    hits.append((t.line, f"column expression {table}"))
         i += 1
-    return None
+    return hits
 
 
-def scan_statement(toks, created, extra_comments):
-    """(line, detail) of the statement's first data change, or None. Records tables it creates."""
-    first, w = toks[0], kw(toks[0])
+def scan_statement(toks, ctx, comments, record=True):
+    """Every change in one statement, [(line, detail)]. record=False (inside DO, where a create may
+    not run) never adds to the tables open to inserts."""
+    first, w, w1 = toks[0], kw(toks[0]), kw(at(toks, 1))
     words = [kw(t) for t in toks]
     if w == "do":
         body = next((t for t in toks if t.kind in ("str", "estr", "dollar")), None)
         if body is None:
-            return None
+            return []
         btoks, bcomments = lex(body.val, body.line)
-        extra_comments.extend(bcomments)
-        return scan_do(btoks, created)
+        comments.extend(bcomments)
+        return scan_do(btoks, ctx)
     if w in ("update", "delete", "truncate", "merge", "insert"):
-        return scan_dml(toks, created, False)
+        return scan_dml(toks, ctx, False) + calls(toks, ctx)
     if w == "with":
-        return scan_dml(toks, created, False) or (first.line, "runs code: select")
+        dml = scan_dml(toks, ctx, False)
+        return dml + calls(toks, ctx) if dml else [(first.line, "runs code: select")]
     if w == "select":
-        return None if only_set_config(toks) else (first.line, "runs code: select")
+        return [] if only_set_config(toks) else [(first.line, "runs code: select")]
     if w == "call":
-        return first.line, "runs code: call"
+        return [(first.line, "runs code: call")]
     if w == "drop":
-        if "cascade" in words:
-            return first.line, "drop cascade"
-        if words[1] == "table":
-            names = [n for n in names_list(toks, skip(toks, 2, "if", "exists")) if n not in created]
-            return (first.line, "drop table " + ", ".join(names)) if names else None
-        if words[1] in ("extension", "owned"):
-            return first.line, f"drop {words[1]}"
-        return None
+        if cascades(toks):
+            return [(first.line, "drop cascade")]
+        if w1 == "table":
+            names = names_list(toks, skip(toks, 2, "if", "exists"))
+            return [(first.line, "drop table " + ", ".join(names))] if names else []
+        if w1 in ("extension", "owned"):
+            return [(first.line, f"drop {w1}")]
+        return []
     if w == "alter":
-        if words[1] == "table":
-            return alter_table(toks, created)
-        if words[1] == "type" and any(a == "rename" and b == "value" for a, b in zip(words, words[1:])):
-            return first.line, "enum rename"
-        if words[1] == "sequence" and "restart" in words:
-            return first.line, "sequence restart"
-        return None
+        hits = [(line, "cascade") for line in cascades(toks)]
+        if w1 == "table":
+            return alter_table(toks) + calls(outside_check(toks), ctx) + hits
+        if w1 == "type" and any(a == "rename" and b == "value" for a, b in zip(words, words[1:])):
+            return [(first.line, "enum rename")] + hits
+        if w1 == "sequence" and "restart" in words:
+            return [(first.line, "sequence restart")]
+        if w1 == "extension" and "update" in words:
+            return [(first.line, "runs code: alter extension update")]
+        return hits
     if w == "create":
         i = skip(toks, 1, "or", "replace")
         if kw(at(toks, i)) in ("global", "local"):
             i += 1
-        if kw(at(toks, i)) in ("temp", "temporary", "unlogged"):
+        temp = kw(at(toks, i)) in ("temp", "temporary", "unlogged")
+        if temp:
             i += 1
-        if kw(at(toks, i)) == "table" and skip(toks, i + 1, "if", "not", "exists") == i + 1:
-            name, _ = name_at(toks, i + 1)
-            if name:
-                created.add(name)
-        return None
+        if kw(at(toks, i)) in ("trigger", "rule", "constraint"):
+            for j in range(len(toks)):
+                ctx.created.discard(name_at(toks, j)[0])
+            return []
+        if kw(at(toks, i)) == "table":
+            plain = skip(toks, i + 1, "if", "not", "exists") == i + 1
+            name, k, qualified = name_at(toks, skip(toks, i + 1, "if", "not", "exists"))
+            if kw(at(toks, k)) == "as":
+                return calls(toks[k:], ctx)
+            if record and name and plain and qualified and not temp:
+                ctx.created.add(name)
+        return []
     if w in SAFE_FIRST:
-        return None
-    return first.line, f"not checked: {w or first.val}"
+        return []
+    return [(first.line, f"not checked: {w or first.val}")]
 
 
-def check_sql(text, adrs):
-    """Data-change findings [(line, kind, detail)] for one migration. Raises ParseError."""
+def check_sql(text, adrs, defined=()):
+    """Data-change findings [(line, kind, detail)] for one migration. defined: bare names of
+    functions other migrations create. Raises ParseError."""
     toks, comments = lex(text)
-    findings, flagged, created, prev_end = [], [], set(), 0
+    ctx = Ctx(set(defined) | defined_functions(toks))
+    findings, changes, prev_end = [], [], 0
     for stoks, end, atomic in split(toks):
         if atomic is not None:
             findings.append((atomic, "unsupported", "begin atomic: write the body dollar-quoted"))
         else:
-            hit = scan_statement(stoks, created, comments)
-            if hit:
-                flagged.append((prev_end, end, hit))
+            hits, lines = [], set()
+            for line, detail in sorted(scan_statement(stoks, ctx, comments), key=lambda h: h[0]):
+                if line not in lines:
+                    lines.add(line)
+                    hits.append((line, detail))
+            lo = prev_end
+            for k, (line, detail) in enumerate(hits):
+                changes.append((lo, end if k == len(hits) - 1 else line, line, detail))
+                lo = line
         prev_end = end
     markers = []
     for line, body in comments:
@@ -320,7 +397,7 @@ def check_sql(text, adrs):
         if m.group(1) not in adrs:
             findings.append((line, "marker-adr", f"ADR {m.group(1)} is not in docs/adr"))
         markers.append([line, m.group(1) in adrs, False])
-    for lo, hi, (line, detail) in flagged:
+    for lo, hi, line, detail in changes:
         cover = [mk for mk in markers if lo < mk[0] <= hi]
         for mk in cover:
             mk[2] = True
@@ -368,6 +445,14 @@ def check_git(base, head):
         if p not in seen and p in now and now[p] != entry:
             out.append(f"{p}: edited: a migration on main can't change; add a new one")
     last = max((os.path.basename(p) for p in list(seen) + list(tip)), default="")
+    texts, defined = {}, set()
+    for p, (_, sha) in now.items():
+        if p.endswith(".sql"):
+            texts[p] = git("cat-file", "blob", sha).decode("utf-8")
+            try:
+                defined |= defined_functions(lex(texts[p])[0])
+            except ParseError as e:
+                raise ParseError(f"{p}: {e}") from e
     for p in sorted(set(now) - set(seen) - set(tip)):
         name = p[len(MIGRATIONS) + 1:]
         if not NAME_RE.fullmatch(name):
@@ -375,9 +460,8 @@ def check_git(base, head):
             continue
         if name <= last:
             out.append(f"{p}: out-of-order: must sort after {last}, the last migration on main")
-        text = git("cat-file", "blob", now[p][1]).decode("utf-8")
         try:
-            found = check_sql(text, adrs)
+            found = check_sql(texts[p], adrs, defined)
         except ParseError as e:
             raise ParseError(f"{p}: {e}") from e
         for line, kind, detail in found:
@@ -391,10 +475,13 @@ def main(argv):
             out = check_git(argv[1], argv[3] if len(argv) == 4 else "HEAD")
         elif argv and not argv[0].startswith("-"):
             adrs = adr_numbers(os.listdir(os.path.join("docs", "adr")))
-            out = []
+            texts = {}
             for path in argv:
                 with open(path, encoding="utf-8") as f:
-                    out += [f"{path}:{ln}: {k}: {d}" for ln, k, d in check_sql(f.read(), adrs)]
+                    texts[path] = f.read()
+            defined = set().union(*(defined_functions(lex(t)[0]) for t in texts.values()))
+            out = [f"{path}:{ln}: {k}: {d}" for path, text in texts.items()
+                   for ln, k, d in check_sql(text, adrs, defined)]
         else:
             print(__doc__.split("\n\n")[1], file=sys.stderr)
             return 2
