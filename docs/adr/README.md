@@ -41,5 +41,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0043](0043-no-write-routes-under-another-roles-privileges.md) | Gate B fails on writes that check table privileges as another role (views without `security_invoker`, rules) | Accepted |
 | [0044](0044-lock-lint-and-race-matrix.md) | Writing functions lock what they check: a lock lint and a race matrix in CI | Accepted |
 | [0045](0045-text-column-gate.md) | Every text column in `public` and `private` carries the text rule or a reviewed allowlist entry | Accepted |
+| [0046](0046-text-rule-on-names-and-invitation-email.md) | The text rule on the names people type and the invitation email | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc). 0033 to 0036 are kept for the M3 storage re-plan (spec #48: PR #42's ADRs 0033 to 0035 brought over, then its new ADR).

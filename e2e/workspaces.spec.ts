@@ -204,6 +204,8 @@ test("each form shows its message when the text rule refuses a hidden character"
   await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters.");
   await expect(alertIn(page)).toHaveCount(1);
 
+  // With JavaScript each form keeps its last answer, so the rename refusal stays until a reload.
+  await page.reload();
   const email = page.getByLabel("Client's email");
   await email.evaluate((input: HTMLInputElement) => {
     input.form!.noValidate = true;

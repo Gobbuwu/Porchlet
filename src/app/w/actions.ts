@@ -32,6 +32,7 @@ export async function createWorkspace(_state: FormAnswer, formData: FormData): P
       const name = field(fd, "name").trim();
       return nameProblem(name, 80) ? refuse("workspace-name-invalid") : name;
     },
+    invalid: "workspace-name-invalid",
     call: ({ supabase }, name) => supabase.rpc("create_workspace", { p_name: name }),
     returns: "value",
     done: (id) =>
@@ -49,6 +50,7 @@ export async function createProject(_state: FormAnswer, formData: FormData): Pro
       const name = field(fd, "name").trim();
       return nameProblem(name, 120) ? refuse("project-name-invalid") : name;
     },
+    invalid: "project-name-invalid",
     call: ({ supabase, ids }, name) => supabase.from("projects").insert({ workspace_id: ids.workspace_id, name }),
     returns: "nothing",
     done: () => ({ notice: "project-created" }),
@@ -61,6 +63,7 @@ function updateProject(
   formData: FormData,
   form: (projectId: string) => string,
   change: (formData: FormData) => { values: { name?: string; status?: string }; notice: MessageCode } | Refusal,
+  invalid?: MessageCode,
 ): Promise<FormAnswer> {
   return runWorkspaceAction(formData, {
     name: "workspace project-update",
@@ -68,6 +71,7 @@ function updateProject(
     page: ({ workspace_id }) => workspacePage(workspace_id),
     form: ({ project_id }) => form(project_id),
     input: change,
+    invalid,
     call: ({ supabase, ids }, { values }) =>
       supabase
         .from("projects")
@@ -81,10 +85,15 @@ function updateProject(
 }
 
 export async function renameProject(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
-  return updateProject(formData, workspaceForms.rename, (fd) => {
-    const name = field(fd, "name").trim();
-    return nameProblem(name, 120) ? refuse("project-name-invalid") : { values: { name }, notice: "project-renamed" };
-  });
+  return updateProject(
+    formData,
+    workspaceForms.rename,
+    (fd) => {
+      const name = field(fd, "name").trim();
+      return nameProblem(name, 120) ? refuse("project-name-invalid") : { values: { name }, notice: "project-renamed" };
+    },
+    "project-name-invalid",
+  );
 }
 
 export async function setProjectStatus(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
@@ -156,6 +165,7 @@ export async function inviteClient(_state: FormAnswer, formData: FormData): Prom
       }
       return { origin, email: inviteEmail(fd) };
     },
+    invalid: "invalid-email",
     call: ({ supabase, ids }, { email }) =>
       supabase
         .rpc("create_invitation", { p_workspace_id: ids.workspace_id, p_email: email })

@@ -86,6 +86,9 @@ export type WorkspaceAction<K extends string, V, D> = {
   email?: (formData: FormData) => string;
   /** The field checks: the values the call needs, or a refusal. */
   input?: (formData: FormData) => V | Refusal;
+  /** The answer when a check constraint refuses what the form sent (23514), as the field checks
+   * would; without it, the general error. See dbErrorCode. */
+  invalid?: MessageCode;
   /** The one database call. */
   call: (ctx: ActionContext<K>, input: V) => PromiseLike<DbResult<D>>;
   /** What the call gives back on success; see Returns. */
@@ -125,7 +128,7 @@ export async function runWorkspaceAction<K extends string, V, D>(
   const ctx: ActionContext<K> = { supabase, uid, ids, page };
   const { data, error } = await action.call(ctx, input);
   if (error) {
-    const code = dbErrorCode(error);
+    const code = dbErrorCode(error, action.invalid);
     if (!code) console.warn(`${action.name} failed: code=${error.code}`);
     return refused(code ?? GENERIC_ERROR);
   }

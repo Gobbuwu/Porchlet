@@ -22,11 +22,17 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
 /**
  * The message for a database error, or undefined when it is none of the known answers (the caller
  * logs it by code and answers generally). 42501 is always a refusal: RLS on a write, a missing
- * grant, or a function's not_allowed, which all get the same answer. Otherwise only a P0001 whose
- * message is a key counts.
+ * grant, or a function's not_allowed, which all get the same answer. 23514 (a check constraint
+ * refused the row) is the form's own message for its input, `invalid`, when the caller names one:
+ * the text rule (ADR 0039, ADR 0046) refuses more than a form's own checks see, such as a hidden
+ * character. Otherwise only a P0001 whose message is a key counts.
  */
-export function dbErrorCode(error: { code?: string; message?: string }): MessageCode | undefined {
+export function dbErrorCode(
+  error: { code?: string; message?: string },
+  invalid?: MessageCode,
+): MessageCode | undefined {
   if (error.code === "42501") return "not-allowed";
+  if (error.code === "23514") return invalid;
   if (error.code !== "P0001" || !error.message) return undefined;
   return Object.hasOwn(DB_ERROR_KEYS, error.message) ? DB_ERROR_KEYS[error.message] : undefined;
 }
