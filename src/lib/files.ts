@@ -2,19 +2,23 @@
 
 export type FileState = "storing" | "stored" | "deleting";
 
-/** The server gives up on a store after this long (src/lib/supabase/admin.ts, STORE_TIMEOUT_MS). */
-const STORE_TIMEOUT_MS = 60_000;
+/**
+ * How long a storing row shows "uploading": the server's 60 s store timeout
+ * (src/lib/supabase/admin.ts, STORE_TIMEOUT_MS), which starts after add_file set created_at, plus
+ * finish_upload and room for the app server's clock to differ from the database's.
+ */
+const UPLOADING_FOR_MS = 90_000;
 
 /**
  * How a file that can't be downloaded is shown, in the same words on the project page and the
- * download route (ADR 0036 decision 4): a storing row is "uploading" until its store's 60 s have
- * passed, then "upload failed"; a deleting row is "file missing" (so is a stored row whose object
+ * download route (ADR 0036 decision 4): a storing row is "uploading" until its store's time has
+ * passed (UPLOADING_FOR_MS), then "upload failed"; a deleting row is "file missing" (so is a stored row whose object
  * is gone, which only the download finds out). null for a stored row.
  */
 export function fileStatus(state: FileState, createdAt: string, now = Date.now()): string | null {
   if (state === "stored") return null;
   if (state === "deleting") return "file missing";
-  return now - Date.parse(createdAt) < STORE_TIMEOUT_MS ? "uploading" : "upload failed";
+  return now - Date.parse(createdAt) < UPLOADING_FOR_MS ? "uploading" : "upload failed";
 }
 
 /**

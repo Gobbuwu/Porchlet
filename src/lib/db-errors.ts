@@ -33,6 +33,7 @@ export const CHECK_ERRORS: Readonly<Record<string, MessageCode>> = {
   invitations_email_text: "invalid-email",
   files_name_text: "file-name-invalid",
   files_content_type_text: "file-type-invalid",
+  files_content_type_ascii: "file-type-invalid",
 };
 
 // Postgres's check-violation message ends with the constraint's name in double quotes. Under a

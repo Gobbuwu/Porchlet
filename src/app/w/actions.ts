@@ -261,8 +261,7 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
           p_project_id: ids.project_id,
           p_name: file.name,
           p_size_bytes: file.size,
-          // An empty type (the browser couldn't tell) is refused by the text rule in the row.
-          p_content_type: file.type,
+          p_content_type: fileType(file),
         })
         .single<{ file_id: string; object_path: string }>();
     },
@@ -274,7 +273,7 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
         refresh();
         return refuse("upload-failed");
       };
-      if (!(await storeFile(row.object_path, file, file.type))) return failed();
+      if (!(await storeFile(row.object_path, file, fileType(file)))) return failed();
       const { error } = await supabase.rpc("finish_upload", { p_file_id: row.file_id });
       if (error) {
         console.warn(`file upload finish failed: code=${error.code} message=${error.message}`);
@@ -283,6 +282,13 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
       return { notice: "file-uploaded" };
     },
   });
+}
+
+// The type the browser declared, or application/octet-stream when it couldn't tell (an empty type:
+// no extension, or one it doesn't know). add_file checks it (printable ASCII here; ADR 0034's list
+// from #61).
+function fileType(file: File): string {
+  return file.type === "" ? "application/octet-stream" : file.type;
 }
 
 // finish_upload runs with the member's session after the store, which may take up to its 60 s

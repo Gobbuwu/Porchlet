@@ -59,7 +59,9 @@ export async function GET(_request: Request, ctx: RouteContext<"/files/[id]">): 
     status: 200,
     headers: {
       ...BASE_HEADERS,
-      "Content-Type": row.content_type,
+      // add_file only stores printable ASCII types; this guard keeps a bad row from breaking the
+      // response (a header value outside Latin-1 makes Response throw).
+      "Content-Type": /^[!-~]{1,255}$/.test(row.content_type) ? row.content_type : "application/octet-stream",
       "Content-Disposition": contentDisposition(row.name),
     },
   });

@@ -5,7 +5,7 @@
 -- size_bytes is at the row's path in this bucket). Race cases are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, storage.buckets (deliverables)
 begin;
-select plan(50);
+select plan(51);
 
 -- Users: A owns X, C is a client of X, R was a client of X and was removed, B owns Y, E belongs to
 -- nothing. X has an active project P and an archived project Q; Y has project PY.
@@ -105,12 +105,13 @@ select results_eq(
 select results_eq(
   $$ select pg_get_constraintdef(c.oid) from pg_constraint c
       where c.conrelid = 'public.files'::regclass and c.contype = 'c' order by 1 $$,
-  $$ values ('CHECK ((kind = ANY (ARRAY[''deliverable''::text, ''upload''::text])))'::text),
+  $$ values ('CHECK ((content_type ~ ''^[!-~]+$''::text))'::text),
+            ('CHECK ((kind = ANY (ARRAY[''deliverable''::text, ''upload''::text])))'),
             ('CHECK ((size_bytes >= 0))'),
             ('CHECK ((state = ANY (ARRAY[''storing''::text, ''stored''::text, ''deleting''::text])))'),
             ('CHECK (private.valid_text(content_type, 1, 255, false))'),
             ('CHECK (private.valid_text(name, 1, 255, false))') $$,
-  'files: kind and state from fixed lists, size at least 0, the text rule on name and content_type');
+  'files: kind and state from fixed lists, size at least 0, the text rule on name and content_type, content_type printable ASCII');
 
 -- 13-20. add_file: an owner's file is a deliverable, a client's an upload; the row starts storing,
 -- the uploader is the caller, and the returned path is the row's object_path.
@@ -182,7 +183,7 @@ select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1
   '42501', null, 'anon can''t call add_file');
 reset role;
 
--- 30-33. The text rule on the name and the type, and the size, are checked in the row.
+-- 30-34. The text rule on the name and the type, and the size, are checked in the row.
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-a000-00000000000a');
 select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', E'invoice‮fdp.exe', 1, 'text/plain') $$,
@@ -192,13 +193,16 @@ select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1
   '23514', 'new row for relation "files" violates check constraint "files_name_text"',
   'add_file refuses an empty name');
 select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', 'x.txt', 1, E'text/plain\n') $$,
-  '23514', 'new row for relation "files" violates check constraint "files_content_type_text"',
-  'add_file refuses a type with a control character');
+  '23514', null,
+  'add_file refuses a type with a control character (both the text rule and the ASCII check refuse it)');
+select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', 'x.txt', 1, E'text/\u4E2D') $$,
+  '23514', 'new row for relation "files" violates check constraint "files_content_type_ascii"',
+  'add_file refuses a type outside printable ASCII (it becomes a header)');
 select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', 'x.txt', -1, 'text/plain') $$,
   '23514', 'new row for relation "files" violates check constraint "files_size_bytes_check"',
   'add_file refuses a negative size');
 
--- 34-37. Who sees which rows (RLS select, set-based through member_workspace_ids).
+-- 35-38. Who sees which rows (RLS select, set-based through member_workspace_ids).
 select pg_temp.as_user('00000000-0000-4000-a000-00000000000a');
 select is((select count(*)::int from public.files), 2, 'the owner of X sees both of X''s files');
 select pg_temp.as_user('00000000-0000-4000-a000-00000000000c');
@@ -208,7 +212,7 @@ select is((select count(*)::int from public.files), 0, 'another workspace''s own
 select pg_temp.as_user('00000000-0000-4000-a000-000000000012');
 select is((select count(*)::int from public.files), 0, 'a removed member sees none');
 
--- 38-46. finish_upload records a fact only the server can make true: an object of exactly
+-- 39-47. finish_upload records a fact only the server can make true: an object of exactly
 -- size_bytes at the row's path in the deliverables bucket. Every refusal leaves the row storing.
 select pg_temp.as_user('00000000-0000-4000-a000-00000000000a');
 select throws_ok($$ select public.finish_upload((select id from ids where name = 'a1')) $$,
@@ -249,7 +253,7 @@ select throws_ok($$ select public.finish_upload((select id from ids where name =
   'P0001', 'upload_not_storing', 'finish_upload refuses a row that is no longer storing');
 reset role;
 
--- 47-48. A finished upload stands when its uploader is removed or the project archived later
+-- 48-49. A finished upload stands when its uploader is removed or the project archived later
 -- (authorized once, at add_file): finish_upload checks no membership and no project status.
 insert into storage.objects (bucket_id, name, metadata)
   select 'deliverables', i.path, jsonb_build_object('size', 5) from ids i where i.name = 'c1';
@@ -264,7 +268,7 @@ reset role;
 select is((select state from public.files f join ids i on i.id = f.id where i.name = 'c1'), 'stored',
   'that row is stored');
 
--- 49-50. No row can vanish while its object stays: an account with files can't be deleted, nor a
+-- 50-51. No row can vanish while its object stays: an account with files can't be deleted, nor a
 -- project with files (ADR 0036 decision 5, and the composite foreign key).
 select throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000c' $$,
   '23503', 'update or delete on table "users" violates foreign key constraint "files_uploaded_by_fkey" on table "files"',

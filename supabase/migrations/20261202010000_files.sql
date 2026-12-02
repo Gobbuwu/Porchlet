@@ -40,7 +40,10 @@ create table public.files (
   project_id uuid not null,
   kind text not null check (kind in ('deliverable', 'upload')),
   name text not null constraint files_name_text check (private.valid_text(name, 1, 255, false)),
-  content_type text not null constraint files_content_type_text check (private.valid_text(content_type, 1, 255, false)),
+  content_type text not null constraint files_content_type_text check (private.valid_text(content_type, 1, 255, false))
+    -- Sent back as the download's Content-Type header, so printable ASCII only (no spaces, no
+    -- characters a header can't carry). #61 narrows it to ADR 0034's list.
+    constraint files_content_type_ascii check (content_type ~ '^[!-~]+$'),
   size_bytes bigint not null check (size_bytes >= 0),
   state text not null default 'storing' check (state in ('storing', 'stored', 'deleting')),
   uploaded_by uuid not null references auth.users (id),

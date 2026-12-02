@@ -24,10 +24,24 @@ function adminClient() {
   if (!url || !key) return null;
   return createClient(url, key, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
-    // Every Storage request ends after STORE_TIMEOUT_MS: a store still sending then is aborted, so
-    // it can't land long after its add_file (ADR 0036, invariant I4).
-    global: { fetch: (input, init) => fetch(input, { ...init, signal: AbortSignal.timeout(STORE_TIMEOUT_MS) }) },
+    global: { fetch: fetchWithTimeout },
   });
+}
+
+// Every request gets STORE_TIMEOUT_MS to answer: a store still sending its body then is aborted, so
+// it can't land long after its add_file (ADR 0036, invariant I4; measured locally: an aborted store
+// never lands, M3.md section 20). The timer stops once the response headers are in, so a download's
+// body, which the route streams to a browser at the browser's pace, is never cut. A signal the
+// caller passed still applies.
+async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(new DOMException("store timeout", "TimeoutError")), STORE_TIMEOUT_MS);
+  const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal;
+  try {
+    return await fetch(input, { ...init, signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
