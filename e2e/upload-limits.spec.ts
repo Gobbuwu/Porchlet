@@ -47,15 +47,13 @@ test("a file over 4 MiB is refused before it is sent, and one of exactly 4 MiB i
   await waitForHydration(page);
   const field = page.getByLabel("File", { exact: true });
   // Just over the cap, and over Next's 4300 kB body limit and the hosts' 4.5 MB (ADR 0036): the
-  // field is invalid, so the form won't submit (checkValidity, which shows no browser popup). The
-  // files are given by path: handing Firefox these sizes as in-memory buffers crashed its page in
-  // CI (runs 46809916314 and 46810872686), with or without the Upload click.
+  // field drops the file and shows the message, so nothing can be posted.
   for (const size of [CAP + 1, 6_000_000]) {
     const path = testInfo.outputPath(`big-${size}.zip`);
     writeFileSync(path, Buffer.alloc(size, 1));
     await field.setInputFiles(path);
-    await expect(field).toHaveJSProperty("validationMessage", MESSAGES.tooLarge);
-    expect(await field.evaluate((input: HTMLInputElement) => input.form!.checkValidity())).toBe(false);
+    await expect(alertIn(page)).toHaveText(MESSAGES.tooLarge);
+    expect(await field.evaluate((input: HTMLInputElement) => input.files?.length)).toBe(0);
   }
   await expect(page.getByText("No files yet.")).toBeVisible();
   expect(await fileRows(context, projectId)).toEqual([]);
