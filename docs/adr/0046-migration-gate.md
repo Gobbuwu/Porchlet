@@ -1,4 +1,4 @@
-# 0045. Migrations on main never change, and a new migration that writes rows says so
+# 0046. Migrations on main never change, and a new migration that writes rows says so
 
 - Status: Accepted (2026-12-02). Issue #56 (spec #48, gate ticket M3 8, bug class 9 in project file `porchlet-m3-replan/bug-classes.md`).
 
