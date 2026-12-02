@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import type { BrowserContext, Page } from "@playwright/test";
 import { fileItem, fileRows, openProject, upload } from "./support/files";
 import { alertIn, readSession, signUpAndConfirm, supabaseEnv } from "./support/users";
@@ -41,16 +42,18 @@ async function addFileDirectly(context: BrowserContext, projectId: string, sizeB
   }
 }
 
-test("a file over 4 MiB is refused before it is sent, and one of exactly 4 MiB is taken", async ({ page, context }) => {
+test("a file over 4 MiB is refused before it is sent, and one of exactly 4 MiB is taken", async ({ page, context }, testInfo) => {
   const { projectId } = await ownerProject(page, "Cap");
   await waitForHydration(page);
   const field = page.getByLabel("File", { exact: true });
   // Just over the cap, and over Next's 4300 kB body limit and the hosts' 4.5 MB (ADR 0036): the
-  // field is invalid, so the form won't submit (checkValidity, which shows no browser popup: the
-  // Upload click that opens Firefox's validation popup crashed headless Firefox in CI, run
-  // 46809916314). The valid case below goes through the click.
+  // field is invalid, so the form won't submit (checkValidity, which shows no browser popup). The
+  // files are given by path: handing Firefox these sizes as in-memory buffers crashed its page in
+  // CI (runs 46809916314 and 46810872686), with or without the Upload click.
   for (const size of [CAP + 1, 6_000_000]) {
-    await field.setInputFiles({ name: "big.zip", mimeType: "application/zip", buffer: Buffer.alloc(size, 1) });
+    const path = testInfo.outputPath(`big-${size}.zip`);
+    writeFileSync(path, Buffer.alloc(size, 1));
+    await field.setInputFiles(path);
     await expect(field).toHaveJSProperty("validationMessage", MESSAGES.tooLarge);
     expect(await field.evaluate((input: HTMLInputElement) => input.form!.checkValidity())).toBe(false);
   }
