@@ -24,7 +24,11 @@
 #      its 200 MB quota: exactly one succeeds, the other gets quota_exceeded (issue #61);
 #  10. two parallel add_file calls by one member in two workspaces after 29 uploads this hour:
 #      exactly one succeeds, the other gets upload_rate_limited (the per-account lock);
-#  11. add_file refuses repeatable read (its quota and hourly counts would come from an old snapshot).
+#  11. add_file refuses repeatable read (its quota and hourly counts would come from an old snapshot);
+#  12. two parallel start_delete calls on one stored file: the second waits on the row lock, then
+#      takes the deleting row as a retry; the row is deleting once (issue #62);
+#  13. start_delete on a storing row past its lease against finish_upload for it: finish_upload
+#      waits on the row lock, then refuses with upload_not_storing; the row stays deleting.
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -213,7 +217,7 @@ declare -A conflict_sql=(
   [member-removal]="delete from public.workspace_members where workspace_id = '$ws' and user_id = '%caller%'"
   [archive]="update public.projects set status = 'archived' where id = '$proj'"
 )
-declare -A caller call target expect holds
+declare -A caller call target expect holds fixture_extra
 no_project="n/a: an invitation belongs to a workspace, not a project, so archiving a project changes nothing it checks"
 
 rpc='public.create_invitation(uuid,text)'
@@ -257,6 +261,28 @@ caller[$rpc]=$owner2
 expect[$rpc,member-removal]="n/a: the upload was authorized once, at add_file; finish_upload records only that the store landed (ADR 0036 decision 2; 120_files tests 48-49)"
 expect[$rpc,archive]="n/a: as for member removal, archiving after add_file doesn't undo the upload (ADR 0036 decision 2)"
 expect[$rpc,row-delete]="n/a: the API roles can't delete a file row (no delete grant; deletes are #62's start_delete and finish_delete)"
+holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', 'delete')
+                          and not has_table_privilege('authenticated', 'public.files', 'delete')"
+
+# Deletes (issue #62, ADR 0036 decision 5). start_delete authorizes a delete once, under the
+# workspace, membership and file row locks; finish_delete only records that the object is gone.
+mfile=00000000-0000-4000-f000-0000000000aa
+rpc='public.start_delete(uuid)'
+caller[$rpc]=$owner2
+fixture_extra[$rpc]="insert into public.files (id, workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by)
+                       values ('$mfile', '$ws', '$proj', 'deliverable', 'race.txt', 'text/plain', 1, 'stored', '$owner2');"
+call[$rpc]="select 'done' from public.start_delete('$mfile');"
+expect[$rpc,member-removal]=not_allowed
+expect[$rpc,archive]="n/a: archiving a project doesn't stop deletes (ADR 0036 decision 5); start_delete reads no project status"
+expect[$rpc,row-delete]="n/a: the API roles can't delete a file row (no delete grant; start_delete against itself is check 12)"
+holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', 'delete')
+                          and not has_table_privilege('authenticated', 'public.files', 'delete')"
+
+rpc='public.finish_delete(uuid)'
+caller[$rpc]=$owner2
+expect[$rpc,member-removal]="n/a: the delete was authorized once, at start_delete; finish_delete records only that the object is gone (ADR 0036 decision 5; 140_file_deletes tests 28-29)"
+expect[$rpc,archive]="n/a: as for member removal; archiving doesn't stop deletes"
+expect[$rpc,row-delete]="n/a: the API roles can't delete a file row (no delete grant)"
 holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', 'delete')
                           and not has_table_privilege('authenticated', 'public.files', 'delete')"
 
@@ -327,6 +353,7 @@ while read -r rpc; do
     if [ "$c" = row-delete ]; then change=${target[$rpc]:-}; else change=${conflict_sql[$c]//%caller%/${caller[$rpc]}}; fi
     [ -n "$change" ] || { check "matrix $rpc x $c" false "no row to delete is set"; continue; }
     matrix_fixture
+    [ -z "${fixture_extra[$rpc]:-}" ] || sql "${fixture_extra[$rpc]}" >/dev/null
     waited=$(race "$owner" "with c as ($change returning 1) select 'changed=' || count(*) from c;" \
       "${caller[$rpc]}" "${call[$rpc]}" "$work/m1" "$work/m2")
     check "matrix $rpc x $c: the call waits for the change, then refuses with $want" \
@@ -413,5 +440,32 @@ SQL
 )
 check "add_file refuses repeatable read" \
   "$(grep -q 'add_file needs read committed, not repeatable read' <<<"$rr" && echo true)" "$rr"
+
+# 12. Two start_delete calls at once on one stored file, by its two owners.
+matrix_fixture
+sql "insert into public.files (id, workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by)
+       values ('$mfile', '$ws', '$proj', 'deliverable', 'd.txt', 'text/plain', 1, 'stored', '$owner');" >/dev/null
+waited=$(race "$owner" "select 'started' from public.start_delete('$mfile');" \
+  "$owner2" "select 'started' from public.start_delete('$mfile');" "$work/d1" "$work/d2")
+started=$(count '^started$' "$work/d1" "$work/d2")
+state=$(sql "select state from public.files where id = '$mfile'")
+check "parallel start_delete: the second waits, both are accepted (the second as a retry), the row is deleting" \
+  "$([ "$waited" = waited ] && [ "$started" = 2 ] && [ "$state" = deleting ] && echo true)" \
+  "$waited started=$started state=$state; session 1: $(tr '\n' ' ' <"$work/d1"); session 2: $(tr '\n' ' ' <"$work/d2")"
+
+# 13. start_delete on a storing row whose lease has passed, against finish_upload for it with the
+# object in place. The delete holds the row lock; finish_upload waits, then finds it deleting.
+matrix_fixture
+sql "insert into public.files (id, workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by, created_at)
+       values ('$mfile', '$ws', '$proj', 'deliverable', 'late.txt', 'text/plain', 1, 'storing', '$owner2', now() - interval '16 minutes');
+     insert into storage.objects (bucket_id, name, metadata)
+       values ('deliverables', '$ws/$proj/$mfile', '{\"size\": 1}');" >/dev/null
+waited=$(race "$owner" "select 'started' from public.start_delete('$mfile');" \
+  "$owner2" "select 'finished' from public.finish_upload('$mfile');" "$work/l1" "$work/l2")
+state=$(sql "select state from public.files where id = '$mfile'")
+sql "delete from storage.objects where bucket_id = 'deliverables' and name = '$ws/$proj/$mfile';" >/dev/null
+check "start_delete past the lease against finish_upload: finish_upload waits, then refuses with upload_not_storing" \
+  "$([ "$waited" = waited ] && grep -qx started "$work/l1" && grep -q upload_not_storing "$work/l2" && [ "$state" = deleting ] && echo true)" \
+  "$waited state=$state; session 1: $(tr '\n' ' ' <"$work/l1"); session 2: $(tr '\n' ' ' <"$work/l2")"
 
 exit "$fail"
