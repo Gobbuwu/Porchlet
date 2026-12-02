@@ -11,6 +11,15 @@ export function workspacePage(workspaceId: string): string {
   return `/w/${workspaceId}`;
 }
 
+export function projectPage(workspaceId: string, projectId: string): string {
+  return `/w/${workspaceId}/p/${projectId}`;
+}
+
+/** A file's download route (src/app/files/[id]/route.ts, ADR 0036 decision 4). */
+export function fileDownload(fileId: string): string {
+  return `/files/${fileId}`;
+}
+
 /**
  * True when a (trimmed) name is empty or longer than `max`. Counted in code points, as the
  * database's text rule does (workspaces 1 to 80, projects 1 to 120). The rule refuses more (hidden

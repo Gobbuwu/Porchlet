@@ -2,6 +2,15 @@
 // 3.4.6, design doc threat model row 16, ADR 0014). Next.js reads the nonce from this header
 // and puts it on its own scripts and styles.
 
+// The policy of a file download (ADR 0036 decision 4): the response is someone's uploaded bytes,
+// which must never run as a document in Porchlet's origin, so it gets a unique origin (sandbox)
+// and may load nothing. The proxy sends it on every /files/ response, so the route's own header and
+// the proxy's agree (ADR 0036 F6).
+export const DOWNLOAD_CSP = "sandbox; default-src 'none'; frame-ancestors 'none'";
+
+/** True for the download route's paths (src/app/files/[id]/route.ts). */
+export const isDownloadPath = (path: string) => path.startsWith("/files/");
+
 export function newNonce(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(16)); // 128 bits
   return btoa(String.fromCharCode(...bytes));

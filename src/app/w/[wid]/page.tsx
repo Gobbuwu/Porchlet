@@ -8,7 +8,7 @@ import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
-import { isUuid, workspacePage } from "@/lib/workspaces";
+import { isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import {
   createProject,
   inviteClient,
@@ -101,7 +101,9 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
         <ul aria-label="Projects" className="items">
           {active.map((p) => (
             <li key={p.id} aria-label={p.name}>
-              <strong>{p.name}</strong>
+              <strong>
+                <Link href={projectPage(wid, p.id)}>{p.name}</Link>
+              </strong>
               {owner ? (
                 <>
                   <AuthForm
@@ -136,7 +138,10 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
             <ul aria-label="Archived projects" className="items">
               {archived.map((p) => (
                 <li key={p.id} aria-label={p.name}>
-                  <strong>{p.name}</strong> (archived)
+                  <strong>
+                    <Link href={projectPage(wid, p.id)}>{p.name}</Link>
+                  </strong>{" "}
+                  (archived)
                   {owner ? (
                     <AuthForm
                       action={setProjectStatus}

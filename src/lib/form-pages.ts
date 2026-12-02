@@ -15,7 +15,13 @@ export const FORM_PAGES: ReadonlySet<string> = new Set([
   "/w",
 ]);
 
-/** True for a path where a form may post: a page in FORM_PAGES, or a workspace page `/w/<uuid>`. */
+/**
+ * True for a path where a form may post: a page in FORM_PAGES, a workspace page `/w/<uuid>`, or a
+ * project page `/w/<uuid>/p/<uuid>` (M3, the upload form).
+ */
 export function isFormPage(path: string): boolean {
-  return FORM_PAGES.has(path) || (path.startsWith("/w/") && isUuid(path.slice(3)));
+  if (FORM_PAGES.has(path)) return true;
+  const parts = path.split("/");
+  if (parts.length === 3) return parts[1] === "w" && isUuid(parts[2]);
+  return parts.length === 5 && parts[0] === "" && parts[1] === "w" && isUuid(parts[2]) && parts[3] === "p" && isUuid(parts[4]);
 }

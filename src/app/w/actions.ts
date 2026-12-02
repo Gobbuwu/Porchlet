@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { cookies, headers } from "next/headers";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GENERIC_ERROR, type MessageCode } from "@/lib/auth/messages";
@@ -7,10 +8,11 @@ import { field, type FormAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, NEW_INVITE_MAX_AGE, newInviteCookieName, siteOrigin } from "@/lib/invites";
 import { hardenCookie } from "@/lib/supabase/config";
-import { sendInviteEmail } from "@/lib/supabase/admin";
-import { isUuid, nameProblem, workspacePage } from "@/lib/workspaces";
-import { type Refusal, refuse, runWorkspaceAction } from "@/lib/workspace-action";
+import { sendInviteEmail, storeFile } from "@/lib/supabase/admin";
+import { isUuid, nameProblem, projectPage, workspacePage } from "@/lib/workspaces";
+import { type Refusal, refuse, runWorkspaceAction, type Supabase } from "@/lib/workspace-action";
 import { workspaceForms } from "./[wid]/forms";
+import { projectForms } from "./[wid]/p/[pid]/forms";
 import { workspacesForms } from "./forms";
 
 // Workspace and project writes (M2 PR 2), as Server Actions (decision D5). Each one is a workspace
@@ -230,4 +232,74 @@ export async function revokeInvitation(_state: FormAnswer, formData: FormData): 
     },
     done: () => ({ notice: "invite-revoked" }),
   });
+}
+
+// A member adds a file to a project (issue #60, ADR 0036 decision 2): the row first, then the
+// bytes, then the row says so. add_file, as the signed-in member, decides everything (membership,
+// an active project, the text rule on the name; #61 adds the type list, the cap, the quota and the
+// hourly limit) and returns the row's object_path. Only then does the secret key store these
+// bytes, at that path and nowhere else. finish_upload, again as the member, records that they
+// landed. Any failure after add_file leaves the row storing: it shows "upload failed", and a
+// delete after the 15-minute store lease clears it (#62). The size is the bytes received, never a
+// form field.
+export async function uploadFile(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "file upload",
+    ids: { workspace_id: isUuid, project_id: isUuid },
+    page: ({ workspace_id, project_id }) => projectPage(workspace_id, project_id),
+    form: projectForms.upload,
+    input: (fd) => {
+      const file = fd.get("file");
+      // No file picked: browsers post an empty part with no name.
+      if (!(file instanceof File) || file.name === "") return refuse("file-required");
+      return file;
+    },
+    call: async ({ supabase, ids }, file) => {
+      await keepSessionThroughStore(supabase);
+      return supabase
+        .rpc("add_file", {
+          p_project_id: ids.project_id,
+          p_name: file.name,
+          p_size_bytes: file.size,
+          p_content_type: fileType(file),
+        })
+        .single<{ file_id: string; object_path: string }>();
+    },
+    returns: "value",
+    done: async (row, { supabase }, file) => {
+      const failed = () => {
+        // The row exists now (storing), so the page's list changed even though the upload didn't
+        // finish: refresh it beside the form's message (a post without JavaScript reloads anyway).
+        refresh();
+        return refuse("upload-failed");
+      };
+      if (!(await storeFile(row.object_path, file, fileType(file)))) return failed();
+      const { error } = await supabase.rpc("finish_upload", { p_file_id: row.file_id });
+      if (error) {
+        console.warn(`file upload finish failed: code=${error.code} message=${error.message}`);
+        return failed();
+      }
+      return { notice: "file-uploaded" };
+    },
+  });
+}
+
+// The type the browser declared, or application/octet-stream when it couldn't tell (an empty type:
+// no extension, or one it doesn't know). add_file checks it (printable ASCII here; ADR 0034's list
+// from #61).
+function fileType(file: File): string {
+  return file.type === "" ? "application/octet-stream" : file.type;
+}
+
+// finish_upload runs with the member's session after the store, which may take up to its 60 s
+// timeout, so the access token must outlast it (ADR 0036, the assumptions). A token with less than
+// 90 s left is refreshed first; the refreshed session's cookies are set by the Server Action.
+const SESSION_MARGIN_MS = 90_000;
+async function keepSessionThroughStore(supabase: Supabase): Promise<void> {
+  const { data } = await supabase.auth.getClaims();
+  const exp = data?.claims?.exp;
+  if (typeof exp === "number" && exp * 1000 - Date.now() > SESSION_MARGIN_MS) return;
+  const { error } = await supabase.auth.refreshSession();
+  // Not fatal here: add_file still runs with the current token, and an expired one fails there.
+  if (error) console.warn(`session refresh before upload failed: code=${error.code}`);
 }

@@ -116,10 +116,11 @@ select results_eq(
   $$ select p.oid::regprocedure::text
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') order by 1 $$,
-  $$ values ('accept_invitation(text)'), ('clear_unconfirmed_signup(uuid)'), ('create_invitation(uuid,text)'), ('create_workspace(text)'),
+  $$ values ('accept_invitation(text)'), ('add_file(uuid,text,bigint,text)'), ('clear_unconfirmed_signup(uuid)'),
+            ('create_invitation(uuid,text)'), ('create_workspace(text)'), ('finish_upload(uuid)'),
             ('is_instance_admin()'), ('list_workspace_members(uuid)'), ('rate_limit_release(text,bigint[])'),
             ('rate_limit_take(text,text,text[],integer[],integer[])') $$,
-  'authenticated can execute exactly the four M2 RPCs, is_instance_admin (ADR 0025), clear_unconfirmed_signup (ADR 0024) and the two limiter functions in public');
+  'authenticated can execute exactly the four M2 RPCs, is_instance_admin (ADR 0025), clear_unconfirmed_signup (ADR 0024), the two limiter functions and the M3 file RPCs (ADR 0036) in public');
 select ok(not has_function_privilege('authenticated', 'private.is_owner(uuid)', 'execute'),
   'authenticated cannot execute private.is_owner (used only inside the RPCs)');
 
