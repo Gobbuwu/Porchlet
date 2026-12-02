@@ -65,6 +65,14 @@ export const MESSAGES = {
   "invite-email-link-used":
     "The sign-in part of this email's link has expired or was already used; the invitation may still be open. Log in with the invited address to join. No password yet? Use \"Forgot your password?\" with that address first, then open the email's link again.",
   "joined-workspace": "You joined the workspace.",
+  // Files (M3, ADR 0036).
+  "file-uploaded": "File uploaded.",
+  "file-required": "Choose a file to upload.",
+  "file-name-invalid":
+    "This file's name can't be used: rename the file to 1 to 255 characters, without hidden or control characters, and try again.",
+  "file-type-invalid": "This file's type can't be read. Try another file.",
+  "upload-failed": "The upload failed. Try again.",
+  "project-is-archived": "This project is archived, so no files can be added to it.",
 } as const;
 
 export type MessageCode = keyof typeof MESSAGES;

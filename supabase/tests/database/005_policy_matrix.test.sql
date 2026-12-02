@@ -297,13 +297,18 @@ select is_empty(
   'no unfiltered UPDATE or DELETE by anon, a non-member, another workspace''s owner or client, the instance admin or an invitee touches a row of workspace X');
 
 -- 4. The control: every write authenticated is granted changes a victim row for some member of X.
+-- A member's DELETE stopped by a restricting foreign key (23503) reached a row too: the error is
+-- raised only for a row the policy let through. Since issue #60, X's project holds a file, and
+-- files reference projects on delete restrict (ADR 0036 decision 8), so the owner's unfiltered
+-- delete of X's projects ends that way. Outsiders get no such allowance (tests 3 and 6).
 select is_empty(
   $$ select format('%s %s', t.rel, t.cmd)
        from target t
       where case t.cmd when 'update' then has_any_column_privilege('authenticated', t.rel, 'UPDATE')
                        else has_table_privilege('authenticated', t.rel, 'DELETE') end
         and not exists (select 1 from result r
-                         where r.rel = t.rel and r.cmd = t.cmd and r.side = 'member' and r.changed > 0)
+                         where r.rel = t.rel and r.cmd = t.cmd and r.side = 'member'
+                           and (r.changed > 0 or (r.cmd = 'delete' and r.err = '23503')))
       order by 1 $$,
   'every UPDATE or DELETE granted to authenticated in public changes a row of X for its owner or client (the statements reach rows)');
 
@@ -325,10 +330,12 @@ select is_empty(
   'every UPDATE, DELETE or ALL policy in public is on a table whose grant lets anon or authenticated reach it');
 
 -- 6. A write that failed was refused (42501: no grant, or a with-check policy), not broken by
--- something else (a constraint, a trigger, a bad statement), so tests 3 and 4 can be trusted.
+-- something else (a constraint, a trigger, a bad statement), so tests 3 and 4 can be trusted. The
+-- one exception is a member's DELETE stopped by a restricting foreign key (test 4).
 select is_empty(
   $$ select format('%s %s (%s values) as %s failed with %s', rel, cmd, vals, actor, err)
-       from result where err is distinct from '42501' and err is not null order by 1 $$,
+       from result where err is distinct from '42501' and err is not null
+        and not (side = 'member' and cmd = 'delete' and err = '23503') order by 1 $$,
   'every write in the matrix that failed was refused with 42501, not stopped by another error');
 
 select * from finish();

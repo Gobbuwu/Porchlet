@@ -1,7 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { startedFromEmailedLink } from "@/lib/auth/session";
-import { contentSecurityPolicy, newNonce } from "@/lib/csp";
+import { contentSecurityPolicy, DOWNLOAD_CSP, isDownloadPath, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
 import { answerUrl } from "@/lib/form-answer";
 import { isFormPage } from "@/lib/form-pages";
@@ -24,7 +24,7 @@ import {
 //    This gates pages only: Server Actions can be posted to any path, so an action that works on
 //    users' data must not rely on it (RLS decides what a session can read or change).
 
-const PROTECTED = ["/w", "/settings", "/invite"];
+const PROTECTED = ["/w", "/settings", "/invite", "/files"];
 const SIGNED_OUT_ONLY = ["/login", "/signup"];
 
 // The paths the first matcher in `config` skips, matched the same way.
@@ -43,7 +43,9 @@ export async function proxy(request: NextRequest) {
   if (ASSET_PATH.test(path)) return NextResponse.next();
   const https = isHttps(request.headers, request.nextUrl);
   const nonce = newNonce();
-  const csp = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });
+  const csp = isDownloadPath(path)
+    ? DOWNLOAD_CSP
+    : contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });
 
   // Cookies and cache headers the Supabase client asks us to set (token refresh or sign-out).
   let pendingCookies: { name: string; value: string; options: CookieOptions }[] = [];

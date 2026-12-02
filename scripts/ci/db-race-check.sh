@@ -248,7 +248,7 @@ expect[$rpc,row-delete]=not_allowed
 
 rpc='public.finish_upload(uuid)'
 caller[$rpc]=$owner2
-expect[$rpc,member-removal]="n/a: the upload was authorized once, at add_file; finish_upload records only that the store landed (ADR 0036 decision 2; 120_files tests 46-47)"
+expect[$rpc,member-removal]="n/a: the upload was authorized once, at add_file; finish_upload records only that the store landed (ADR 0036 decision 2; 120_files tests 47-48)"
 expect[$rpc,archive]="n/a: as for member removal, archiving after add_file doesn't undo the upload (ADR 0036 decision 2)"
 expect[$rpc,row-delete]="n/a: the API roles can't delete a file row (no delete grant; deletes are #62's start_delete and finish_delete)"
 holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', 'delete')

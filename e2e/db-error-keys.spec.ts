@@ -15,6 +15,8 @@ const MIGRATIONS = join(__dirname, "..", "supabase", "migrations");
 const INTERNAL = new Set([
   "rate_limit_take needs read committed, not %",
   "create_invitation needs read committed, not %",
+  // Stops the files migration over a bucket it didn't make (ADR 0036 decision 1); the app never sees it.
+  "deliverables bucket exists with other settings (ADR 0036)",
 ]);
 
 const KEY = /^[a-z][a-z0-9_]*$/;

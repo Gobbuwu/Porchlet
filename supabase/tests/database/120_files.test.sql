@@ -5,7 +5,7 @@
 -- size_bytes is at the row's path in this bucket). Race cases are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, storage.buckets (deliverables)
 begin;
-select plan(49);
+select plan(50);
 
 -- Users: A owns X, C is a client of X, R was a client of X and was removed, B owns Y, E belongs to
 -- nothing. X has an active project P and an archived project Q; Y has project PY.
@@ -64,10 +64,10 @@ select is(
   (select pg_get_expr(d.adbin, d.adrelid) from pg_attrdef d join pg_attribute a
       on a.attrelid = d.adrelid and a.attnum = d.adnum
     where d.adrelid = 'public.files'::regclass and a.attname = 'object_path' and a.attgenerated = 's'),
-  '((((workspace_id)::text || ''/''::text) || (project_id)::text) || ''/''::text) || (id)::text)',
+  '(((((workspace_id)::text || ''/''::text) || (project_id)::text) || ''/''::text) || (id)::text)',
   'object_path is a stored generated column: workspace_id/project_id/id (ADR 0036 decision 3)');
 select results_eq(
-  $$ select c.conname::text, pg_get_constraintdef(c.oid) from pg_constraint c
+  $$ select c.conname::text collate "default", pg_get_constraintdef(c.oid) from pg_constraint c
       where c.conrelid = 'public.files'::regclass and c.contype = 'f' order by 1 $$,
   $$ values
        ('files_project_id_workspace_id_fkey'::text,
@@ -75,16 +75,15 @@ select results_eq(
        ('files_uploaded_by_fkey', 'FOREIGN KEY (uploaded_by) REFERENCES auth.users(id)') $$,
   'files reference their project and workspace (restrict) and their uploader (no on delete action)');
 select results_eq(
-  $$ select p.polname::text, p.polcmd::text, p.polpermissive,
-            array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ','),
-            pg_get_expr(p.polqual, p.polrelid)
+  $$ select p.polname::text collate "default", p.polcmd::text collate "default", p.polpermissive,
+            array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ',') collate "default",
+            pg_get_expr(p.polqual, p.polrelid) collate "default"
        from pg_policy p where p.polrelid = 'public.files'::regclass order by 1 $$,
   $$ values ('files_select_member'::text, 'r'::text, true, 'authenticated'::text,
-             '(workspace_id IN ( SELECT member_workspace_ids.member_workspace_ids
-   FROM private.member_workspace_ids() member_workspace_ids(member_workspace_ids)))'::text) $$,
+             '(workspace_id IN ( SELECT private.member_workspace_ids() AS member_workspace_ids))'::text) $$,
   'files has one policy: members of the workspace select its files, set-based');
 select results_eq(
-  $$ select r.rolname::text, string_agg(p.priv, ',' order by p.priv)
+  $$ select r.rolname::text collate "default", string_agg(p.priv, ',' order by p.priv)
        from (values ('anon'), ('authenticated')) r (rolname)
        cross join (values ('SELECT'), ('INSERT'), ('UPDATE'), ('DELETE'), ('TRUNCATE'),
                           ('REFERENCES'), ('TRIGGER')) p (priv)
@@ -93,15 +92,15 @@ select results_eq(
   $$ values ('authenticated'::text, 'SELECT'::text) $$,
   'authenticated may only select files; anon has nothing (writes go through add_file, ADR 0006)');
 select results_eq(
-  $$ select p.oid::regprocedure::text, p.prosecdef, p.proconfig::text,
+  $$ select p.oid::regprocedure::text collate "default", p.prosecdef, p.proconfig = array['search_path=""'],
             has_function_privilege('anon', p.oid, 'execute'),
             has_function_privilege('authenticated', p.oid, 'execute')
        from pg_proc p
       where p.oid in ('public.add_file(uuid,text,bigint,text)'::regprocedure,
                       'public.finish_upload(uuid)'::regprocedure)
       order by 1 $$,
-  $$ values ('add_file(uuid,text,bigint,text)'::text, true, '{search_path=""}'::text, false, true),
-            ('finish_upload(uuid)', true, '{search_path=""}', false, true) $$,
+  $$ values ('add_file(uuid,text,bigint,text)'::text, true, true, false, true),
+            ('finish_upload(uuid)', true, true, false, true) $$,
   'add_file and finish_upload: security definer, empty search_path, authenticated only');
 select results_eq(
   $$ select pg_get_constraintdef(c.oid) from pg_constraint c
@@ -209,7 +208,7 @@ select is((select count(*)::int from public.files), 0, 'another workspace''s own
 select pg_temp.as_user('00000000-0000-4000-a000-000000000012');
 select is((select count(*)::int from public.files), 0, 'a removed member sees none');
 
--- 38-45. finish_upload records a fact only the server can make true: an object of exactly
+-- 38-46. finish_upload records a fact only the server can make true: an object of exactly
 -- size_bytes at the row's path in the deliverables bucket. Every refusal leaves the row storing.
 select pg_temp.as_user('00000000-0000-4000-a000-00000000000a');
 select throws_ok($$ select public.finish_upload((select id from ids where name = 'a1')) $$,
@@ -250,7 +249,7 @@ select throws_ok($$ select public.finish_upload((select id from ids where name =
   'P0001', 'upload_not_storing', 'finish_upload refuses a row that is no longer storing');
 reset role;
 
--- 46-47. A finished upload stands when its uploader is removed or the project archived later
+-- 47-48. A finished upload stands when its uploader is removed or the project archived later
 -- (authorized once, at add_file): finish_upload checks no membership and no project status.
 insert into storage.objects (bucket_id, name, metadata)
   select 'deliverables', i.path, jsonb_build_object('size', 5) from ids i where i.name = 'c1';
@@ -265,7 +264,7 @@ reset role;
 select is((select state from public.files f join ids i on i.id = f.id where i.name = 'c1'), 'stored',
   'that row is stored');
 
--- 48-49. No row can vanish while its object stays: an account with files can't be deleted, nor a
+-- 49-50. No row can vanish while its object stays: an account with files can't be deleted, nor a
 -- project with files (ADR 0036 decision 5, and the composite foreign key).
 select throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000c' $$,
   '23503', 'update or delete on table "users" violates foreign key constraint "files_uploaded_by_fkey" on table "files"',

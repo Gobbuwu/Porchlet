@@ -17,6 +17,10 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   invitation_expired: "invite-expired",
   invitation_wrong_account: "invite-wrong-account",
   email_not_confirmed: "email-not-confirmed",
+  project_archived: "project-is-archived",
+  // finish_upload's refusals (ADR 0036 decision 2): the row stays storing and shows "upload failed".
+  upload_incomplete: "upload-failed",
+  upload_not_storing: "upload-failed",
 };
 
 // Check constraints whose refusal is the form's input, by constraint name (issue #79, ADR 0046):
@@ -27,6 +31,8 @@ export const CHECK_ERRORS: Readonly<Record<string, MessageCode>> = {
   workspaces_name_text: "workspace-name-invalid",
   projects_name_text: "project-name-invalid",
   invitations_email_text: "invalid-email",
+  files_name_text: "file-name-invalid",
+  files_content_type_text: "file-type-invalid",
 };
 
 // Postgres's check-violation message ends with the constraint's name in double quotes. Under a

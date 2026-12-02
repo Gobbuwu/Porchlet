@@ -46,6 +46,12 @@ const frameOnlyCsp = [{ key: "Content-Security-Policy", value: "frame-ancestors 
 const proxySkipped = ["/_next/static/:path*", "/_next/image", "/favicon.ico"];
 
 const nextConfig: NextConfig = {
+  // Uploads post the file to a Server Action (ADR 0036 decision 2). Files are capped at 4 MiB
+  // (4,194,304 bytes; the bucket's limit, and add_file's from #61); this leaves room for the
+  // multipart overhead ("an additional 10-20 KB is a reasonable rule of thumb",
+  // node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/serverActions.md)
+  // and stays under Vercel's and Netlify's 4.5 MB request limits (ADR 0036, Context).
+  experimental: { serverActions: { bodySizeLimit: "4300kb" } },
   cacheComponents: true,
   partialPrefetching: true,
   // Drops `X-Powered-By: Next.js` (ASVS 13.4.6, L3; free to do).
