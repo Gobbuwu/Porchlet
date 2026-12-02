@@ -115,6 +115,7 @@ select is_empty($$ select col || ': ' || problem from text_allowlist_gaps $$,
 create domain public.zz_text_dom as text;
 create domain public.zz_json_dom as jsonb;
 create type public.zz_text_pair as (label text, n integer);
+create type public.zz_text_mood as enum ('happy', 'sad');
 create type public.zz_text_range as range (subtype = text);
 create function public.valid_text(p text, p_min integer, p_max integer, p_multiline boolean)
 returns boolean language sql immutable set search_path = '' as 'select true';
@@ -132,6 +133,13 @@ create table public.zz_text_probe (
   no_check_json_domain public.zz_json_dom,
   no_check_composite public.zz_text_pair,
   no_check_range public.zz_text_range,
+  no_check_xml xml,
+  json_as_text jsonb check (private.valid_text(json_as_text::text, 2, 200, false)),
+  array_as_text text[] check (private.valid_text(array_as_text::text, 2, 200, false)),
+  not_text_uuid uuid,
+  not_text_number numeric,
+  not_text_time timestamptz,
+  not_text_enum public.zz_text_mood,
   array_element text[] check (private.valid_text(array_element[1], 1, 5, false)),
   length_only text check (char_length(length_only) <= 80),
   rule_on_other_column text check (private.valid_text(ok_plain, 1, 5, false)),
@@ -149,19 +157,21 @@ alter table public.zz_text_probe add check (private.valid_text(not_valid, 1, 5, 
 
 select results_eq(
   $$ select col collate "default" from text_column_gaps where col like 'public.zz_text_probe.%' order by 1 $$,
-  $$ values ('public.zz_text_probe.array_element'), ('public.zz_text_probe.computed_max'),
+  $$ values ('public.zz_text_probe.array_as_text'), ('public.zz_text_probe.array_element'),
+            ('public.zz_text_probe.computed_max'), ('public.zz_text_probe.json_as_text'),
             ('public.zz_text_probe.length_only'), ('public.zz_text_probe.lookalike'),
             ('public.zz_text_probe.no_check'), ('public.zz_text_probe.no_check_char'),
             ('public.zz_text_probe.no_check_composite'), ('public.zz_text_probe.no_check_domain'),
             ('public.zz_text_probe.no_check_json'), ('public.zz_text_probe.no_check_json_domain'),
             ('public.zz_text_probe.no_check_range'), ('public.zz_text_probe.no_check_varchar'),
-            ('public.zz_text_probe.not_valid'), ('public.zz_text_probe.nullable_computed_max'),
-            ('public.zz_text_probe.pair_a'), ('public.zz_text_probe.pair_b'),
-            ('public.zz_text_probe.rule_on_other_column'), ('public.zz_text_probe.rule_or_empty') $$,
-  'a planted public table: every text column without one plain rule constraint is listed, and the five with it are not');
+            ('public.zz_text_probe.no_check_xml'), ('public.zz_text_probe.not_valid'),
+            ('public.zz_text_probe.nullable_computed_max'), ('public.zz_text_probe.pair_a'),
+            ('public.zz_text_probe.pair_b'), ('public.zz_text_probe.rule_on_other_column'),
+            ('public.zz_text_probe.rule_or_empty') $$,
+  'a planted public table: every text column without one plain rule constraint is listed; the five with it, and columns that hold no text, are not');
 
 create table private.zz_text_probe (note text);
-create extension postgres_fdw schema extensions;
+create extension if not exists postgres_fdw with schema extensions;
 create server zz_text_server foreign data wrapper postgres_fdw;
 create foreign table public.zz_text_foreign (note text check (private.valid_text(note, 1, 5, false)))
   server zz_text_server;
@@ -185,8 +195,9 @@ select results_eq(
             ('public.zz_text_probe.ok_plain: has the text rule, so the entry is stale') $$,
   'planted allowlist entries: stale, missing, reason-less and non-text entries are listed');
 
--- 6-10. The shapes the gate accepts do refuse bad text: U+200B (zero width space) at either end,
--- and text below the minimum. A table with only accepted shapes, so other checks don't interfere.
+-- 6. The gate accepts a table with only accepted shapes. 7-10. Those shapes accept good text and
+-- refuse bad text: U+200B (zero width space) at either end, and text below the minimum. The table
+-- has no other checks, so they don't interfere.
 create table public.zz_text_shapes (
   plain text not null check (private.valid_text(plain, 1, 80, false)),
   nullable varchar(20) check (nullable is null or private.valid_text(nullable, 0, 20, true)),
