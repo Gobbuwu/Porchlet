@@ -1,6 +1,7 @@
 # 0039. One rule for text people type: `private.valid_text`
 
 - Status: Accepted (2026-12-01). Brings decision 9 of the unmerged ADR 0033 (closed PR #42, branch `claude/project-thread-cvl6hl`) to `main` as its own decision, as spec #48 and ticket #49 ask. Built in migration `20261201000000_valid_text.sql`, tested by `supabase/tests/database/100_text.test.sql`.
+- Amended by [ADR 0046](0046-text-rule-on-names-and-invitation-email.md) (2026-12-02): `authenticated` may execute it too, since it writes tables the rule checks; decision 2's "only `service_role`" no longer holds.
 
 ## Context
 
