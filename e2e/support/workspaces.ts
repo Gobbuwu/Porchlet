@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
-import { fillLogin, readSession, supabaseEnv } from "./users";
+import { fillLogin, readSession, secretKey, supabaseEnv } from "./users";
 
 // The instance admin that scripts/e2e/make-admin.sh made for this stack (decision D4). Only the
 // admin can create workspaces, so every workspace test logs in as it; it owns each test's
@@ -64,12 +64,20 @@ export async function rpc(context: BrowserContext, fn: string, args: Record<stri
   });
 }
 
-// Makes the signed-in user of `client` a client of the workspace through the database's own
-// invitation RPCs (PR 1), as the owner and then the invitee. The invite UI and email are PR 3's.
-export async function joinAsClient(owner: BrowserContext, client: BrowserContext, workspaceId: string, email: string) {
-  const invite = await rpc(owner, "create_invitation", { p_workspace_id: workspaceId, p_email: email });
-  expect(invite.status, "create_invitation").toBe(200);
-  const [{ token }] = (await invite.json()) as { token: string }[];
-  const accept = await rpc(client, "accept_invitation", { p_token: token });
-  expect(accept.status, "accept_invitation").toBe(200);
+// Makes the signed-in user of `client` a client of the workspace: test setup, so it adds the
+// membership row with the local stack's secret key, the row accept_invitation adds. Going through
+// create_invitation would spend the E2E admin's 20 invitations an hour (ADR 0024), which the whole
+// suite shares, and the tests of inviting itself need (e2e/invites.spec.ts and invite-cap.spec.ts
+// invite through the app; supabase/tests/database pins the RPCs).
+export async function joinAsClient(client: BrowserContext, workspaceId: string) {
+  const { url } = supabaseEnv();
+  const key = secretKey();
+  const { access_token } = await readSession(client);
+  const userId = (JSON.parse(Buffer.from(access_token.split(".")[1], "base64url").toString("utf8")) as { sub: string }).sub;
+  const res = await fetch(`${url}/rest/v1/workspace_members`, {
+    method: "POST",
+    headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json", prefer: "return=minimal" },
+    body: JSON.stringify({ workspace_id: workspaceId, user_id: userId, role: "client" }),
+  });
+  expect(res.status, `add client: ${await res.clone().text()}`).toBe(201);
 }

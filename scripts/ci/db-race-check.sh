@@ -463,7 +463,7 @@ sql "insert into public.files (id, workspace_id, project_id, kind, name, content
 waited=$(race "$owner" "select 'started' from public.start_delete('$mfile');" \
   "$owner2" "select 'finished' from public.finish_upload('$mfile');" "$work/l1" "$work/l2")
 state=$(sql "select state from public.files where id = '$mfile'")
-sql "delete from storage.objects where bucket_id = 'deliverables' and name = '$ws/$proj/$mfile';" >/dev/null
+sql "set storage.allow_delete_query = 'true'; delete from storage.objects where bucket_id = 'deliverables' and name = '$ws/$proj/$mfile';" >/dev/null
 check "start_delete past the lease against finish_upload: finish_upload waits, then refuses with upload_not_storing" \
   "$([ "$waited" = waited ] && grep -qx started "$work/l1" && grep -q upload_not_storing "$work/l2" && [ "$state" = deleting ] && echo true)" \
   "$waited state=$state; session 1: $(tr '\n' ' ' <"$work/l1"); session 2: $(tr '\n' ' ' <"$work/l2")"

@@ -18,8 +18,8 @@ test("an owner delivers a file and a client downloads it; a client uploads one a
   await logInAsAdmin(ownerPage);
   const wid = await createWorkspace(ownerPage, uniqueName("Files"));
   await createProject(ownerPage, "Launch");
-  const client = await signUpAndConfirm(page, "files-client");
-  await joinAsClient(owner, context, wid, client.email);
+  await signUpAndConfirm(page, "files-client");
+  await joinAsClient(context, wid);
 
   const projectPath = await openProject(ownerPage, wid, "Launch");
   const projectId = projectPath.match(PROJECT_URL)?.[1] ?? projectPath.split("/").pop()!;
@@ -78,8 +78,8 @@ test("an outsider and another workspace's client get 404 for a file and its proj
 
   // A client of another workspace of the same owner.
   const other = await createWorkspace(ownerPage, uniqueName("Other"));
-  const otherClient = await signUpAndConfirm(page, "files-other");
-  await joinAsClient(owner, context, other, otherClient.email);
+  await signUpAndConfirm(page, "files-other");
+  await joinAsClient(context, other);
   expect((await page.request.get(href!)).status()).toBe(404);
   await page.goto(projectPath);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");

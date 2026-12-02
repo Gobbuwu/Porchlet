@@ -152,6 +152,8 @@ select throws_ok($$ select public.finish_delete((select id from f where name = '
 select throws_ok($$ select public.finish_delete('00000000-0000-4000-f000-0000000002ff') $$,
   '42501', 'not_allowed', 'finish_delete refuses a file that doesn''t exist');
 reset role;
+-- Storage's own trigger refuses direct deletes unless this is set (the server removes through the API).
+set local storage.allow_delete_query = 'true';
 delete from storage.objects o using f where o.bucket_id = 'deliverables' and o.name = f.path and f.name = 'c';
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-a000-00000000020c');

@@ -27,8 +27,8 @@ test("a client deletes their own file but not the owner's; the owner deletes any
   await logInAsAdmin(ownerPage);
   const wid = await createWorkspace(ownerPage, uniqueName("Deletes"));
   await createProject(ownerPage, "Cleanup");
-  const client = await signUpAndConfirm(page, "deletes-client");
-  await joinAsClient(owner, context, wid, client.email);
+  await signUpAndConfirm(page, "deletes-client");
+  await joinAsClient(context, wid);
 
   const projectPath = await openProject(ownerPage, wid, "Cleanup");
   const projectId = projectPath.split("/").pop()!;
@@ -93,8 +93,8 @@ test("a file still uploading can't be deleted yet", async ({ browser, page, cont
   const wid = await createWorkspace(ownerPage, uniqueName("Uploading"));
   await createProject(ownerPage, "Busy");
   const projectId = (await openProject(ownerPage, wid, "Busy")).split("/").pop()!;
-  const client = await signUpAndConfirm(page, "deletes-busy");
-  await joinAsClient(owner, context, wid, client.email);
+  await signUpAndConfirm(page, "deletes-busy");
+  await joinAsClient(context, wid);
   // A row in state storing, as add_file leaves it before the server stores the bytes.
   const added = await rpc(context, "add_file", {
     p_project_id: projectId,

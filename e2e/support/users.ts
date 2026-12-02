@@ -101,6 +101,17 @@ export function supabaseEnv(): { url: string; key: string } {
   return { url: env.NEXT_PUBLIC_SUPABASE_URL, key: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY };
 }
 
+// The local stack's secret key, from the .env.local that scripts/e2e/write-env.sh writes: only the
+// tests read Storage behind the app's back, to show what is (not) there, and add clients to a
+// workspace without spending the admin's invitations (joinAsClient).
+export function secretKey(): string {
+  const line = readFileSync(".env.local", "utf8")
+    .split("\n")
+    .find((l) => l.startsWith("SUPABASE_SECRET_KEY="));
+  if (!line) throw new Error("no SUPABASE_SECRET_KEY in .env.local: run scripts/e2e/write-env.sh");
+  return line.slice("SUPABASE_SECRET_KEY=".length).trim();
+}
+
 // Sets the signed-in user's password by calling Supabase Auth directly, skipping the app's check.
 // The session must come from an emailed link: Supabase Auth asks a password session for the
 // current password (require_current_password, ADR 0023). "password1234" is in the bundled list,
