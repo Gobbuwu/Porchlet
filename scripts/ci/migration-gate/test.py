@@ -300,8 +300,10 @@ class Git(unittest.TestCase):
         self.assert_fails("edited", self.OLD2)
 
     def test_mode_change_fails(self):
-        os.chmod(os.path.join(self.repo, "supabase/migrations", self.OLD1), 0o755)
-        self.commit("chmod")
+        # The mode is set in the index only (the gate reads commits), so no file on disk changes mode.
+        git(self.repo, "update-index", "--chmod=+x", f"supabase/migrations/{self.OLD1}")
+        git(self.repo, "commit", "-q", "-m", "chmod")
+        self.assertIn("100755", git(self.repo, "ls-tree", "HEAD", f"supabase/migrations/{self.OLD1}"))
         self.assert_fails("edited", self.OLD1)
 
     def test_deleted_migration_fails(self):
