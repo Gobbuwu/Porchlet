@@ -8,7 +8,7 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0002](0002-frontend-stack-nextjs.md) | Frontend stack: Next.js | Accepted |
 | [0003](0003-licence-mit.md) | Licence: MIT | Accepted |
 | [0004](0004-rls-is-the-only-gate.md) | Browser talks to Supabase directly; RLS is the only gate | Accepted |
-| [0005](0005-secret-key-two-server-routes.md) | Secret key used in two server routes only | Accepted |
+| [0005](0005-secret-key-two-server-routes.md) | Secret key used in two server routes only | Accepted (amended by 0036) |
 | [0006](0006-inserts-through-security-definer-rpcs.md) | Workspaces, memberships and invitations are created only through security definer functions | Accepted |
 | [0011](0011-owasp-asvs-level-2.md) | Secure-coding standard: OWASP ASVS 5.0.0 Level 2 | Accepted |
 | [0012](0012-ci-pipeline.md) | CI pipeline: jobs, tools and lockdown | Accepted |
@@ -32,6 +32,10 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0030](0030-supabase-ports-below-ephemeral-range.md) | The local Supabase ports sit below the ephemeral port range | Accepted |
 | [0031](0031-keep-clear-unconfirmed-signup.md) | `clear_unconfirmed_signup` stays as a second layer after ADR 0027 | Accepted |
 | [0032](0032-port-check-fails-closed.md) | The Supabase port check fails closed | Accepted |
+| [0033](0033-storage-design.md) | File storage: signed upload links, upload slots, registered-only reads (PR #42, never on `main`) | Superseded by 0036 |
+| [0034](0034-accepted-file-types.md) | Accepted file types: an allowlist without SVG, HTML, XHTML or XML | Accepted |
+| [0035](0035-upload-quarantine-bucket.md) | Uploads land in a quarantine bucket; only the server writes the files bucket (PR #42, never on `main`) | Superseded by 0036 |
+| [0036](0036-server-only-storage.md) | Server-only storage: only Porchlet's server touches Storage; files up to 4 MiB | Accepted |
 | [0037](0037-form-answer-module.md) | One module owns the form answer, from a Server Action's outcome to the page | Accepted |
 | [0038](0038-catalog-gates-for-definer-and-writer-grants.md) | Catalog gates: every function definer with an empty search_path; everything a write-time expression uses is usable by its writers | Accepted (amended by 0043) |
 | [0039](0039-one-text-rule.md) | One rule for text people type: `private.valid_text` | Accepted (amended by 0046) |
@@ -44,4 +48,4 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0046](0046-text-rule-on-names-and-invitation-email.md) | The text rule on the names people type and the invitation email | Accepted |
 | [0047](0047-migration-gate.md) | Migrations on main never change; a new migration's statements that write rows or run code carry `-- data-change: ADR NNNN` (allow-list) | Accepted |
 
-ADRs 0007-0010 are written when their milestone starts (see the M0 doc). 0033 to 0036 are kept for the M3 storage re-plan (spec #48: PR #42's ADRs 0033 to 0035 brought over, then its new ADR).
+ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
