@@ -286,9 +286,18 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
 
 // The type the browser declared, or application/octet-stream when it couldn't tell (an empty type:
 // no extension, or one it doesn't know). add_file compares it exactly with ADR 0034's list, which
-// refuses application/octet-stream.
+// refuses application/octet-stream. A browser takes a file's type from the operating system, and
+// some systems name a listed format by another type: Windows registers .zip as
+// application/x-zip-compressed, and some systems give audio/mp3 for .mp3 (both unverified here:
+// no Windows or macOS browser in this session's tests). Those aliases are sent, stored and served
+// as the listed type, so the list itself stays ADR 0034's.
+const TYPE_ALIASES: Readonly<Record<string, string>> = {
+  "application/x-zip-compressed": "application/zip",
+  "audio/mp3": "audio/mpeg",
+};
 function fileType(file: File): string {
-  return file.type === "" ? "application/octet-stream" : file.type;
+  if (file.type === "") return "application/octet-stream";
+  return Object.hasOwn(TYPE_ALIASES, file.type) ? TYPE_ALIASES[file.type] : file.type;
 }
 
 // finish_upload runs with the member's session after the store, which may take up to its 60 s
