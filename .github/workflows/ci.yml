@@ -85,9 +85,10 @@ jobs:
         run: python3 -I scripts/ci/migration-gate/test.py
       - name: Migration gate (migrations on main never change; data changes are marked, ADR 0045)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: python3 -I scripts/ci/migration-gate/gate.py --base "$BASE_SHA"
+        # A pull_request run checks out the PR merged into main; its first parent is that main.
+        run: |
+          test "$(git rev-list --parents -n 1 HEAD | wc -w)" = 3 || { echo "HEAD is not a merge commit"; exit 1; }
+          python3 -I scripts/ci/migration-gate/gate.py --base HEAD^1
 
   build:
     name: Build (Node ${{ matrix.node }})
