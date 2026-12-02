@@ -385,7 +385,7 @@ class Git(unittest.TestCase):
                    "-- data-change: ADR 0044\nupdate public.t set a = 1;\n")
         self.assert_fails("data-change", "20260103000000_fix.sql")
 
-    def test_function_defined_in_another_migration_is_seen(self):
+    def test_unknown_call_in_a_new_migration_fails(self):
         self.write("supabase/migrations/20260103000000_def.sql",
                    "create function public.purge() returns int language sql as 'select 1';\n")
         self.write("supabase/migrations/20260104000000_use.sql",
