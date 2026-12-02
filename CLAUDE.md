@@ -16,6 +16,8 @@ npm run lint          # ESLint, warnings fail
 npm run typecheck     # next typegen + tsc
 python3 -I scripts/ci/lock-lint/test.py && python3 -I scripts/ci/lock-lint/lint.py \
   --baseline scripts/ci/lock-lint/baseline.txt supabase/migrations/*.sql   # lock lint (ADR 0044)
+python3 -I scripts/ci/migration-gate/test.py && python3 -I scripts/ci/migration-gate/gate.py \
+  --base origin/main   # migrations on main never change; data changes marked (ADR 0047)
 npm run build
 scripts/ci/check-client-bundle.sh .next/static   # no secret key in the browser bundle
 
