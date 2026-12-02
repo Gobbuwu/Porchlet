@@ -21,6 +21,11 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   // finish_upload's refusals (ADR 0036 decision 2): the row stays storing and shows "upload failed".
   upload_incomplete: "upload-failed",
   upload_not_storing: "upload-failed",
+  // add_file's limits (issue #61).
+  type_not_allowed: "file-type-not-allowed",
+  file_too_large: "file-too-large",
+  quota_exceeded: "file-quota-full",
+  upload_rate_limited: "upload-rate-limited",
 };
 
 // Check constraints whose refusal is the form's input, by constraint name (issue #79, ADR 0046):

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
+import { FileField } from "@/components/file-field";
 import { PageAnswer } from "@/components/page-answer";
 import { type FileState, fileStatus } from "@/lib/files";
 import { pageAnswers } from "@/lib/form-answer";
@@ -76,14 +77,15 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         {active ? (
           <>
             <h3>Add a file</h3>
-            <p>Files up to 4 MB. Everyone in this workspace can download them.</p>
+            <p>
+              Files up to 4 MB: PDF, Office or OpenDocument, text, CSV, PNG, JPEG, WebP, GIF, MP3, MP4 or ZIP.
+              A workspace holds up to 200 MB, and each person can upload 30 files an hour. Everyone in this
+              workspace can download them.
+            </p>
             <AuthForm action={uploadFile} initialState={answers.form(forms.upload)} submitLabel="Upload file">
               <input type="hidden" name="workspace_id" value={wid} />
               <input type="hidden" name="project_id" value={pid} />
-              <label>
-                File
-                <input name="file" type="file" required />
-              </label>
+              <FileField />
             </AuthForm>
           </>
         ) : null}

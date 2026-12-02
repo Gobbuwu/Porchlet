@@ -1,7 +1,7 @@
 import type { BrowserContext, Page } from "@playwright/test";
 import { fileItem, fileRows, openProject, upload } from "./support/files";
 import { alertIn, signUpAndConfirm } from "./support/users";
-import { expect, test } from "./support/test";
+import { expect, test, waitForHydration } from "./support/test";
 import { createProject, createWorkspace, joinAsClient, logInAsAdmin, rpc, uniqueName } from "./support/workspaces";
 
 // Issue #61, ADR 0036 decision 2 and ADR 0034: what a member sees when add_file refuses an upload
@@ -41,16 +41,33 @@ async function addFileDirectly(context: BrowserContext, projectId: string, sizeB
   }
 }
 
-test("a file over 4 MiB is refused, and one of exactly 4 MiB is taken", async ({ page, context }) => {
+test("a file over 4 MiB is refused before it is sent, and one of exactly 4 MiB is taken", async ({ page, context }) => {
   const { projectId } = await ownerProject(page, "Cap");
-  await upload(page, "big.zip", "application/zip", Buffer.alloc(CAP + 1, 1));
-  await expect(alertIn(page)).toHaveText(MESSAGES.tooLarge);
+  await waitForHydration(page);
+  const field = page.getByLabel("File", { exact: true });
+  // Just over the cap, and over Next's 4300 kB body limit and the hosts' 4.5 MB (ADR 0036): the
+  // field is invalid, so the browser posts nothing.
+  for (const size of [CAP + 1, 6_000_000]) {
+    await upload(page, "big.zip", "application/zip", Buffer.alloc(size, 1));
+    await expect(field).toHaveJSProperty("validationMessage", MESSAGES.tooLarge);
+  }
   await expect(page.getByText("No files yet.")).toBeVisible();
   expect(await fileRows(context, projectId)).toEqual([]);
 
   await upload(page, "max.zip", "application/zip", Buffer.alloc(CAP, 1));
   await expect(page.getByRole("status")).toHaveText("File uploaded.");
   await expect(fileItem(page, "max.zip").getByRole("link", { name: "Download" })).toBeVisible();
+});
+
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("a file over 4 MiB is refused by add_file with its message", async ({ page, context }) => {
+    const { projectId } = await ownerProject(page, "Cap no JS");
+    await upload(page, "big.zip", "application/zip", Buffer.alloc(CAP + 1, 1));
+    await expect(alertIn(page)).toHaveText(MESSAGES.tooLarge);
+    expect(await fileRows(context, projectId)).toEqual([]);
+  });
 });
 
 test("SVG, HTML and XML files are refused by type", async ({ page, context }) => {

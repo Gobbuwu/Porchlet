@@ -236,8 +236,8 @@ export async function revokeInvitation(_state: FormAnswer, formData: FormData): 
 
 // A member adds a file to a project (issue #60, ADR 0036 decision 2): the row first, then the
 // bytes, then the row says so. add_file, as the signed-in member, decides everything (membership,
-// an active project, the text rule on the name; #61 adds the type list, the cap, the quota and the
-// hourly limit) and returns the row's object_path. Only then does the secret key store these
+// an active project, the text rule on the name, ADR 0034's type list, the 4 MiB cap, the workspace's
+// 200 MB quota and 30 uploads an hour per account; issue #61) and returns the row's object_path. Only then does the secret key store these
 // bytes, at that path and nowhere else. finish_upload, again as the member, records that they
 // landed. Any failure after add_file leaves the row storing: it shows "upload failed", and a
 // delete after the 15-minute store lease clears it (#62). The size is the bytes received, never a
@@ -285,8 +285,8 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
 }
 
 // The type the browser declared, or application/octet-stream when it couldn't tell (an empty type:
-// no extension, or one it doesn't know). add_file checks it (printable ASCII here; ADR 0034's list
-// from #61).
+// no extension, or one it doesn't know). add_file compares it exactly with ADR 0034's list, which
+// refuses application/octet-stream.
 function fileType(file: File): string {
   return file.type === "" ? "application/octet-stream" : file.type;
 }

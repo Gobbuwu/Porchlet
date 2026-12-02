@@ -40,13 +40,17 @@ create function pg_temp.as_user(p_uid text) returns void language sql as $$
 $$;
 grant execute on function pg_temp.as_user(text) to authenticated;
 
--- add_file into P for each type on the bucket's list, as the caller; returns how many it accepted.
+-- The bucket's list, read here as postgres (storage.buckets has RLS on, and no policy lets a login
+-- read it), and add_file into P for each type on it, as the caller; returns how many it accepted.
+create temp table bucket_types as
+  select unnest(b.allowed_mime_types) as t from storage.buckets b where b.id = 'deliverables';
+grant select on bucket_types to authenticated;
 create function pg_temp.add_each_bucket_type() returns int language plpgsql as $$
 declare
   v_type text;
   v_n int := 0;
 begin
-  for v_type in select unnest(b.allowed_mime_types) from storage.buckets b where b.id = 'deliverables' loop
+  for v_type in select t from bucket_types loop
     perform public.add_file('00000000-0000-4000-d000-0000000001f1', 'f', 1, v_type);
     v_n := v_n + 1;
   end loop;
@@ -54,7 +58,6 @@ begin
 end;
 $$;
 grant execute on function pg_temp.add_each_bucket_type() to authenticated;
-grant select on storage.buckets to authenticated;
 
 -- 1-3. The type list (ADR 0034) on the bucket, exactly; no script-capable type or wildcard on it.
 select is(
@@ -70,7 +73,7 @@ select is(
   'the deliverables bucket allows exactly ADR 0034''s 19 types');
 select is_empty(
   $$ select t from storage.buckets b, unnest(b.allowed_mime_types) t
-      where b.id = 'deliverables' and (t ~* 'svg|html|xml|javascript|ecmascript|\*' or t !~ '^[a-z0-9.+-]+/[a-z0-9.+-]+$') $$,
+      where b.id = 'deliverables' and (t ~* 'svg|html|script|\*|(^|[/+])xml$' or t !~ '^[a-z0-9.+-]+/[a-z0-9.+-]+$') $$,
   'no SVG, HTML, XML, script or wildcard type, and no type with parameters or upper case, is on the list');
 select is((select file_size_limit from storage.buckets where id = 'deliverables'), 4194304::bigint,
   'the bucket''s size limit is still the 4 MiB cap');
@@ -176,8 +179,8 @@ select lives_ok($$ select public.add_file('00000000-0000-4000-d000-0000000001f1'
   'the 30th upload in an hour is accepted (uploads over an hour old don''t count)');
 select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000001f1', 'x.txt', 1, 'text/plain') $$,
   'P0001', 'upload_rate_limited', 'the 31st is refused');
-select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000001f2', 'x.txt', 1, 'text/plain') $$,
-  'P0001', 'upload_rate_limited', 'the limit is the account''s: it applies in another workspace too');
+select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000001f2', 'x.txt', 0, 'text/plain') $$,
+  'P0001', 'upload_rate_limited', 'the limit is the account''s: it applies in another workspace too (Y is full, so an empty file)');
 reset role;
 select is((select count(*)::int from private.file_uploads where user_id = '00000000-0000-4000-a000-00000000010d'), 30,
   'the log holds D''s 30 uploads of the last hour; add_file deleted the older ones');
