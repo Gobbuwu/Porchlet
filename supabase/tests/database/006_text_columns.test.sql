@@ -1,6 +1,7 @@
 -- Gate (issue #52, bug class 4): every column of a table in public or private that can hold text
--- people send (text, varchar, char, citext, json, and arrays, domains, ranges or composites of
--- them) has the one text rule, private.valid_text (ADR 0039), or is on the reviewed allowlist
+-- people send (any type but numbers, dates, times, intervals, booleans, enums, network, geometric
+-- and bit types, uuid and bytea, also inside domains, arrays, ranges or composites) has the one
+-- text rule, private.valid_text (ADR 0039), or is on the reviewed allowlist
 -- below with a reason. Checked over the whole catalog, so a column a later migration adds is
 -- checked without being named. ADR 0045.
 --
@@ -8,8 +9,10 @@
 -- directly. A security definer function can write any table with text a member passed in, and
 -- the catalog doesn't record which function writes which column, so the gate fails closed.
 --
--- What counts as having the rule: a validated check constraint on a table (not a foreign table,
--- where Postgres doesn't enforce checks) that names only this column and is exactly
+-- What counts as having the rule: the column's type is a string type (text, varchar, char, or a
+-- domain over one; the rule can't see the strings inside json, xml, an array or a composite) and
+-- a validated check constraint on a table (not a foreign table, where Postgres doesn't enforce
+-- checks) names only this column and is exactly
 --   check (private.valid_text(col, min, max, multiline))  or
 --   check (col is null or private.valid_text(col, min, max, multiline))
 -- with whole-number literals for min and max. Any other shape (the rule joined with OR, two
@@ -26,13 +29,13 @@ create temp table text_rule_allowlist (col text primary key, reason text);
 -- >>> allowlist (filled with the gate below)
 insert into text_rule_allowlist (col, reason) values
   ('public.profiles.display_name',
-   'later migration (issue #79): a name people type, so it takes the rule; today only its length is checked'),
+   'takes the rule in issue #79 (a name people type)'),
   ('public.workspaces.name',
-   'later migration (issue #79): a name people type, so it takes the rule; today only its length is checked'),
+   'takes the rule in issue #79 (a name people type)'),
   ('public.projects.name',
-   'later migration (issue #79): a name people type, so it takes the rule; today only its length is checked'),
+   'takes the rule in issue #79 (a name people type)'),
   ('public.invitations.email',
-   'an email address, not free text: create_invitation trims, lowercases and checks its shape, and a check constraint keeps it lower case and 3 to 254 characters'),
+   'takes the rule in issue #79 (an email address an owner types)'),
   ('public.projects.status',
    'one of a fixed list (active, archived), held by its own check constraint'),
   ('public.workspace_members.role',
@@ -44,14 +47,17 @@ insert into text_rule_allowlist (col, reason) values
 -- >>> gate
 -- Each column of a table in public or private whose values can hold text: the types its values
 -- pass through (its own type, each domain's base type, each array's element type, each range's
--- subtype, each composite type's attribute types) include a string type or json. has_rule: one
--- plain rule constraint, as the header describes.
+-- subtype, each composite type's attribute types) include one outside the non-text list in the
+-- header. Containers (arrays, composites, ranges) and pseudo-types are judged by what they hold.
+-- bytea counts as binary, not text. has_rule: a string column with one plain rule constraint, as
+-- the header describes.
 create temp view text_columns (relid, attnum, col, has_rule) as
 with recursive
 cols as (
-  select a.attrelid as relid, a.attnum, c.relkind, a.attname,
+  select a.attrelid as relid, a.attnum, c.relkind, a.attname, ty.typcategory,
          format('%I.%I.%I', n.nspname, c.relname, a.attname) as col
     from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+         join pg_type ty on ty.oid = a.atttypid
    where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'f')
      and a.attnum > 0 and not a.attisdropped),
 col_types (relid, attnum, typid) as (
@@ -68,7 +74,7 @@ col_types (relid, attnum, typid) as (
                       where ty.typtype = 'c' and ca.attrelid = ty.typrelid and ca.attnum > 0
                         and not ca.attisdropped) nxt (typid))
 select c.relid, c.attnum, c.col,
-       c.relkind in ('r', 'p') and exists (
+       c.relkind in ('r', 'p') and c.typcategory = 'S' and exists (
          select 1
            from pg_constraint con
                 cross join lateral (
@@ -88,7 +94,8 @@ select c.relid, c.attnum, c.col,
   from cols c
  where exists (select 1 from col_types ct join pg_type ty on ty.oid = ct.typid
                 where ct.relid = c.relid and ct.attnum = c.attnum
-                  and (ty.typcategory = 'S' or ty.oid in ('json'::regtype, 'jsonb'::regtype)));
+                  and ty.typcategory not in ('A', 'C', 'R', 'P', 'N', 'D', 'T', 'B', 'E', 'I', 'G', 'V')
+                  and ty.oid not in ('uuid'::regtype, 'bytea'::regtype));
 
 create temp view text_column_gaps (col, problem) as
 select col, 'text column without the text rule and not on the allowlist'
@@ -114,6 +121,7 @@ select is_empty($$ select col || ': ' || problem from text_allowlist_gaps $$,
 -- 3-5. Planted mistakes (rolled back): the gate lists exactly the columns without the rule.
 create domain public.zz_text_dom as text;
 create domain public.zz_json_dom as jsonb;
+create domain public.zz_text_list as text[];
 create type public.zz_text_pair as (label text, n integer);
 create type public.zz_text_mood as enum ('happy', 'sad');
 create type public.zz_text_range as range (subtype = text);
@@ -140,6 +148,9 @@ create table public.zz_text_probe (
   not_text_number numeric,
   not_text_time timestamptz,
   not_text_enum public.zz_text_mood,
+  not_text_int_array integer[],
+  no_check_list_domain public.zz_text_list,
+  suffixed text check (private.valid_text(suffixed || 'x', 1, 5, false)),
   array_element text[] check (private.valid_text(array_element[1], 1, 5, false)),
   length_only text check (char_length(length_only) <= 80),
   rule_on_other_column text check (private.valid_text(ok_plain, 1, 5, false)),
@@ -163,11 +174,12 @@ select results_eq(
             ('public.zz_text_probe.no_check'), ('public.zz_text_probe.no_check_char'),
             ('public.zz_text_probe.no_check_composite'), ('public.zz_text_probe.no_check_domain'),
             ('public.zz_text_probe.no_check_json'), ('public.zz_text_probe.no_check_json_domain'),
-            ('public.zz_text_probe.no_check_range'), ('public.zz_text_probe.no_check_varchar'),
-            ('public.zz_text_probe.no_check_xml'), ('public.zz_text_probe.not_valid'),
-            ('public.zz_text_probe.nullable_computed_max'), ('public.zz_text_probe.pair_a'),
-            ('public.zz_text_probe.pair_b'), ('public.zz_text_probe.rule_on_other_column'),
-            ('public.zz_text_probe.rule_or_empty') $$,
+            ('public.zz_text_probe.no_check_list_domain'), ('public.zz_text_probe.no_check_range'),
+            ('public.zz_text_probe.no_check_varchar'), ('public.zz_text_probe.no_check_xml'),
+            ('public.zz_text_probe.not_valid'), ('public.zz_text_probe.nullable_computed_max'),
+            ('public.zz_text_probe.pair_a'), ('public.zz_text_probe.pair_b'),
+            ('public.zz_text_probe.rule_on_other_column'), ('public.zz_text_probe.rule_or_empty'),
+            ('public.zz_text_probe.suffixed') $$,
   'a planted public table: every text column without one plain rule constraint is listed; the five with it, and columns that hold no text, are not');
 
 create table private.zz_text_probe (note text);
