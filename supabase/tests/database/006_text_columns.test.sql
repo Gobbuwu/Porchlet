@@ -24,15 +24,85 @@ select plan(10);
 -- for a column that doesn't exist or isn't text, or for a column that has the rule now.
 create temp table text_rule_allowlist (col text primary key, reason text);
 -- >>> allowlist (filled with the gate below)
+insert into text_rule_allowlist (col, reason) values
+  ('public.profiles.display_name',
+   'later migration (issue #79): a name people type, so it takes the rule; today only its length is checked'),
+  ('public.workspaces.name',
+   'later migration (issue #79): a name people type, so it takes the rule; today only its length is checked'),
+  ('public.projects.name',
+   'later migration (issue #79): a name people type, so it takes the rule; today only its length is checked'),
+  ('public.invitations.email',
+   'an email address, not free text: create_invitation trims, lowercases and checks its shape, and a check constraint keeps it lower case and 3 to 254 characters'),
+  ('public.projects.status',
+   'one of a fixed list (active, archived), held by its own check constraint'),
+  ('public.workspace_members.role',
+   'one of a fixed list (owner, client), held by its own check constraint'),
+  ('private.rate_limit_hits.bucket',
+   'no one types it: rate_limit_take builds it from a fixed scope name and the IP the server read; length checked (at most 200)');
 -- <<< allowlist
 
 -- >>> gate
+-- Each column of a table in public or private whose values can hold text: the types its values
+-- pass through (its own type, each domain's base type, each array's element type, each range's
+-- subtype, each composite type's attribute types) include a string type or json. has_rule: one
+-- plain rule constraint, as the header describes.
 create temp view text_columns (relid, attnum, col, has_rule) as
-select null::oid, null::smallint, null::text, null::boolean where false;
+with recursive
+cols as (
+  select a.attrelid as relid, a.attnum, c.relkind, a.attname,
+         format('%I.%I.%I', n.nspname, c.relname, a.attname) as col
+    from pg_attribute a join pg_class c on c.oid = a.attrelid join pg_namespace n on n.oid = c.relnamespace
+   where n.nspname in ('public', 'private') and c.relkind in ('r', 'p', 'f')
+     and a.attnum > 0 and not a.attisdropped),
+col_types (relid, attnum, typid) as (
+  select a.attrelid, a.attnum, a.atttypid
+    from pg_attribute a join cols c on c.relid = a.attrelid and c.attnum = a.attnum
+  union
+  select ct.relid, ct.attnum, nxt.typid
+    from col_types ct join pg_type ty on ty.oid = ct.typid
+         cross join lateral (
+           select ty.typbasetype where ty.typtype = 'd'
+           union all select ty.typelem where ty.typcategory = 'A' and ty.typelem <> 0
+           union all select r.rngsubtype from pg_range r where ty.oid in (r.rngtypid, r.rngmultitypid)
+           union all select ca.atttypid from pg_attribute ca
+                      where ty.typtype = 'c' and ca.attrelid = ty.typrelid and ca.attnum > 0
+                        and not ca.attisdropped) nxt (typid))
+select c.relid, c.attnum, c.col,
+       c.relkind in ('r', 'p') and exists (
+         select 1
+           from pg_constraint con
+                cross join lateral (
+                  select regexp_replace(quote_ident(c.attname), '([][(){}.*+?^$|\\])', '\\\1', 'g') as q) i
+                cross join lateral (select format('(%1$s|\(%1$s\)::text)', i.q) as v) x
+          where con.conrelid = c.relid and con.contype = 'c' and con.convalidated
+            and con.conkey = array[c.attnum]
+            and exists (select 1 from pg_depend d
+                         where d.classid = 'pg_constraint'::regclass and d.objid = con.oid
+                           and d.refclassid = 'pg_proc'::regclass
+                           and d.refobjid = 'private.valid_text(text,integer,integer,boolean)'::regprocedure)
+            and (pg_get_constraintdef(con.oid)
+                   ~ format('^CHECK \((private\.)?valid_text\(%s, \d+, \d+, (true|false)\)\)$', x.v)
+                 or pg_get_constraintdef(con.oid)
+                   ~ format('^CHECK \(\(\(%s IS NULL\) OR (private\.)?valid_text\(%s, \d+, \d+, (true|false)\)\)\)$',
+                            i.q, x.v)))
+  from cols c
+ where exists (select 1 from col_types ct join pg_type ty on ty.oid = ct.typid
+                where ct.relid = c.relid and ct.attnum = c.attnum
+                  and (ty.typcategory = 'S' or ty.oid in ('json'::regtype, 'jsonb'::regtype)));
+
 create temp view text_column_gaps (col, problem) as
-select null::text, null::text where false;
+select col, 'text column without the text rule and not on the allowlist'
+  from text_columns
+ where not has_rule and col not in (select col from text_rule_allowlist);
+
 create temp view text_allowlist_gaps (col, problem) as
-select null::text, null::text where false;
+select col, 'no reason given' from text_rule_allowlist where coalesce(btrim(reason), '') = ''
+union all
+select a.col, 'not a text column of a table in public or private'
+  from text_rule_allowlist a where a.col not in (select col from text_columns)
+union all
+select a.col, 'has the text rule, so the entry is stale'
+  from text_rule_allowlist a join text_columns t on t.col = a.col where t.has_rule;
 -- <<< gate
 
 -- 1-2. The database as the migrations leave it.
@@ -43,7 +113,9 @@ select is_empty($$ select col || ': ' || problem from text_allowlist_gaps $$,
 
 -- 3-5. Planted mistakes (rolled back): the gate lists exactly the columns without the rule.
 create domain public.zz_text_dom as text;
+create domain public.zz_json_dom as jsonb;
 create type public.zz_text_pair as (label text, n integer);
+create type public.zz_text_range as range (subtype = text);
 create function public.valid_text(p text, p_min integer, p_max integer, p_multiline boolean)
 returns boolean language sql immutable set search_path = '' as 'select true';
 create table public.zz_text_probe (
@@ -51,12 +123,15 @@ create table public.zz_text_probe (
   ok_nullable varchar(20) check (ok_nullable is null or private.valid_text(ok_nullable, 0, 20, true)),
   "ok ""Quoted""" text check (private.valid_text("ok ""Quoted""", 1, 5, false)),
   ok_domain public.zz_text_dom check (private.valid_text(ok_domain, 1, 5, false)),
+  "ok.(v1)+" text check (private.valid_text("ok.(v1)+", 1, 5, false)),
   no_check text,
   no_check_varchar varchar(10),
   no_check_char char(3),
   no_check_json jsonb,
   no_check_domain public.zz_text_dom,
+  no_check_json_domain public.zz_json_dom,
   no_check_composite public.zz_text_pair,
+  no_check_range public.zz_text_range,
   array_element text[] check (private.valid_text(array_element[1], 1, 5, false)),
   length_only text check (char_length(length_only) <= 80),
   rule_on_other_column text check (private.valid_text(ok_plain, 1, 5, false)),
@@ -65,20 +140,25 @@ create table public.zz_text_probe (
   pair_b text,
   not_valid text,
   lookalike text check (public.valid_text(lookalike, 1, 5, false)),
+  computed_max text check (private.valid_text(computed_max, 1, char_length(computed_max), false)),
+  nullable_computed_max text
+    check (nullable_computed_max is null or private.valid_text(nullable_computed_max, 0, 5, nullable_computed_max = '')),
   check (private.valid_text(pair_a, 1, 5, false) and private.valid_text(pair_b, 1, 5, false))
 );
 alter table public.zz_text_probe add check (private.valid_text(not_valid, 1, 5, false)) not valid;
 
 select results_eq(
   $$ select col collate "default" from text_column_gaps where col like 'public.zz_text_probe.%' order by 1 $$,
-  $$ values ('public.zz_text_probe.array_element'), ('public.zz_text_probe.length_only'),
-            ('public.zz_text_probe.lookalike'), ('public.zz_text_probe.no_check'),
-            ('public.zz_text_probe.no_check_char'), ('public.zz_text_probe.no_check_composite'),
-            ('public.zz_text_probe.no_check_domain'), ('public.zz_text_probe.no_check_json'),
-            ('public.zz_text_probe.no_check_varchar'), ('public.zz_text_probe.not_valid'),
+  $$ values ('public.zz_text_probe.array_element'), ('public.zz_text_probe.computed_max'),
+            ('public.zz_text_probe.length_only'), ('public.zz_text_probe.lookalike'),
+            ('public.zz_text_probe.no_check'), ('public.zz_text_probe.no_check_char'),
+            ('public.zz_text_probe.no_check_composite'), ('public.zz_text_probe.no_check_domain'),
+            ('public.zz_text_probe.no_check_json'), ('public.zz_text_probe.no_check_json_domain'),
+            ('public.zz_text_probe.no_check_range'), ('public.zz_text_probe.no_check_varchar'),
+            ('public.zz_text_probe.not_valid'), ('public.zz_text_probe.nullable_computed_max'),
             ('public.zz_text_probe.pair_a'), ('public.zz_text_probe.pair_b'),
             ('public.zz_text_probe.rule_on_other_column'), ('public.zz_text_probe.rule_or_empty') $$,
-  'a planted public table: every text column without one plain rule constraint is listed, and the four with it are not');
+  'a planted public table: every text column without one plain rule constraint is listed, and the five with it are not');
 
 create table private.zz_text_probe (note text);
 create extension postgres_fdw schema extensions;
