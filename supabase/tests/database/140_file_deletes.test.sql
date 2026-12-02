@@ -147,10 +147,10 @@ select pg_temp.as_user('00000000-0000-4000-a000-00000000020c');
 select throws_ok($$ select public.finish_delete((select id from f where name = 'c')) $$,
   'P0001', 'delete_incomplete', 'finish_delete refuses while the object is still at the path');
 select pg_temp.as_user('00000000-0000-4000-a000-00000000020a');
-select throws_ok($$ select public.finish_delete((select id from f where name = 'a')) $$,
-  'P0001', 'delete_not_started', 'finish_delete refuses a row no one started deleting');
-select throws_ok($$ select public.finish_delete('00000000-0000-4000-f000-0000000002ff') $$,
-  '42501', 'not_allowed', 'finish_delete refuses a file that doesn''t exist');
+select lives_ok($$ select public.finish_delete((select id from f where name = 'a')) $$,
+  'finish_delete on a row no one started deleting returns and changes nothing (checked below)');
+select lives_ok($$ select public.finish_delete('00000000-0000-4000-f000-0000000002ff') $$,
+  'finish_delete on a file that doesn''t exist (or a delete already finished) returns, the same answer');
 reset role;
 -- Storage's own trigger refuses direct deletes unless this is set (the server removes through the API).
 set local storage.allow_delete_query = 'true';
@@ -161,7 +161,7 @@ select lives_ok($$ select public.finish_delete((select id from f where name = 'c
   'with the object gone, finish_delete deletes the row');
 reset role;
 select is(pg_temp.state('c'), 'gone', 'C''s file row is gone');
-select is(pg_temp.state('a'), 'stored', 'A''s file, refused above, is still stored');
+select is(pg_temp.state('a'), 'stored', 'A''s file, which finish_delete left alone above, is still stored');
 
 -- 28-31. finish_delete records a fact: it completes a delete authorized earlier, even when the
 -- caller has since left, and a removed member can finish an owner's delete of their file.

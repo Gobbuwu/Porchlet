@@ -59,8 +59,10 @@ $$;
 -- Records that a deleting file's object is gone: deletes the row, under its row lock, only from
 -- deleting and only when no object is at its path in the deliverables bucket. It checks no
 -- membership: the delete was authorized at start_delete, and this records a fact only the server,
--- holding the secret key, can make true (decision 5, F12). Every refusal leaves the row as it is;
--- deleting again resumes.
+-- holding the secret key, can make true (decision 5, F12). With nothing to finish (no row: another
+-- delete of the same file finished first; or a row not deleting) it returns and changes nothing,
+-- the same answer for any id, so it tells no caller whether a file exists or how it stands. The
+-- one refusal, delete_incomplete, leaves the row as it is; deleting again resumes.
 create function public.finish_delete(p_file_id uuid) returns void
 language plpgsql
 security definer
@@ -77,11 +79,8 @@ begin
     from public.files f
    where f.id = p_file_id
      for update;
-  if not found then
-    raise exception 'not_allowed' using errcode = '42501';
-  end if;
-  if v_file.state <> 'deleting' then
-    raise exception 'delete_not_started' using errcode = 'P0001';
+  if not found or v_file.state <> 'deleting' then
+    return;
   end if;
   if exists (
        select 1 from storage.objects o -- nolock: only the server writes this path, and nothing stores at a deleting row's path; the file row lock orders this call against start_delete

@@ -30,7 +30,6 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   // "file missing"; deleting again resumes.
   upload_in_progress: "upload-in-progress",
   delete_incomplete: "file-delete-failed",
-  delete_not_started: "file-delete-failed",
 };
 
 // Check constraints whose refusal is the form's input, by constraint name (issue #79, ADR 0046):

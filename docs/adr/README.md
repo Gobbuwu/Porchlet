@@ -47,5 +47,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0045](0045-text-column-gate.md) | Every text column in `public` and `private` carries the text rule or a reviewed allowlist entry | Accepted |
 | [0046](0046-text-rule-on-names-and-invitation-email.md) | The text rule on the names people type and the invitation email | Accepted |
 | [0047](0047-migration-gate.md) | Migrations on main never change; a new migration's statements that write rows or run code carry `-- data-change: ADR NNNN` (allow-list) | Accepted |
+| [0048](0048-e2e-clients-without-invitations.md) | E2E tests add clients with the local secret key, so only the invitation tests spend the admin's 20 invitations an hour | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

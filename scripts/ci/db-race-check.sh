@@ -83,7 +83,9 @@ race() { # $1 user, $2 SQL for session 1, $3 user, $4 SQL for session 2, $5 $6 o
 }
 
 delete_rows() {
-  sql "delete from public.files where workspace_id in ('$ws', '$ws2');
+  sql "set storage.allow_delete_query = 'true';
+       delete from storage.objects where bucket_id = 'deliverables' and (name like '$ws/%' or name like '$ws2/%');
+       delete from public.files where workspace_id in ('$ws', '$ws2');
        delete from public.workspaces where id in ('$ws', '$ws2');
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from private.file_uploads where user_id in ('$owner', '$owner2');
@@ -280,7 +282,9 @@ holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', '
 
 rpc='public.finish_delete(uuid)'
 caller[$rpc]=$owner2
-expect[$rpc,member-removal]="n/a: the delete was authorized once, at start_delete; finish_delete records only that the object is gone (ADR 0036 decision 5; 140_file_deletes tests 28-29)"
+expect[$rpc,member-removal]="n/a: the delete was authorized once, at start_delete; finish_delete records only that the object is gone and reads no membership (ADR 0036 decision 5; 140_file_deletes tests 28-29)"
+holds[$rpc,member-removal]="select position('workspace_members' in p.prosrc) = 0 and position('member_role' in p.prosrc) = 0
+                              from pg_proc p where p.oid = 'public.finish_delete(uuid)'::regprocedure"
 expect[$rpc,archive]="n/a: as for member removal; archiving doesn't stop deletes"
 expect[$rpc,row-delete]="n/a: the API roles can't delete a file row (no delete grant)"
 holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', 'delete')
