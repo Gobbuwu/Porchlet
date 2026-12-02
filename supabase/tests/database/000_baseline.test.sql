@@ -27,15 +27,17 @@ select results_eq(
   $$ values ('rate_limit_release(text,bigint[])'), ('rate_limit_take(text,text,text[],integer[],integer[])') $$,
   'anon can execute only rate_limit_take() and rate_limit_release() in public (setup_status() is added in M5)');
 
--- 4-6. The private schema is closed to anon; authenticated reaches only the policy helpers.
+-- 4-6. The private schema is closed to anon; authenticated reaches only the policy helpers and the text rule.
 select ok(not has_schema_privilege('anon', 'private', 'usage'), 'anon has no usage on schema private');
--- M2 grants authenticated usage on private for the policy helpers, and execute on them only.
+-- M2 grants authenticated usage on private for the policy helpers, and execute on them only; the
+-- text rule too, since the check constraints on the tables it writes run as the writer (ADR 0046).
 select results_eq(
   $$ select p.oid::regprocedure::text
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'private' and has_function_privilege('authenticated', p.oid, 'execute') order by 1 $$,
-  $$ values ('private.co_member_ids()'), ('private.member_workspace_ids()'), ('private.owner_workspace_ids()') $$,
-  'authenticated can execute only the three policy helpers in private');
+  $$ values ('private.co_member_ids()'), ('private.member_workspace_ids()'), ('private.owner_workspace_ids()'),
+            ('private.valid_text(text,integer,integer,boolean)') $$,
+  'authenticated can execute only the three policy helpers and the text rule in private');
 -- With usage on private, a grant on a private table or sequence would take effect, so none may exist.
 select is_empty(
   $$ select c.oid::regclass::text || ' to ' || r.rolname
