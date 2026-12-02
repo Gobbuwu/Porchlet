@@ -22,11 +22,12 @@ and, in each new migration, one check per top-level statement (an allow-list):
                 than set_config, CREATE TABLE AS, a materialized view, drop table, drop column, a
                 column type, expression or identity change, attach/detach/inherit, a CASCADE that
                 isn't a foreign key action, drop extension, drop owned, an enum value rename, a
-                type attribute drop or change, a sequence restart, alter extension update; a call
-                in an expression run on existing rows (ALTER TABLE outside CHECK, an index) that is
-                schema-qualified outside pg_catalog, or unqualified and defined by a migration (or
-                any unqualified call once the file changes search_path); and any statement, or
-                create/alter/drop form, the gate doesn't list as safe
+                type attribute drop or change, a sequence restart, alter extension update,
+                validate constraint; a call in an expression run on existing rows (ALTER TABLE or
+                ALTER DOMAIN, CHECK included, and indexes) that is schema-qualified outside
+                pg_catalog, or unqualified and not a listed built-in (any unqualified call once
+                the file sets search_path); and any statement, or create/alter/drop form, the
+                gate doesn't list as safe
   marker-bad    a comment mentions data-change but isn't "-- data-change: ADR NNNN"
   marker-adr    the marker's ADR isn't in docs/adr at head
   marker-unused a marker on statements that need none
@@ -62,13 +63,22 @@ DROP_SAFE = {"function", "procedure", "routine", "trigger", "policy", "view", "m
              "cast"}
 # ALTER TABLE actions that don't touch rows (add column and constraints are checked apart).
 TABLE_ACTIONS_SAFE = {"enable", "disable", "force", "owner", "rename", "set", "reset", "replica",
-                      "cluster", "validate"}
+                      "cluster"}
 QUIET_SCHEMAS = {"pg_catalog", "information_schema"}
 # A name( after these is a table, type or function being named, not called.
 NOT_CALL = {"into", "table", "references", "function", "procedure", "routine", "aggregate", "on",
             "only", "view", "type", "trigger"}
-# Words followed by ( that are syntax, not calls (matters once search_path changes).
-SYNTAX_PARENS = {"key", "unique", "check", "references", "exclude", "values", "in", "exists", "any",
+# Unqualified calls that resolve to pg_catalog built-ins that don't write (while search_path is
+# unchanged); any other unqualified call is code the gate can't see.
+BUILTINS = {"now", "lower", "upper", "coalesce", "nullif", "greatest", "least", "char_length",
+            "length", "octet_length", "btrim", "ltrim", "rtrim", "trim", "gen_random_uuid",
+            "clock_timestamp", "statement_timestamp", "transaction_timestamp", "timezone",
+            "date_trunc", "md5", "abs", "round", "jsonb_build_object", "to_jsonb", "array_length"}
+# Words followed by ( that are syntax or type modifiers, not calls.
+SYNTAX_PARENS = {"varchar", "char", "character", "varying", "numeric", "decimal", "timestamp",
+                 "timestamptz", "time", "timetz", "interval", "bit", "varbit", "float",
+                 "btree", "gin", "gist", "hash", "brin", "spgist",
+                 "key", "unique", "check", "references", "exclude", "values", "in", "exists", "any",
                  "all", "some", "array", "row", "cast", "using", "on", "as", "by", "filter",
                  "over", "partition", "with", "include", "where", "and", "or", "not", "table",
                  "into", "default", "primary", "foreign", "generated", "identity", "distinct",
@@ -154,28 +164,14 @@ def split(toks):
     return out
 
 
-def defined_functions(toks):
-    """Bare names of the functions and procedures a migration creates."""
-    names = set()
-    for i, t in enumerate(toks):
-        if kw(t) == "create":
-            j = skip(toks, i + 1, "or", "replace")
-            if kw(at(toks, j)) in ("function", "procedure"):
-                name, _ = name_at(toks, j + 1)
-                if name:
-                    names.add(name.split(".", 1)[1])
-    return names
-
-
 class Ctx:
-    def __init__(self, defined):
-        self.defined = defined  # bare names of functions migrations define
-        self.path_changed = False  # this file set search_path: unqualified calls are unknown
+    def __init__(self):
+        self.path_changed = False  # this file set search_path: every unqualified call is unknown
 
 
 def calls(toks, ctx):
     """First call of code that may write: schema-qualified outside pg_catalog, or unqualified and
-    defined by a migration (any unqualified call once search_path changed)."""
+    not a listed built-in (any unqualified call once search_path changed)."""
     for i, t in enumerate(toks):
         if op(at(toks, i + 1)) != "(" or ident(t) is None:
             continue
@@ -186,49 +182,31 @@ def calls(toks, ctx):
             name = f"{schema}.{ident(t)}"
         else:
             name, prev, line = ident(t), at(toks, i - 1), t.line
-            if not (name in ctx.defined or (ctx.path_changed and t.kind == "word"
-                                            and name not in SYNTAX_PARENS)):
+            if t.kind == "word" and (name in SYNTAX_PARENS
+                                     or (name in BUILTINS and not ctx.path_changed)):
                 continue
         if kw(prev) not in NOT_CALL:
             return [(line, f"runs code: {name}")]
     return []
 
 
-def outside_check(toks):
-    """The tokens outside CHECK (...) groups: a check expression must not write (ADR 0045)."""
-    out, i = [], 0
-    while i < len(toks):
-        if kw(toks[i]) == "check" and op(at(toks, i + 1)) == "(":
-            depth, i = 0, i + 1
-            while i < len(toks):
-                depth += {"(": 1, ")": -1}.get(op(toks[i]), 0)
-                i += 1
-                if depth == 0:
-                    break
-            continue
-        out.append(toks[i])
-        i += 1
-    return out
-
-
 def cascades(toks):
     """A CASCADE that isn't a foreign key's ON DELETE / ON UPDATE action."""
     return [(t.line, "cascade") for i, t in enumerate(toks)
-            if kw(t) == "cascade" and kw(at(toks, i - 1)) not in ("delete", "update")]
+            if kw(t) == "cascade"
+            and not (kw(at(toks, i - 1)) in ("delete", "update") and kw(at(toks, i - 2)) == "on")]
 
 
 def only_set_config(toks, ctx):
-    i = 1
-    if kw(at(toks, 1)) == "pg_catalog" and op(at(toks, 2)) == ".":
-        i = 3
-    if kw(at(toks, i)) != "set_config" or op(at(toks, i + 1)) != "(" or op(toks[-1]) != ")":
-        return False
-    if any(toks[j].kind == "word" and op(at(toks, j + 1)) == "(" for j in range(i + 2, len(toks) - 1)):
-        return False
-    arg = at(toks, i + 2)
-    if arg is None or arg.kind != "str" or arg.val.lower() == "search_path":
+    """Exactly select [pg_catalog.]set_config('name', 'value', true|false)."""
+    i = 3 if kw(at(toks, 1)) == "pg_catalog" and op(at(toks, 2)) == "." else 1
+    rest = toks[i:]
+    shape = (len(rest) == 8 and kw(rest[0]) == "set_config" and op(rest[1]) == "("
+             and rest[2].kind == "str" and op(rest[3]) == "," and rest[4].kind == "str"
+             and op(rest[5]) == "," and kw(rest[6]) in ("true", "false") and op(rest[7]) == ")")
+    if shape and rest[2].val.lower() == "search_path":
         ctx.path_changed = True
-    return True
+    return shape
 
 
 def alter_table(toks):
@@ -260,11 +238,18 @@ def alter_table(toks):
             elif w == "alter":
                 j = skip(toks, i + 1, "column") + 1
                 a, b = kw(at(toks, j)), kw(at(toks, j + 1))
+                rest, d = [], 0  # the action's words after the column name, at its own depth
+                for u in toks[j:]:
+                    d += {"(": 1, ")": -1}.get(op(u), 0)
+                    if d < 0 or (d == 0 and op(u) == ","):
+                        break
+                    if d == 0:
+                        rest.append(kw(u))
                 if a == "type" or (a == "set" and b == "data"):
                     return [(t.line, f"column type {table}")]
                 if a == "set" and b == "expression":
                     return [(t.line, f"column expression {table}")]
-                if a == "restart":
+                if "restart" in rest:
                     return [(t.line, f"identity restart {table}")]
                 if a not in ("set", "drop", "add", "reset"):
                     return [(t.line, f"alter table {table}: alter {a}")]
@@ -303,7 +288,7 @@ def scan_statement(toks, ctx, comments):
     if w == "select":
         return [] if only_set_config(toks, ctx) else [(first.line, "runs code: select")]
     if w == "set":
-        if "search_path" in words:
+        if "search_path" in (ident(t) for t in toks):
             ctx.path_changed = True
         return []
     if w == "create":
@@ -314,16 +299,20 @@ def scan_statement(toks, ctx, comments):
             i += 1
         what = kw(at(toks, i))
         if what == "table":
-            _, k = name_at(toks, skip(toks, i + 1, "if", "not", "exists"))
-            return [(first.line, "runs code: create table as")] if kw(at(toks, k)) == "as" else []
+            depth = 0
+            for t in toks[i:]:
+                depth += {"(": 1, ")": -1}.get(op(t), 0)
+                if depth == 0 and kw(t) in ("as", "execute"):
+                    return [(first.line, "runs code: create table as")]
+            return []
         if what == "index":
             return calls(toks, ctx)
         if what == "materialized":
             return [(first.line, "runs code: create materialized")]
         return [] if what in CREATE_SAFE else [(first.line, f"not checked: create {what or ''}".rstrip())]
     if w == "alter":
-        if w1 == "table":
-            return alter_table(toks) or calls(outside_check(toks), ctx) or cascades(toks)
+        if w1 in ("table", "domain"):  # calls, CHECK ones too, run on existing rows
+            return (alter_table(toks) if w1 == "table" else []) or calls(toks, ctx) or cascades(toks)
         if w1 == "type":
             pairs = list(zip(words, words[1:]))
             if ("rename", "value") in pairs:
@@ -352,11 +341,10 @@ def scan_statement(toks, ctx, comments):
     return [(first.line, f"not checked: {w or first.val}")]
 
 
-def check_sql(text, adrs, defined=()):
-    """Data-change findings [(line, kind, detail)] for one migration. defined: bare names of
-    functions other migrations create. Raises ParseError."""
+def check_sql(text, adrs):
+    """Data-change findings [(line, kind, detail)] for one migration. Raises ParseError."""
     toks, comments = lex(text)
-    ctx = Ctx(set(defined) | defined_functions(toks))
+    ctx = Ctx()
     findings, flagged, prev_end = [], [], 0
     for stoks, end, atomic in split(toks):
         if atomic is not None:
@@ -425,14 +413,6 @@ def check_git(base, head):
         if p not in seen and p in now and now[p] != entry:
             out.append(f"{p}: edited: a migration on main can't change; add a new one")
     last = max((os.path.basename(p)[:14] for p in list(seen) + list(tip)), default="")
-    texts, defined = {}, set()
-    for p, (_, sha) in now.items():
-        if p.endswith(".sql"):
-            texts[p] = git("cat-file", "blob", sha).decode("utf-8")
-            try:
-                defined |= defined_functions(lex(texts[p])[0])
-            except ParseError as e:
-                raise ParseError(f"{p}: {e}") from e
     versions = {}
     for p in sorted(set(now) - set(seen) - set(tip)):
         name = p[len(MIGRATIONS) + 1:]
@@ -445,7 +425,7 @@ def check_git(base, head):
             out.append(f"{p}: duplicate-version: {name[:14]} is also {versions[name[:14]]}")
         versions.setdefault(name[:14], name)
         try:
-            found = check_sql(texts[p], adrs, defined)
+            found = check_sql(git("cat-file", "blob", now[p][1]).decode("utf-8"), adrs)
         except ParseError as e:
             raise ParseError(f"{p}: {e}") from e
         for line, kind, detail in found:
@@ -459,13 +439,10 @@ def main(argv):
             out = check_git(argv[1], argv[3] if len(argv) == 4 else "HEAD")
         elif argv and not argv[0].startswith("-"):
             adrs = adr_numbers(os.listdir(os.path.join("docs", "adr")))
-            texts = {}
+            out = []
             for path in argv:
                 with open(path, encoding="utf-8") as f:
-                    texts[path] = f.read()
-            defined = set().union(*(defined_functions(lex(t)[0]) for t in texts.values()))
-            out = [f"{path}:{ln}: {k}: {d}" for path, text in texts.items()
-                   for ln, k, d in check_sql(text, adrs, defined)]
+                    out += [f"{path}:{ln}: {k}: {d}" for ln, k, d in check_sql(f.read(), adrs)]
         else:
             print(__doc__.split("\n\n")[1], file=sys.stderr)
             return 2
