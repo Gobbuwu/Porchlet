@@ -2,9 +2,12 @@
 """Tests for the migration gate (issue #56, bug class 9). Run: python3 -I scripts/ci/migration-gate/test.py
 
 Two parts: the data-change check on SQL text (edge cases written by hand, and the real migrations
-on main, whose expected findings were listed by hand from a grep, not from the gate's output), and
-the git checks in a temporary repository (an edited, deleted or renamed migration, a new one out of
-order or badly named, an unmarked data change in a new migration).
+on main, whose expected findings were listed by hand from their statements, not from the gate's
+output), and the git checks in a temporary repository (an edited, deleted or renamed migration, a
+new one out of order, reusing a version or badly named, an unmarked data change in a new one).
+
+The data-change check is an allow-list: a statement passes unmarked only in a form known not to
+write rows or run code on them. So most cases below are things it must flag.
 """
 import os
 import subprocess
@@ -20,142 +23,134 @@ sys.path.insert(0, HERE)
 
 ADRS = {"0044"}
 
-# (SQL, expected [(kind, detail)]) for the data-change check. Unqualified names mean public.
+
+def dc(detail):
+    return [("data-change", detail)]
+
+
+# (SQL, expected [(kind, detail)]). Unqualified table names read as public.
 CASES = [
-    # Statements that change rows of a table this file didn't create.
-    ("update public.t set a = 1;", [("data-change", "update public.t")]),
-    ("UPDATE ONLY T SET A = 1;", [("data-change", "update public.t")]),
-    ('update "Odd"."T" set a = 1;', [("data-change", "update Odd.T")]),
-    ("delete from private.x where true;", [("data-change", "delete private.x")]),
-    ("delete from only t;", [("data-change", "delete public.t")]),
-    ("truncate table a, private.b cascade;", [("data-change", "truncate public.a, private.b")]),
-    ("truncate a;", [("data-change", "truncate public.a")]),
+    # Row writes, wherever the table was created (a new table's rows can reach old ones through
+    # triggers, partitions, defaults and renames, so there is no exemption).
+    ("update public.t set a = 1;", dc("update public.t")),
+    ("UPDATE ONLY T SET A = 1;", dc("update public.t")),
+    ('update "Odd"."T" set a = 1;', dc("update Odd.T")),
+    ("delete from private.x where true;", dc("delete private.x")),
+    ("truncate table a, private.b cascade;", dc("truncate public.a, private.b")),
     ("merge into t using s on t.id = s.id when matched then update set a = 1 "
-     "when not matched then insert values (s.id);", [("data-change", "merge public.t")]),
-    ("insert into t values (1) on conflict (id) do update set a = 1;",
-     [("data-change", "insert public.t")]),
-    # Inserts too: triggers on an existing table can change other rows.
-    ("insert into storage.buckets (id, name) values ('x', 'x');", [("data-change", "insert storage.buckets")]),
-    ("insert into t values (1) on conflict do nothing;", [("data-change", "insert public.t")]),
-    ("with d as (delete from t returning *) select * from d;", [("data-change", "delete public.t")]),
-    ("with x as (select 1) update t set a = 1;", [("data-change", "update public.t")]),
-    ("drop table public.t;", [("data-change", "drop table public.t")]),
-    ("drop table if exists a, b;", [("data-change", "drop table public.a, public.b")]),
-    ("drop function public.f() cascade;", [("data-change", "drop cascade")]),
-    ("drop schema s cascade;", [("data-change", "drop cascade")]),
-    ("drop extension pg_cron;", [("data-change", "drop extension")]),
-    ("drop owned by someone;", [("data-change", "drop owned")]),
-    ("alter table t drop column a;", [("data-change", "drop column public.t")]),
-    ("alter table t drop a;", [("data-change", "drop column public.t")]),
-    ("alter table if exists only t drop column if exists a;", [("data-change", "drop column public.t")]),
-    ("alter table t add column b int, drop column a;", [("data-change", "drop column public.t")]),
-    ("alter table t alter column a type bigint;", [("data-change", "column type public.t")]),
-    ("alter table t alter a set data type text using a::text;", [("data-change", "column type public.t")]),
-    ("alter table t alter column g set expression as (a + 1);",
-     [("data-change", "column expression public.t")]),
-    ("alter type public.kind rename value 'a' to 'b';", [("data-change", "enum rename")]),
-    ("alter sequence public.s restart with 1;", [("data-change", "sequence restart")]),
-    # Code run at migration time: the gate can't see what it changes.
-    ("select cron.schedule('j', '17 * * * *', 'select 1');", [("data-change", "runs code: select")]),
-    ("select public.cleanup();", [("data-change", "runs code: select")]),
-    ("call public.p();", [("data-change", "runs code: call")]),
-    ("with x as (select public.f()) select 1;", [("data-change", "runs code: select")]),
-    ("explain analyze delete from t;", [("data-change", "not checked: explain")]),
-    ("copy t from stdin;", [("data-change", "not checked: copy")]),
-    ("execute stmt;", [("data-change", "not checked: execute")]),
+     "when not matched then insert values (s.id);", dc("merge public.t")),
+    ("insert into t values (1) on conflict (id) do update set a = 1;", dc("insert public.t")),
+    ("insert into storage.buckets (id, name) values ('x', 'x');", dc("insert storage.buckets")),
+    ("create table public.n (a int);\ninsert into public.n values (1);", dc("insert public.n")),
+    ("create table public.n partition of public.w for values in ('x');\ninsert into public.n values (1);",
+     dc("insert public.n")),
+    ("with d as (delete from t returning *) select * from d;", dc("runs code: with")),
+    ("with x as (select 1) select 1;", dc("runs code: with")),
+    ("copy t from stdin;", dc("not checked: copy")),
+    # Code run at migration time.
+    ("select cron.schedule('j', '17 * * * *', 'select 1');", dc("runs code: select")),
+    ("select 1 from t for update;", dc("runs code: select")),
+    ("call public.p();", dc("runs code: call")),
+    ("do $$ begin create table public.x (a int); end $$;", dc("runs code: do")),
+    ("do language 'plpgsql' $$begin delete from public.w; end$$;", dc("runs code: do")),
+    ("do E'begin\\x20delete from public.w; end';", dc("runs code: do")),
+    ("explain analyze delete from t;", dc("not checked: explain")),
+    ("execute stmt;", dc("not checked: execute")),
+    ("refresh materialized view public.mv;", dc("not checked: refresh")),
+    ("create table public.n as select private.f();", dc("runs code: create table as")),
+    ("create table public.n as with d as (delete from public.w returning *) select * from d;",
+     dc("runs code: create table as")),
+    ("create materialized view public.mv as select private.purge_all();", dc("runs code: create materialized")),
+    ("create rule r as on insert to public.t do instead nothing;", dc("not checked: create rule")),
+    ("create aggregate public.a (int) (sfunc = int4pl, stype = int);", dc("not checked: create aggregate")),
+    ("alter extension pg_cron update;", dc("runs code: alter extension update")),
+    ("alter publication supabase_realtime add table public.t;", dc("not checked: alter publication")),
+    ("drop rule r on public.t;", []),
+    ("drop publication p;", dc("not checked: drop publication")),
+    # Expressions evaluated on existing rows: calls there need a marker.
+    ("alter table public.t add column c int default private.f();", dc("runs code: private.f")),
+    ('alter table public.t add column c int default "private".f();', dc("runs code: private.f")),
+    ("create index i on public.w (private.f(name));", dc("runs code: private.f")),
+    ("create index i on public.w (name) where private.f(name);", dc("runs code: private.f")),
+    ("create function private.purge() returns int language sql as 'select 1';\n"
+     "alter table public.t add column c int default purge();", dc("runs code: purge")),
+    ("set search_path = private, public;\nalter table public.t add column c int default lower('x');",
+     dc("runs code: lower")),
+    ("select pg_catalog.set_config('search_path', 'cron', false);\ncreate index i on public.w (lower(name));",
+     dc("runs code: lower")),
+    ("alter table public.t add column c timestamptz not null default now();", []),
+    ("alter table public.t add column c text default pg_catalog.lower('X');", []),
+    ("create index i on public.w (lower(name)) where name is not null;", []),
+    # Column, table and type rewrites.
+    ("drop table public.t;", dc("drop table public.t")),
+    ("drop table if exists a, b;", dc("drop table public.a, public.b")),
+    ("drop function public.f() cascade;", dc("drop cascade")),
+    ("drop schema s cascade;", dc("drop cascade")),
+    ("drop extension pg_cron;", dc("drop extension")),
+    ("drop owned by someone;", dc("drop owned")),
+    ("alter table t drop column a;", dc("drop column public.t")),
+    ("alter table t drop a;", dc("drop column public.t")),
+    ("alter table if exists only t drop column if exists a;", dc("drop column public.t")),
+    ("alter table t add column b int, drop column a;", dc("drop column public.t")),
+    ("alter table t alter column a type bigint;", dc("column type public.t")),
+    ("alter table t alter a set data type text using a::text;", dc("column type public.t")),
+    ("alter table t alter column g set expression as (a + 1);", dc("column expression public.t")),
+    ("alter table public.w alter column id restart with 1;", dc("identity restart public.w")),
+    ("alter table public.w attach partition public.old for values in ('x');", dc("alter table public.w: attach")),
+    ("alter table public.w detach partition public.p;", dc("alter table public.w: detach")),
+    ("alter table public.n inherit public.w;", dc("alter table public.n: inherit")),
+    ("alter table public.w frobnicate;", dc("alter table public.w: frobnicate")),
+    ("alter table public.w drop constraint c cascade;", dc("cascade")),
+    ("alter type public.kind rename value 'a' to 'b';", dc("enum rename")),
+    ("alter type public.comp drop attribute a cascade;", dc("alter type: drop attribute")),
+    ("alter sequence public.s restart with 1;", dc("sequence restart")),
+    ("alter;", dc("not checked: alter")),
+    ("drop;", dc("not checked: drop")),
+    # Forms on the allow-list.
     ("select set_config('search_path', '', false);", []),
-    ("select pg_catalog.set_config('search_path', '', false);", []),
-    # DO blocks are run, so their statements are checked.
-    ("do $$ begin update t set a = 1; end $$;", [("data-change", "update public.t")]),
-    ("do $$ begin if true then delete from t; end if; end $$;", [("data-change", "delete public.t")]),
-    ("do language plpgsql $x$ begin delete from t; end $x$;", [("data-change", "delete public.t")]),
-    ("do 'begin truncate t; end';", [("data-change", "truncate public.t")]),
-    ("do $$ begin execute 'update t set a = 1'; end $$;", [("data-change", "runs code: execute")]),
-    ("do $$ begin perform public.f(); end $$;", [("data-change", "runs code: perform")]),
-    ("do $$ begin call public.p(); end $$;", [("data-change", "runs code: call")]),
-    ("do $$ declare v int; begin v := private.f(); end $$;", [("data-change", "runs code: private.f")]),
-    ("do $$ begin if not exists (select 1 from pg_catalog.pg_class where relname = 'x') then "
-     "create table public.x (a int); end if; end $$;", []),
-    ("do $$ declare r record; begin for r in select 1 loop null; end loop; end $$;", []),
-    # Inserts into a table this file created (by the same schema-qualified name, at top level, not
-    # temp, not "if not exists", no trigger or rule on it yet) are the only exemption.
-    ("create table public.n (a int);\ninsert into public.n values (1) on conflict do nothing;\n"
-     "insert into public.n select 1;", []),
-    ("create table public.n (id int primary key);\nupdate public.n set id = 1;\ndelete from public.n;\n"
-     "truncate public.n cascade;\nalter table public.n drop column id;\ndrop table public.n;",
-     [("data-change", "update public.n"), ("data-change", "delete public.n"),
-      ("data-change", "truncate public.n"), ("data-change", "drop column public.n"),
-      ("data-change", "drop table public.n")]),
-    ("create table public.n (a int);\ninsert into n values (1);", [("data-change", "insert public.n")]),
-    ("create temp table tmp (a int);\ninsert into tmp values (1);", [("data-change", "insert public.tmp")]),
-    ("create temp table workspaces (a int);\ninsert into public.workspaces values (1);",
-     [("data-change", "insert public.workspaces")]),
-    ("set search_path = private;\ncreate table sessions (a int);\ninsert into sessions values (1);",
-     [("data-change", "insert public.sessions")]),
-    ("create table if not exists public.n (a int);\ninsert into public.n values (1);",
-     [("data-change", "insert public.n")]),
-    ("do $$ begin if not exists (select 1 from pg_catalog.pg_class where relname = 's') then "
-     "create table public.s (a int); end if; end $$;\ninsert into public.s values (1);",
-     [("data-change", "insert public.s")]),
-    ("create table public.n (a int);\ncreate trigger tr after insert on public.n for each row "
-     "execute function private.f();\ninsert into public.n values (1);", [("data-change", "insert public.n")]),
-    ("create table public.n (a int);\ninsert into public.n select private.purge_all();",
-     [("data-change", "runs code: private.purge_all")]),
-    ("create table public.n2 (a int);\nupdate public.other set a = 1;",
-     [("data-change", "update public.other")]),
-    ("do $$ begin update public.n set a = 1; end $$;\ncreate table public.n (a int);",
-     [("data-change", "update public.n")]),
-    # Words that look like data changes but aren't.
+    ("create table public.x (a text default private.f() check (private.g(a)), b int references public.y (id) "
+     "on delete cascade);", []),
+    ("create table if not exists public.x (like public.y);", []),
+    ("create temp table x (a int);", []),
+    ("create schema if not exists private;\ncreate extension if not exists pg_cron with schema pg_catalog;", []),
     ("create function public.f() returns void language plpgsql as $$ begin update t set a = 1; "
      "delete from t; truncate t; end $$;", []),
-    ("create function public.f() returns void language sql as 'delete from t';", []),
-    ("create policy p on t for update using (true);\ncreate policy q on t for delete using (true);", []),
+    ("create or replace procedure public.p() language sql as 'delete from t';", []),
+    ("create policy p on t for update using (private.f());\ncreate policy q on t for delete using (true);", []),
     ("create trigger tr before insert or update or delete on t for each row execute function public.f();", []),
+    ("create constraint trigger tr after insert on t deferrable for each row execute function public.f();", []),
+    ("create view public.v (a) as select private.f();\ncreate or replace view public.v as select 1;", []),
+    ("create type public.k as enum ('a');\ncreate domain public.d as text check (value <> '');", []),
+    ("create sequence public.s;\ncreate unique index i on public.t (a);", []),
     ("grant select, update, delete, truncate on t to authenticated;\nrevoke update on t from anon;", []),
+    ("grant execute on function private.f() to authenticated;\ncomment on function private.f() is 'x';", []),
+    ("alter default privileges in schema public revoke all on tables from anon;", []),
+    ("alter function public.f() security definer;\nalter function public.f() set search_path = '';", []),
+    ("alter policy p on public.t using (private.f());", []),
+    ("alter table t enable row level security;\nalter table t force row level security;", []),
     ("alter table t add constraint fk foreign key (a) references u (id) on delete cascade on update cascade;", []),
+    ("alter table public.t add constraint c check (private.valid_text(a)) not valid;\n"
+     "alter table public.t validate constraint c;", []),
     ("alter table t drop constraint c, alter column a drop default, alter column a drop not null;", []),
+    ("alter table t alter column a set default 1, alter column a set not null;", []),
     ("alter table t add column b int not null default 0;", []),
+    ("alter table private.h add column id bigint generated always as identity primary key;", []),
+    ("alter table t rename column a to b;\nalter table t rename to u;\nalter table u set schema private;", []),
+    ("alter table t owner to postgres;\nalter table t disable trigger tr;", []),
+    ("alter type public.k add value 'b';\nalter sequence public.s owned by public.t.a;", []),
+    ("alter index public.i rename to j;\nalter view public.v rename to w;", []),
+    ("drop function public.f();\ndrop trigger tr on t;\ndrop view public.v;\ndrop index public.i;\n"
+     "drop policy p on t;\ndrop type public.k;", []),
     ("comment on table t is 'delete from t; update t set a = 1';", []),
     ("-- update t set a = 1;\n/* delete from t; */ select set_config('a.b', 'c', false);", []),
-    ("drop function public.f();\ndrop trigger tr on t;\ndrop view public.v;\ndrop index public.i;", []),
-    ("alter table t rename column a to b;\nalter table t set schema private;", []),
-    ("select 1 from t for update;", [("data-change", "runs code: select")]),
-    ("drop;", []),
-    ("alter;", []),
-    # Every change in a DO block is found, wherever then/else/in sit in its expressions.
-    ("do $$ begin insert into public.t select a from s where a in (1, 2) on conflict (a) do update "
-     "set b = 1; end $$;", [("data-change", "insert public.t")]),
-    ("do $$ begin\nupdate public.t set a = case when true then 1 else 2 end where a in (1);\n"
-     "delete from public.u;\nend $$;", [("data-change", "update public.t"), ("data-change", "delete public.u")]),
-    ('do $$ declare x int; begin x := "private".purge(); end $$;', [("data-change", "runs code: private.purge")]),
-    ("do $$ declare c refcursor; begin open c for execute $q$delete from public.t$q$; end $$;",
-     [("data-change", "runs code: execute")]),
-    ("do $$ declare x timestamptz; begin x := now(); end $$;", []),
-    ("create function private.purge() returns int language sql as 'select 1';\n"
-     "do $$ declare x int; begin x := purge(); end $$;", [("data-change", "runs code: purge")]),
-    # Expressions DDL runs on existing rows; those it doesn't run aren't code at migration time.
-    ("alter table public.t add column c int default private.f();", [("data-change", "runs code: private.f")]),
-    ("create table public.x as select private.f();", [("data-change", "runs code: private.f")]),
-    ("alter table public.t add constraint c check (private.valid_text(a));", []),
-    ("create table public.x (a text default private.f() check (private.g(a)));", []),
-    ("create view public.v (a) as select private.f();\ncreate policy p on public.t using (private.f());", []),
-    ("grant execute on function private.f() to authenticated;\ncomment on function private.f() is 'x';", []),
-    ("alter type public.comp drop attribute a cascade;", [("data-change", "cascade")]),
-    ("refresh materialized view public.mv;", [("data-change", "not checked: refresh")]),
-    ("alter extension pg_cron update;", [("data-change", "runs code: alter extension update")]),
-    # Markers: on the statement's lines or the lines after the previous statement.
+    ("begin;\nlock table public.t in share mode;\ncommit;", []),
+    # Markers: one per statement, on its lines or the lines after the previous statement.
     ("-- data-change: ADR 0044 (sessions get the new limit)\nupdate t set a = 1;", []),
     ("update t set a = 1; -- data-change: ADR 0044", []),
     ("update t\n-- data-change: ADR 0044\nset a = 1;", []),
     ("do $$ begin\n-- data-change: ADR 0044\ndelete from t; end $$;", []),
-    ("-- data-change: ADR 0044\nupdate t set a = 1;\nupdate u set a = 1;",
-     [("data-change", "update public.u")]),
-    ("update t set a = 1; update u set a = 1; -- data-change: ADR 0044",
-     [("data-change", "update public.u")]),
-    ("do $$ begin\nupdate public.a set x = 1; -- data-change: ADR 0044\ndelete from public.sessions; end $$;",
-     [("data-change", "delete public.sessions")]),
-    ("do $$ begin\n-- data-change: ADR 0044\nupdate public.a set x = 1;\n-- data-change: ADR 0044\n"
-     "delete from public.sessions; end $$;", []),
+    ("-- data-change: ADR 0044\nupdate t set a = 1;\nupdate u set a = 1;", dc("update public.u")),
+    ("update t set a = 1; update u set a = 1; -- data-change: ADR 0044", dc("update public.u")),
     ("-- data-change: ADR 9999\nupdate t set a = 1;", [("marker-adr", "ADR 9999 is not in docs/adr")]),
     ("-- data-change: ADR 0044\ncreate table x (a int);", [("marker-unused", "nothing here changes data")]),
     ("-- data-change ADR 0044\nupdate t set a = 1;",
@@ -167,10 +162,13 @@ CASES = [
      [("unsupported", "begin atomic: write the body dollar-quoted")]),
 ]
 
-# Findings on the migrations on main, listed by hand (grep for update/delete/truncate/merge/insert,
-# drop, cascade, type, rename value, restart, call, perform, execute and top-level select).
+# Findings on the migrations on main, listed by hand from each file's top-level statements (the
+# rest are create/alter/drop of functions, triggers, policies, plain tables and indexes without
+# calls, grants, revokes, comments, an extension and RLS switches).
 REAL = {
-    "20261124010000_session_limits.sql": [(85, "data-change", "update auth.sessions")],
+    "20261123000000_private_schema_and_grant_defaults.sql": [(15, "data-change", "insert private.instance")],
+    "20261124010000_session_limits.sql": [(27, "data-change", "insert private.session_limits"),
+                                          (85, "data-change", "update auth.sessions")],
     "20261125030000_invite_cleanup.sql": [(72, "data-change", "runs code: select")],
 }
 
@@ -183,16 +181,16 @@ class DataChange(unittest.TestCase):
                 got = [(kind, detail) for _, kind, detail in gate.check_sql(sql, ADRS)]
                 self.assertEqual(got, want)
 
-    def test_finding_line_is_the_statements_keyword(self):
+    def test_finding_line_is_the_statements_first_word(self):
         import gate
         got = gate.check_sql("create table public.n (a int);\n\n-- note\nupdate\n  t set a = 1;", ADRS)
         self.assertEqual(got, [(4, "data-change", "update public.t")])
-        got = gate.check_sql("do $$\nbegin\n  delete from t;\nend $$;", ADRS)
-        self.assertEqual(got, [(3, "data-change", "delete public.t")])
+        got = gate.check_sql("alter table public.t\n  add column c int default private.f();", ADRS)
+        self.assertEqual(got, [(2, "data-change", "runs code: private.f")])
 
     def test_functions_defined_in_other_migrations(self):
         import gate
-        sql = "do $$ declare x int; begin x := purge(); end $$;"
+        sql = "alter table public.t add column c int default purge();"
         self.assertEqual(gate.check_sql(sql, ADRS), [])
         self.assertEqual(gate.check_sql(sql, ADRS, {"purge"}), [(1, "data-change", "runs code: purge")])
 
@@ -319,6 +317,17 @@ class Git(unittest.TestCase):
         git(self.repo, "checkout", "-q", "pr")
         self.assert_fails("out-of-order", "20260104000000_mine.sql")
 
+    def test_new_migration_reusing_a_version_on_main_fails(self):
+        self.write("supabase/migrations/20260102000000_zz.sql", "create table public.u (a int);\n")
+        self.commit("same version")
+        self.assert_fails("out-of-order", "20260102000000_zz.sql")
+
+    def test_two_new_migrations_with_one_version_fail(self):
+        self.write("supabase/migrations/20260103000000_a.sql", "create table public.u (a int);\n")
+        self.write("supabase/migrations/20260103000000_b.sql", "create table public.v (a int);\n")
+        self.commit("twins")
+        self.assert_fails("duplicate-version", "20260103000000_b.sql")
+
     def test_bad_name_fails(self):
         for name in ("2026010300000_short.sql", "20260103000000_Upper.sql", "20260103000000_x.SQL",
                      "20260103000000-dash.sql", "notes.txt"):
@@ -361,7 +370,7 @@ class Git(unittest.TestCase):
         self.write("supabase/migrations/20260103000000_def.sql",
                    "create function public.purge() returns int language sql as 'select 1';\n")
         self.write("supabase/migrations/20260104000000_use.sql",
-                   "do $$ declare x int; begin x := purge(); end $$;\n")
+                   "alter table public.t add column c int default purge();\n")
         self.commit("use")
         code, out = self.run_gate()
         self.assertEqual((code, out), (1, "supabase/migrations/20260104000000_use.sql:1: data-change: "
