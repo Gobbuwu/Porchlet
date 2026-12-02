@@ -48,7 +48,7 @@ test("the admin creates a workspace and manages its projects", async ({ page }) 
   // message shows on the form that was posted.
   await page.getByLabel("Project name").fill("   ");
   await page.getByRole("button", { name: "Create project" }).click();
-  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters.");
+  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
   await expect(alertIn(page)).toHaveCount(1);
 
   // The admin is the only member, listed with their email.
@@ -179,6 +179,43 @@ test("a replayed create-project action is refused from another origin and for a 
   await admin.close();
 });
 
+// Issue #79, ADR 0046: the database's text rule refuses what the forms' own checks let through
+// (here U+202E, a bidi control, which trim() keeps), and each form shows its own message, not the
+// general error. The browser's email check would stop the address first, so that form is posted
+// without it, as a script or another client could.
+test("each form shows its message when the text rule refuses a hidden character", async ({ page }) => {
+  const hidden = "\u202E";
+  await logInAsAdmin(page);
+  await page.goto("/w");
+  await page.getByLabel("Workspace name").fill(`Studio${hidden}`);
+  await page.getByRole("button", { name: "Create workspace" }).click();
+  await expect(alertIn(page)).toHaveText("Enter a workspace name of 1 to 80 characters, without hidden or control characters.");
+
+  await createWorkspace(page, uniqueName("Rule"));
+  await page.getByLabel("Project name").fill(`Web${hidden}site`);
+  await page.getByRole("button", { name: "Create project" }).click();
+  await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
+  await expect(alertIn(page)).toHaveCount(1);
+
+  await createProject(page, "Plain");
+  const plain = projectItem(page, "Plain");
+  await plain.getByLabel("New name").fill(`Pla${hidden}in`);
+  await plain.getByRole("button", { name: "Rename" }).click();
+  await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
+  await expect(alertIn(page)).toHaveCount(1);
+
+  // With JavaScript each form keeps its last answer, so the rename refusal stays until a reload.
+  await page.reload();
+  const email = page.getByLabel("Client's email");
+  await email.evaluate((input: HTMLInputElement) => {
+    input.form!.noValidate = true;
+  });
+  await email.fill(`c${hidden}@example.test`);
+  await page.getByRole("button", { name: "Send invitation" }).click();
+  await expect(alertIn(page)).toHaveText("Enter a valid email address.");
+  await expect(alertIn(page)).toHaveCount(1);
+});
+
 test.describe("without JavaScript", () => {
   test.use({ javaScriptEnabled: false });
 
@@ -191,12 +228,12 @@ test.describe("without JavaScript", () => {
     await page.getByLabel("Project name").fill("   ");
     await page.getByRole("button", { name: "Create project" }).click();
     await expect(page).toHaveURL(/error=project-name-invalid&form=create-project$/);
-    await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters.");
+    await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
     await expect(alertIn(page)).toHaveCount(1);
     const plain = projectItem(page, "Plain");
     await plain.getByLabel("New name").fill(" ");
     await plain.getByRole("button", { name: "Rename" }).click();
-    await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters.");
+    await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
     await expect(alertIn(page)).toHaveCount(1);
   });
 

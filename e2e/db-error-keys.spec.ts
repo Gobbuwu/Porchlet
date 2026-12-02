@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { MESSAGES } from "../src/lib/auth/messages";
-import { DB_ERROR_KEYS, dbErrorCode } from "../src/lib/db-errors";
+import { CHECK_ERRORS, DB_ERROR_KEYS, dbErrorCode } from "../src/lib/db-errors";
 
 // Every key a database function raises has a message (issue #69, ADR 0042), with no browser or
 // server. The keys are read from the migrations themselves, so a new `raise` with no message in
@@ -93,3 +93,35 @@ test("anything else is not a key: no message, so the caller logs it and answers 
   // Every 42501 is a refusal: RLS on a write, a missing grant, or a function's not_allowed.
   expect(dbErrorCode({ code: "42501", message: "new row violates row-level security policy" })).toBe("not-allowed");
 });
+
+// Check constraints a form answers by name (issue #79, ADR 0046): the text rule refuses more than a
+// form's own checks see, and only the constraint for that form's input may answer with its message.
+test("every check constraint in the mapping is added by a migration and has a message", () => {
+  const files = readdirSync(MIGRATIONS).filter((name) => name.endsWith(".sql"));
+  const sql = files.map((file) => code(readFileSync(join(MIGRATIONS, file), "utf8"))).join("\n");
+  expect(Object.keys(CHECK_ERRORS).length, "mapped constraints").toBeGreaterThan(0);
+  for (const [name, message] of Object.entries(CHECK_ERRORS)) {
+    expect(new RegExp(`\\bconstraint\\s+${name}\\s+check\\b`, "i").test(sql), `${name} is mapped but no migration adds it`).toBe(true);
+    expect(Object.hasOwn(MESSAGES, message), `${name} maps to ${message}, not in MESSAGES`).toBe(true);
+  }
+});
+
+test("a check violation gets a form's message only for a mapped constraint", () => {
+  // The message PostgREST passes on from Postgres (measured on the local stack).
+  const violation = (name: string) => ({
+    code: "23514",
+    message: `new row for relation "projects" violates check constraint "${name}"`,
+  });
+  expect(dbErrorCode(violation("workspaces_name_text"))).toBe("workspace-name-invalid");
+  expect(dbErrorCode(violation("projects_name_text"))).toBe("project-name-invalid");
+  expect(dbErrorCode(violation("invitations_email_text"))).toBe("invalid-email");
+  // Any other check is a bug to log, not the user's input: no message.
+  expect(dbErrorCode(violation("projects_status_check"))).toBeUndefined();
+  expect(dbErrorCode(violation("toString"))).toBeUndefined();
+  expect(dbErrorCode({ code: "23514" })).toBeUndefined();
+  // A mapped name under another SQLSTATE is not a check violation.
+  expect(
+    dbErrorCode({ code: "23505", message: 'duplicate key value violates unique constraint "projects_name_text"' }),
+  ).toBeUndefined();
+});
+

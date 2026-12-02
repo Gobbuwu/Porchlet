@@ -195,6 +195,9 @@ REAL = {
     "20261124010000_session_limits.sql": [(27, "data-change", "insert private.session_limits"),
                                           (85, "data-change", "update auth.sessions")],
     "20261125030000_invite_cleanup.sql": [(72, "data-change", "runs code: select")],
+    # PR #82: four CHECKs that call private.valid_text on existing tables (they validate old rows).
+    "20261202000000_text_rule_on_names.sql": [(line, "data-change", "runs code: private.valid_text")
+                                              for line in (23, 27, 31, 34)],
 }
 
 

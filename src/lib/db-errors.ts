@@ -19,14 +19,32 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   email_not_confirmed: "email-not-confirmed",
 };
 
+// Check constraints whose refusal is the form's input, by constraint name (issue #79, ADR 0046):
+// the text rule (ADR 0039) refuses more than a form's own checks see, such as a hidden character.
+// Any other check violation is a bug, logged by code. e2e/db-error-keys.spec.ts checks that each
+// name is added by a migration.
+export const CHECK_ERRORS: Readonly<Record<string, MessageCode>> = {
+  workspaces_name_text: "workspace-name-invalid",
+  projects_name_text: "project-name-invalid",
+  invitations_email_text: "invalid-email",
+};
+
+// Postgres's check-violation message ends with the constraint's name in double quotes. Under a
+// translated lc_messages it doesn't match, and the error stays unmapped (logged, general answer).
+const CHECK_NAME = /violates check constraint "([^"]+)"$/;
+
 /**
  * The message for a database error, or undefined when it is none of the known answers (the caller
  * logs it by code and answers generally). 42501 is always a refusal: RLS on a write, a missing
- * grant, or a function's not_allowed, which all get the same answer. Otherwise only a P0001 whose
- * message is a key counts.
+ * grant, or a function's not_allowed, which all get the same answer. A 23514 counts only for a
+ * constraint in CHECK_ERRORS, and a P0001 only when its message is a key.
  */
 export function dbErrorCode(error: { code?: string; message?: string }): MessageCode | undefined {
   if (error.code === "42501") return "not-allowed";
+  if (error.code === "23514") {
+    const name = error.message ? CHECK_NAME.exec(error.message)?.[1] : undefined;
+    return name !== undefined && Object.hasOwn(CHECK_ERRORS, name) ? CHECK_ERRORS[name] : undefined;
+  }
   if (error.code !== "P0001" || !error.message) return undefined;
   return Object.hasOwn(DB_ERROR_KEYS, error.message) ? DB_ERROR_KEYS[error.message] : undefined;
 }

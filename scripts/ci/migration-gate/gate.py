@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Migration gate (issue #56, ADR 0046; bug class 9): a migration on main never changes, and a new
+"""Migration gate (issue #56, ADR 0047; bug class 9): a migration on main never changes, and a new
 migration that writes rows, or runs code on them, says so. CI runs it in the Lint job on pull
 requests, against the merge commit's main parent:
 

@@ -1,4 +1,4 @@
-# 0046. Migrations on main never change, and a new migration that writes rows says so
+# 0047. Migrations on main never change, and a new migration that writes rows says so
 
 - Status: Accepted (2026-12-02). Issue #56 (spec #48, gate ticket M3 8, bug class 9 in project file `porchlet-m3-replan/bug-classes.md`).
 
@@ -36,13 +36,13 @@ Linux amd64, Python 3.13.18, git 2.43.0. Raw outputs in project files `porchlet-
 | `/code-review` (high), round 1 | 8 real bypasses and a crash, each confirmed by running the gate. Tests first (7a8a786, 24 failures and 3 errors), fixed in 5759b84 |
 | `/code-review` (high), round 2 | 9 more bypasses of the deny-list. Remodelled as an allow-list, tests first (c984d99, 30 failures), then the code: 25 of 25 |
 | `/code-review` (high), round 3 | 7 holes in the allowed forms: `create table ... as` after a column list, `with` or `using`; an identity `restart` after another option; extra calls next to `set_config`; `delete`/`update` as object names before `cascade`; quoted or renamed functions and a quoted `search_path`; `check` calls on existing rows. Tests first (dc5f051, 19 failures), then: 24 of 24 (130 SQL cases, 20 git cases); unqualified calls now pass only from a built-in list, not "not defined by a migration" |
-| The 14 migrations on `main`, expected findings listed by hand from their top-level statements | exactly 4: two seed inserts into new tables (`private.instance`, `private.session_limits`), `update auth.sessions` (the M1 case above) and `select cron.schedule(...)` |
-| Every first-parent commit on `main` checked against its parent | the same 4, in the PRs that added them (#2, #19, #30); no edited, deleted or out-of-order migration, matching `git log --diff-filter=MDR -- supabase/migrations` (empty) |
+| The 15 migrations on `main`, expected findings listed by hand from their top-level statements | exactly 8: two seed inserts into new tables (`private.instance`, `private.session_limits`), `update auth.sessions` (the M1 case above), `select cron.schedule(...)`, and the 4 `check (private.valid_text(...))` constraints PR #82 added to existing tables (each validates the rows already there, and fails the migration on one that breaks the rule) |
+| Every first-parent commit on `main` checked against its parent | the same 8, in the PRs that added them (#2, #19, #30, #82); no edited, deleted or out-of-order migration, matching `git log --diff-filter=MDR -- supabase/migrations` (empty) |
 | Planted on a copy of `main` | an edit of an old migration: `edited`, exit 1; an unmarked `update public.workspaces`: `data-change`, exit 1, and exit 0 once marked; a new file reusing `main`'s last version: `out-of-order`, exit 1 |
 
 ## Consequences
 
-- Existing migrations need nothing: their 4 findings are in files that can't change, and the gate checks only new ones. New seed inserts, bucket inserts and `do` blocks carry a marker naming their ADR.
+- Existing migrations need nothing: their 8 findings are in files that can't change, and the gate checks only new ones. New seed inserts, bucket inserts and `do` blocks carry a marker naming their ADR.
 - Allowed on purpose, each pinned by a test case: column defaults and checks in `create table` (no rows yet), policies, views and function bodies (not run by the migration), `create extension` (its install script creates its own objects), and the listed built-ins while `search_path` is unchanged.
 - A migration edited inside a PR after it was applied to porchlet-test isn't caught (it isn't on `main` yet; pinned by `test_edit_then_revert_passes`). Hosted test databases get a fix-up for each push, as before.
 - A new statement form needs a line in the allow-list (and a test) before it passes unmarked.
