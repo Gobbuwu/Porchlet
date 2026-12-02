@@ -19,7 +19,12 @@
 #      checked (member removal, archive, row delete);
 #   8. lock order (ADR 0044): private.member_role_locked locks the caller's account and the
 #      workspace before the membership, the order a cascade from either takes, so deleting either
-#      waits at its own row instead of deadlocking inside its cascade.
+#      waits at its own row instead of deadlocking inside its cascade;
+#   9. two parallel add_file calls by the two owners of one workspace when only one file fits in
+#      its 200 MB quota: exactly one succeeds, the other gets quota_exceeded (issue #61);
+#  10. two parallel add_file calls by one member in two workspaces after 29 uploads this hour:
+#      exactly one succeeds, the other gets upload_rate_limited (the per-account lock);
+#  11. add_file refuses repeatable read (its quota and hourly counts would come from an old snapshot).
 # Session 1 holds its transaction open for 2 seconds after its call. Session 2 starts only once
 # session 1 is in that sleep (seen in pg_stat_activity), so session 1 already holds its locks, and
 # each check also requires that session 2 was seen waiting on a lock: a slow runner can't turn the
@@ -77,6 +82,7 @@ delete_rows() {
   sql "delete from public.files where workspace_id in ('$ws', '$ws2');
        delete from public.workspaces where id in ('$ws', '$ws2');
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
+       delete from private.file_uploads where user_id in ('$owner', '$owner2');
        delete from auth.users where id in ('$owner', '$owner2', '$invitee', '$reinvited');" >/dev/null
 }
 trap 'delete_rows || true; rm -rf "$work"' EXIT
@@ -362,5 +368,50 @@ SQL
     "$([ "$waited_at" = "$parent" ] && ! grep -q ERROR "$work/o1" "$work/o2" && echo true)" \
     "waited at: $waited_at; session 1: $(tr '\n' ' ' <"$work/o1"); session 2: $(tr '\n' ' ' <"$work/o2")"
 done
+
+# 9. Two add_file calls at once, by the workspace's two owners, when the workspace has room for one
+# more 4 MiB file and not two (issue #61, ADR 0036 decision 2). The quota is decided under the
+# workspace row lock; the two owners have separate hourly counts, so only that lock can help.
+matrix_fixture
+sql "insert into public.files (workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by)
+       values ('$ws', '$proj', 'deliverable', 'seed', 'application/zip', 200000000 - 4194304 * 2 + 1, 'stored', '$owner');" >/dev/null
+waited=$(race "$owner" "select 'added' from public.add_file('$proj', 'q1.zip', 4194304, 'application/zip');" \
+  "$owner2" "select 'added' from public.add_file('$proj', 'q2.zip', 4194304, 'application/zip');" "$work/q1" "$work/q2")
+added=$(count '^added$' "$work/q1" "$work/q2")
+over=$(count 'quota_exceeded' "$work/q1" "$work/q2")
+used=$(sql "select sum(size_bytes) from public.files where workspace_id = '$ws'")
+check "parallel add_file with room for one: the second waits, one is added, the other gets quota_exceeded" \
+  "$([ "$waited" = waited ] && [ "$added" = 1 ] && [ "$over" = 1 ] && [ "$used" -le 200000000 ] && echo true)" \
+  "$waited added=$added over=$over used=$used; session 1: $(tr '\n' ' ' <"$work/q1"); session 2: $(tr '\n' ' ' <"$work/q2")"
+
+# 10. Two add_file calls at once by one member in two workspaces, after 29 uploads this hour. The
+# workspace row locks differ, so only the per-account lock keeps the hourly count in order.
+matrix_fixture
+proj2=00000000-0000-4000-d000-0000000000ab
+sql "insert into public.workspaces (id, name, created_by) values ('$ws2', 'race 2', '$owner');
+     insert into public.workspace_members (workspace_id, user_id, role) values ('$ws2', '$owner', 'owner');
+     insert into public.projects (id, workspace_id, name) values ('$proj2', '$ws2', 'race 2');
+     insert into private.file_uploads (user_id) select '$owner' from generate_series(1, 29);" >/dev/null
+waited=$(race "$owner" "select 'added' from public.add_file('$proj', 'r1.txt', 1, 'text/plain');" \
+  "$owner" "select 'added' from public.add_file('$proj2', 'r2.txt', 1, 'text/plain');" "$work/u1" "$work/u2")
+added=$(count '^added$' "$work/u1" "$work/u2")
+limited=$(count 'upload_rate_limited' "$work/u1" "$work/u2")
+logged=$(sql "select count(*) from private.file_uploads where user_id = '$owner'")
+check "parallel add_file in two workspaces at 29 this hour: the second waits, one is added, the other gets upload_rate_limited" \
+  "$([ "$waited" = waited ] && [ "$added" = 1 ] && [ "$limited" = 1 ] && [ "$logged" = 30 ] && echo true)" \
+  "$waited added=$added limited=$limited logged=$logged; session 1: $(tr '\n' ' ' <"$work/u1"); session 2: $(tr '\n' ' ' <"$work/u2")"
+
+# 11. add_file refuses repeatable read.
+matrix_fixture
+rr=$(psql "$db" -X -tA 2>&1 <<SQL || true
+begin isolation level repeatable read;
+set local role authenticated;
+select set_config('request.jwt.claims', '{"sub":"$owner","role":"authenticated"}', true);
+select * from public.add_file('$proj', 'rr.txt', 1, 'text/plain');
+rollback;
+SQL
+)
+check "add_file refuses repeatable read" \
+  "$(grep -q 'add_file needs read committed, not repeatable read' <<<"$rr" && echo true)" "$rr"
 
 exit "$fail"

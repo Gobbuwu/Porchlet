@@ -72,6 +72,13 @@ export const MESSAGES = {
     "This file's name can't be used: rename the file to 1 to 255 characters, without hidden or control characters, and try again.",
   "file-type-invalid": "This file's type can't be read. Try another file.",
   "upload-failed": "The upload failed. Try again.",
+  // add_file's limits (issue #61, ADR 0034 and 0036). The cap is 4 MiB (4,194,304 bytes), shown
+  // as "4 MB"; the quota is 200,000,000 bytes.
+  "file-too-large": "This file is too big. Files can be up to 4 MB.",
+  "file-type-not-allowed":
+    "This type of file can't be uploaded. Use a PDF, an Office or OpenDocument file, text, CSV, PNG, JPEG, WebP, GIF, MP3, MP4 or ZIP (zip anything else).",
+  "file-quota-full": "This workspace's 200 MB of file space is full. Delete files to make room.",
+  "upload-rate-limited": "You've uploaded 30 files in the last hour. Try again later.",
   "project-is-archived": "This project is archived, so no files can be added to it.",
 } as const;
 

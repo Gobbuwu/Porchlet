@@ -192,12 +192,21 @@ select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1
 select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', '', 1, 'text/plain') $$,
   '23514', 'new row for relation "files" violates check constraint "files_name_text"',
   'add_file refuses an empty name');
-select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', 'x.txt', 1, E'text/plain\n') $$,
+-- Since #61, add_file refuses any type off ADR 0034's list first (130_upload_limits), so the row's
+-- own checks on the type are pinned by direct inserts: they stay as a second layer.
+reset role;
+select throws_ok($$ insert into public.files (workspace_id, project_id, kind, name, content_type, size_bytes, uploaded_by)
+    values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1', 'upload', 'x.txt',
+            E'text/plain\n', 1, '00000000-0000-4000-a000-00000000000a') $$,
   '23514', null,
-  'add_file refuses a type with a control character (both the text rule and the ASCII check refuse it)');
-select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', 'x.txt', 1, E'text/\u4E2D') $$,
+  'the row refuses a type with a control character (both the text rule and the ASCII check refuse it)');
+select throws_ok($$ insert into public.files (workspace_id, project_id, kind, name, content_type, size_bytes, uploaded_by)
+    values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1', 'upload', 'x.txt',
+            E'text/\u4E2D', 1, '00000000-0000-4000-a000-00000000000a') $$,
   '23514', 'new row for relation "files" violates check constraint "files_content_type_ascii"',
-  'add_file refuses a type outside printable ASCII (it becomes a header)');
+  'the row refuses a type outside printable ASCII (it becomes a header)');
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-4000-a000-00000000000a');
 select throws_ok($$ select public.add_file('00000000-0000-4000-d000-0000000000f1', 'x.txt', -1, 'text/plain') $$,
   '23514', 'new row for relation "files" violates check constraint "files_size_bytes_check"',
   'add_file refuses a negative size');

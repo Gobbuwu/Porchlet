@@ -2,6 +2,9 @@
 
 export type FileState = "storing" | "stored" | "deleting";
 
+/** The cap add_file applies (issue #61, ADR 0036): 4 MiB. The form checks it too, before posting. */
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
 /**
  * How long a storing row shows "uploading": the server's 60 s store timeout
  * (src/lib/supabase/admin.ts, STORE_TIMEOUT_MS), which starts after add_file set created_at, plus

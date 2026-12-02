@@ -67,6 +67,10 @@ export async function sendInviteEmail(email: string, link: string): Promise<Invi
 /**
  * Stores a file's bytes at `objectPath`, which must be the object_path add_file just returned to
  * the member's session. Never overwrites (no upsert). True once Storage has the bytes.
+ * Stored as `contentType`, the type add_file accepted: storage-js sends a Blob as a multipart part
+ * whose type is the Blob's own, and Storage records that, not the contentType option (measured,
+ * issue #61: a File the browser typed application/x-zip-compressed was refused with 415 although
+ * contentType was application/zip). So the bytes go in a Blob of the accepted type.
  */
 export async function storeFile(objectPath: string, body: Blob, contentType: string): Promise<boolean> {
   const admin = adminClient();
@@ -75,7 +79,8 @@ export async function storeFile(objectPath: string, body: Blob, contentType: str
     return false;
   }
   try {
-    const { error } = await admin.storage.from(BUCKET).upload(objectPath, body, { contentType, upsert: false });
+    const typed = new Blob([body], { type: contentType });
+    const { error } = await admin.storage.from(BUCKET).upload(objectPath, typed, { contentType, upsert: false });
     if (!error) return true;
     // Status codes and Storage's error name only: never the path or the file's name.
     console.warn(`file store failed: status=${error.status} code=${error.statusCode} error=${error.name}`);

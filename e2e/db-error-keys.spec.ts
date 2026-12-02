@@ -17,6 +17,10 @@ const INTERNAL = new Set([
   "create_invitation needs read committed, not %",
   // Stops the files migration over a bucket it didn't make (ADR 0036 decision 1); the app never sees it.
   "deliverables bucket exists with other settings (ADR 0036)",
+  // Issue #61: add_file's counts need read committed, and the type-list migration stops over a
+  // bucket whose settings it didn't expect.
+  "add_file needs read committed, not %",
+  "deliverables bucket has other settings than ADR 0034 and 0036 set",
 ]);
 
 const KEY = /^[a-z][a-z0-9_]*$/;
