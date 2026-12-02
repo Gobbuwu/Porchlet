@@ -51,6 +51,11 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by, acc
    '00000000-0000-4000-a000-00000000000a', null),
   ('00000000-0000-4000-c000-0000000000f1', 'c@example.test', sha256('x-accepted'),
    '00000000-0000-4000-a000-00000000000a', now());
+-- A stored file in X's project (issue #60), as add_file and finish_upload leave it.
+insert into public.files (id, workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by) values
+  ('00000000-0000-4000-f000-0000000000f1', '00000000-0000-4000-c000-0000000000f1',
+   '00000000-0000-4000-d000-0000000000f1', 'deliverable', 'x.pdf', 'application/pdf', 1, 'stored',
+   '00000000-0000-4000-a000-00000000000a');
 
 -- The victim rows: what the X fixture added (a set difference, so rows a trigger wrote in a
 -- subtransaction count too). X's ids: every uuid in the text of X's rows in public (arrays, json

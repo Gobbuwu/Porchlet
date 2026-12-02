@@ -183,10 +183,10 @@ jobs:
       - run: npm ci
       - name: Pull the Playwright image
         run: docker pull "$PLAYWRIGHT_IMAGE"
-      # Auth E2E runs against a local Supabase stack and its mail catcher (Mailpit). Services
-      # the app doesn't use yet are left out to save time; storage joins in M3.
-      - name: Start local Supabase (auth, REST, Mailpit)
-        run: npx supabase start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+      # E2E runs against a local Supabase stack and its mail catcher (Mailpit). Services the app
+      # doesn't use are left out to save time; Storage joined in M3 (issue #60).
+      - name: Start local Supabase (auth, REST, Storage, Mailpit)
+        run: npx supabase start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
       - name: Record versions
         run: |
           npx supabase --version

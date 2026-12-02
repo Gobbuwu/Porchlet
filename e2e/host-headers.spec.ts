@@ -136,6 +136,7 @@ test("FORM_PAGES lists exactly the pages that can post a form or call a Server A
       .filter((part) => !/^\(.*\)$/.test(part))
       .map((part) => {
         if (part === "[wid]") return "00000000-0000-4000-8000-000000000000";
+        if (part === "[pid]") return "00000000-0000-4000-8000-000000000001";
         if (part.startsWith("[")) throw new Error(`${file}: no sample value for ${part}`);
         return part;
       })

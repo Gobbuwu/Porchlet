@@ -29,8 +29,8 @@ npm run test:db 2>&1 | tee /tmp/pgtap.log
 scripts/ci/db-count-check.sh /tmp/pgtap.log       # cross-checks the pgTAP and table counts
 scripts/ci/db-race-check.sh                    # two-session race checks and the race matrix (ADR 0044)
 
-# E2E: full stack minus unused services (keeps Auth, REST and Mailpit)
-npx supabase start -x realtime,storage-api,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+# E2E: full stack minus unused services (keeps Auth, REST, Storage and Mailpit)
+npx supabase start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
 scripts/e2e/write-env.sh         # rewrites .env.local (URL, keys incl. local secret key, RATE_LIMIT_KEY, SITE_URL)
 scripts/e2e/make-admin.sh        # fresh instance admin (.env.e2e-admin); re-run before each E2E run
 scripts/ci/session-limit-check.sh  # session limits against the real Auth server

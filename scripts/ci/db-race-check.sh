@@ -74,7 +74,8 @@ race() { # $1 user, $2 SQL for session 1, $3 user, $4 SQL for session 2, $5 $6 o
 }
 
 delete_rows() {
-  sql "delete from public.workspaces where id in ('$ws', '$ws2');
+  sql "delete from public.files where workspace_id in ('$ws', '$ws2');
+       delete from public.workspaces where id in ('$ws', '$ws2');
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from auth.users where id in ('$owner', '$owner2', '$invitee', '$reinvited');" >/dev/null
 }
@@ -233,6 +234,25 @@ expect[$rpc,member-removal]=not_allowed
 expect[$rpc,archive]=$no_project
 target[$rpc]="delete from public.invitations where id = '$inv'"
 expect[$rpc,row-delete]=not_allowed
+
+# Files (issue #60, ADR 0036). add_file is the one point an upload is authorized, so it re-reads
+# the membership and the project under their locks; finish_upload only records that the server's
+# store landed, for the uploader, and checks neither (decision 2).
+rpc='public.add_file(uuid,text,bigint,text)'
+caller[$rpc]=$owner2
+call[$rpc]="select 'done' from public.add_file('$proj', 'race.txt', 1, 'text/plain');"
+expect[$rpc,member-removal]=not_allowed
+expect[$rpc,archive]=project_archived
+target[$rpc]="delete from public.projects where id = '$proj'"
+expect[$rpc,row-delete]=not_allowed
+
+rpc='public.finish_upload(uuid)'
+caller[$rpc]=$owner2
+expect[$rpc,member-removal]="n/a: the upload was authorized once, at add_file; finish_upload records only that the store landed (ADR 0036 decision 2; 120_files tests 46-47)"
+expect[$rpc,archive]="n/a: as for member removal, archiving after add_file doesn't undo the upload (ADR 0036 decision 2)"
+expect[$rpc,row-delete]="n/a: the API roles can't delete a file row (no delete grant; deletes are #62's start_delete and finish_delete)"
+holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', 'delete')
+                          and not has_table_privilege('authenticated', 'public.files', 'delete')"
 
 rpc='public.create_workspace(text)'
 caller[$rpc]=$owner

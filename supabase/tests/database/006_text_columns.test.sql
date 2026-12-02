@@ -28,6 +28,12 @@ select plan(10);
 create temp table text_rule_allowlist (col text primary key, reason text);
 -- >>> allowlist (filled with the gate below)
 insert into text_rule_allowlist (col, reason) values
+  ('public.files.kind',
+   'one of a fixed list (deliverable, upload), held by its own check constraint; add_file sets it from the role'),
+  ('public.files.object_path',
+   'generated from three uuids (ADR 0036 decision 3); no one types it and it can''t be written'),
+  ('public.files.state',
+   'one of a fixed list (storing, stored, deleting), held by its own check constraint; only the file RPCs set it'),
   ('public.projects.status',
    'one of a fixed list (active, archived), held by its own check constraint'),
   ('public.workspace_members.role',
