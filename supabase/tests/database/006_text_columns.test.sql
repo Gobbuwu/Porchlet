@@ -40,6 +40,12 @@ insert into text_rule_allowlist (col, reason) values
    'one of a fixed list (owner, client), held by its own check constraint'),
   ('private.rate_limit_hits.bucket',
    'no one types it: rate_limit_take builds it from a fixed scope name and the IP the server read; length checked (at most 200)');
+-- Issue #63: added only when the column exists, so this file also passes on a main that doesn't
+-- have the table yet (the tests merge before the code, ADR 0049).
+insert into text_rule_allowlist (col, reason)
+select 'public.approvals.decision',
+       'one of a fixed list (approved, changes_requested), held by its own check constraint; only set_approval sets it'
+ where to_regclass('public.approvals') is not null;
 -- <<< allowlist
 
 -- >>> gate
