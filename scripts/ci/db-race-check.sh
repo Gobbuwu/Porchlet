@@ -280,9 +280,11 @@ expect[$rpc,row-delete]="n/a: it runs on that row's delete; its account cleanup 
 
 # Rows for newer functions live beside the pgTAP files, so they can be locked before the code
 # (ADR 0048): each supabase/tests/race/*.sh sets caller, call, target, expect and holds entries as
-# above and may append SQL that the fixture runs after its own rows (matrix_fixture_extra).
+# above, may append SQL that the fixture runs after its own rows (matrix_fixture_extra), and may
+# name functions of its own two-session checks, run after the numbered checks (extra_checks).
 # supabase/tests/locked/race/ holds locked rows; the code PR moves them here unchanged.
 matrix_fixture_extra=()
+extra_checks=()
 for f in "$(dirname "$0")"/../../supabase/tests/race/*.sh; do
   [ -e "$f" ] || continue
   # shellcheck source=/dev/null
@@ -425,5 +427,7 @@ SQL
 )
 check "add_file refuses repeatable read" \
   "$(grep -q 'add_file needs read committed, not repeatable read' <<<"$rr" && echo true)" "$rr"
+
+for extra_check in "${extra_checks[@]}"; do "$extra_check"; done
 
 exit "$fail"
