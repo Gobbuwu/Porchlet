@@ -89,6 +89,17 @@ jobs:
         run: |
           test "$(git rev-list --parents -n 1 HEAD | wc -w)" = 3 || { echo "HEAD is not a merge commit"; exit 1; }
           python3 -I scripts/ci/migration-gate/gate.py --base HEAD^1
+      - name: Test lock gate self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/test-lock/test.py
+      - name: Test lock gate (a code PR only moves locked tests, unchanged; ADR 0048)
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        # The owner's label test-change-approved reports findings as notes (docs/process.md).
+        env:
+          ALLOW: ${{ contains(github.event.pull_request.labels.*.name, 'test-change-approved') && '--allow-test-change' || '' }}
+        run: |
+          test "$(git rev-list --parents -n 1 HEAD | wc -w)" = 3 || { echo "HEAD is not a merge commit"; exit 1; }
+          python3 -I scripts/ci/test-lock/gate.py --base HEAD^1 $ALLOW
 
   build:
     name: Build (Node ${{ matrix.node }})
@@ -143,10 +154,13 @@ jobs:
         run: npx supabase db lint --schema public,private --level warning --fail-on warning
       - name: pgTAP
         if: ${{ !cancelled() }} # still runs when the SQL lint fails
-        run: npx supabase test db 2>&1 | tee pgtap.log
+        run: npx supabase test db supabase/tests/database 2>&1 | tee pgtap.log
       - name: Count cross-check
         if: ${{ !cancelled() }}
         run: scripts/ci/db-count-check.sh pgtap.log
+      - name: Locked pgTAP tests fail (ADR 0048)
+        if: ${{ !cancelled() }}
+        run: scripts/ci/locked-must-fail.sh db
       - name: Race checks and race matrix (two sessions, ADR 0044)
         if: ${{ !cancelled() }}
         run: scripts/ci/db-race-check.sh
@@ -209,6 +223,13 @@ jobs:
         # The <browser>-cap project runs after <browser> (a Playwright project dependency): it uses
         # up the admin's hourly invitation cap, which the other tests need (ADR 0024).
         run: scripts/ci/in-playwright-image.sh npx playwright test --project=${{ matrix.browser }} --project=${{ matrix.browser }}-cap
+      # ADR 0048: every locked spec must fail until its code lands. A fresh admin first, since the
+      # run above used up the admin's hourly invitations.
+      - name: Locked Playwright tests fail (ADR 0048)
+        if: ${{ !cancelled() && matrix.browser == 'chromium' }}
+        run: |
+          scripts/e2e/make-admin.sh
+          PW_RUN=scripts/ci/in-playwright-image.sh scripts/ci/locked-must-fail.sh e2e
       # On failure: each failed test's page snapshot, and the whole auth log (a 200-line tail once
       # began just after the failing request, PR 16). Workflow commands are paused while printing.
       - name: Failed tests' page snapshots (on failure)

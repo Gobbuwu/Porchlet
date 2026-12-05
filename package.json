@@ -15,7 +15,7 @@
     "db:start": "supabase start",
     "db:stop": "supabase stop",
     "test:e2e": "playwright test",
-    "test:db": "supabase test db"
+    "test:db": "supabase test db supabase/tests/database"
   },
   "dependencies": {
     "@supabase/ssr": "0.12.7",
