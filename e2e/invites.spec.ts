@@ -264,7 +264,7 @@ test("invite links stay on the site's URL when the app is reached by another hos
   await ctx.close();
 });
 
-test("a replayed invite action is refused from another origin and for a client", async ({ page, context, browser }) => {
+test("a replayed invite action is refused from another origin and for a client", async ({ page, browser }) => {
   const { wid } = await ownerWorkspace(page, "Invite replay");
   await waitForHydration(page);
   const post = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/w/${wid}`);
@@ -293,8 +293,8 @@ test("a replayed invite action is refused from another origin and for a client",
   // after the owner check).
   const clientCtx = await browser.newContext();
   const clientPage = await clientCtx.newPage();
-  const client = await signUpAndConfirm(clientPage, "replayclient");
-  await joinAsClient(context, clientCtx, wid, client.email);
+  await signUpAndConfirm(clientPage, "replayclient");
+  await joinAsClient(clientCtx, wid);
   const target = newUser("replaytarget").email;
   const body = (real.postData() ?? "").replace(invited, target);
   expect(body).toContain(target);

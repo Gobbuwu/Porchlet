@@ -118,8 +118,8 @@ test("a workspace's 200 MB quota refuses the upload that would pass it", async (
   const clients: BrowserContext[] = [];
   for (const tag of ["quota-a", "quota-b"]) {
     const ctx = await browser.newContext();
-    const user = await signUpAndConfirm(await ctx.newPage(), tag);
-    await joinAsClient(context, ctx, wid, user.email);
+    await signUpAndConfirm(await ctx.newPage(), tag);
+    await joinAsClient(ctx, wid);
     clients.push(ctx);
   }
   await addFileDirectly(clients[0], projectId, CAP, 24);
@@ -140,12 +140,12 @@ test("a workspace's 200 MB quota refuses the upload that would pass it", async (
   for (const ctx of clients) await ctx.close();
 });
 
-test("a member's 31st upload in an hour is refused", async ({ browser, page, context }) => {
+test("a member's 31st upload in an hour is refused", async ({ browser, page }) => {
   const { wid, projectId } = await ownerProject(page, "Rate");
   const client = await browser.newContext();
   const clientPage = await client.newPage();
-  const user = await signUpAndConfirm(clientPage, "rate");
-  await joinAsClient(context, client, wid, user.email);
+  await signUpAndConfirm(clientPage, "rate");
+  await joinAsClient(client, wid);
   await addFileDirectly(client, projectId, 1, 30);
 
   await openProject(clientPage, wid, "Limits");

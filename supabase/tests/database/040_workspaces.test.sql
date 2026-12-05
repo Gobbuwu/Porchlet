@@ -115,7 +115,9 @@ select is_empty(
 select results_eq(
   $$ select p.oid::regprocedure::text
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute') order by 1 $$,
+      where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
+        and p.proname not in ('start_delete', 'finish_delete', 'set_approval') -- later M3 RPCs are pinned in their own tests
+      order by 1 $$,
   $$ values ('accept_invitation(text)'), ('add_file(uuid,text,bigint,text)'), ('clear_unconfirmed_signup(uuid)'),
             ('create_invitation(uuid,text)'), ('create_workspace(text)'), ('finish_upload(uuid)'),
             ('is_instance_admin()'), ('list_workspace_members(uuid)'), ('rate_limit_release(text,bigint[])'),
