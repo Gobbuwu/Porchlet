@@ -13,7 +13,7 @@ create table public.approvals (
   file_id uuid not null references public.files (id) on delete cascade,
   client_id uuid not null references auth.users (id) on delete cascade,
   decision text not null check (decision in ('approved', 'changes_requested')),
-  comment text constraint approvals_comment_text check (private.valid_text(comment, 1, 2000, true)),
+  comment text constraint approvals_comment_text check (comment is null or private.valid_text(comment, 1, 2000, true)),
   updated_at timestamptz not null default now(),
   primary key (file_id, client_id)
 );
