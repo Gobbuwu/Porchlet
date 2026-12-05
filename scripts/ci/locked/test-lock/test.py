@@ -126,6 +126,13 @@ class Gate(unittest.TestCase):
         self.r.commit("code")
         self.assertEqual(self.r.gate(), (1, [("e2e/new.spec.ts", "test-with-code")]))
 
+    def test_a_locked_test_moved_to_the_wrong_place_fails(self):
+        self.r.mv(LOCKED, "supabase/tests/misc/150_approvals.test.sql")
+        self.r.write("src/app/page.tsx", "export default 2;\n")
+        self.r.commit("code")
+        self.assertEqual(self.r.gate(), (1, [("supabase/tests/locked/150_approvals.test.sql", "locked-edited"),
+                                             ("supabase/tests/misc/150_approvals.test.sql", "test-with-code")]))
+
     def test_label_turns_findings_into_notes(self):
         self.r.write(LOCKED, "select plan(0);\n")
         self.r.write("src/app/page.tsx", "export default 2;\n")
