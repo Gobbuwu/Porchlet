@@ -56,6 +56,16 @@ insert into public.files (id, workspace_id, project_id, kind, name, content_type
   ('00000000-0000-4000-f000-0000000000f1', '00000000-0000-4000-c000-0000000000f1',
    '00000000-0000-4000-d000-0000000000f1', 'deliverable', 'x.pdf', 'application/pdf', 1, 'stored',
    '00000000-0000-4000-a000-00000000000a');
+-- C's decision on that file (issue #63). Added only when the table exists, so this file also
+-- passes on a main that doesn't have it yet (the tests merge before the code, ADR 0049).
+do $approvals$
+begin
+  if to_regclass('public.approvals') is not null then
+    execute $q$ insert into public.approvals (file_id, client_id, decision, comment) values
+      ('00000000-0000-4000-f000-0000000000f1', '00000000-0000-4000-a000-00000000000c', 'approved', 'Looks right') $q$;
+  end if;
+end
+$approvals$;
 
 -- The victim rows: what the X fixture added (a set difference, so rows a trigger wrote in a
 -- subtransaction count too). X's ids: every uuid in the text of X's rows in public (arrays, json
