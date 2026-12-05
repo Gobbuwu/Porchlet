@@ -79,6 +79,10 @@ export const MESSAGES = {
     "This type of file can't be uploaded. Use a PDF, an Office or OpenDocument file, text, CSV, PNG, JPEG, WebP, GIF, MP3, MP4 or ZIP (zip anything else).",
   "file-quota-full": "This workspace's 200 MB of file space is full. Delete files to make room.",
   "upload-rate-limited": "You've uploaded 30 files in the last hour. Try again later.",
+  // Deletes (issue #62, ADR 0036 decision 5).
+  "file-deleted": "File deleted.",
+  "file-delete-failed": "The file couldn't be deleted. Try again.",
+  "upload-in-progress": "This file is still uploading. It can be deleted 15 minutes after it was added.",
   "project-is-archived": "This project is archived, so no files can be added to it.",
 } as const;
 

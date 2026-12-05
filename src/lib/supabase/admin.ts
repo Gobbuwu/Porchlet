@@ -111,3 +111,25 @@ export async function fetchFile(objectPath: string): Promise<ReadableStream<Uint
   }
   return null;
 }
+
+/**
+ * Removes a file's object at `objectPath`, which must be the object_path start_delete just returned
+ * to the member's session (issue #62, ADR 0036 decision 5). True once Storage answers without an
+ * error; an object already gone counts too, since finish_delete then checks that none is there.
+ */
+export async function removeFile(objectPath: string): Promise<boolean> {
+  const admin = adminClient();
+  if (!admin) {
+    console.warn("file remove failed: NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY is not set");
+    return false;
+  }
+  try {
+    const { error } = await admin.storage.from(BUCKET).remove([objectPath]);
+    if (!error) return true;
+    // Status codes and Storage's error name only: never the path.
+    console.warn(`file remove failed: status=${error.status} code=${error.statusCode} error=${error.name}`);
+  } catch (e) {
+    console.warn(`file remove failed: ${e instanceof Error ? e.name : "unknown"}`);
+  }
+  return false;
+}
