@@ -58,8 +58,7 @@ SQL
 
 # Polls pg_stat_activity (up to 10 s) until a session with application_name $1 matches $2.
 wait_for() {
-  local i
-  for i in $(seq 1 100); do
+  for _ in $(seq 1 100); do
     [ "$(sql "select count(*) from pg_stat_activity where application_name = '$1' and $2")" -gt 0 ] && return 0
     sleep 0.1
   done
@@ -350,7 +349,7 @@ while read -r rpc; do
       "${caller[$rpc]}" "${call[$rpc]}" "$work/m1" "$work/m2")
     check "matrix $rpc x $c: the call waits for the change, then refuses with $want" \
       "$([ "$waited" = waited ] && grep -qx 'changed=1' "$work/m1" && grep -q -- "$want" "$work/m2" \
-           && ! grep -qx done "$work/m2" && echo true)" \
+           && ! grep -qx 'done' "$work/m2" && echo true)" \
       "$waited; session 1: $(tr '\n' ' ' <"$work/m1"); session 2: $(tr '\n' ' ' <"$work/m2")"
   done
 done <<<"$listed"
