@@ -88,8 +88,8 @@ test("a client sees projects read-only and co-members without emails, then leave
   const wid = await createWorkspace(adminPage, name);
   await createProject(adminPage, "Logo");
 
-  const client = await signUpAndConfirm(page, "client");
-  await joinAsClient(admin, context, wid, client.email);
+  await signUpAndConfirm(page, "client");
+  await joinAsClient(context, wid);
   await page.goto("/w");
   await expect(page.getByRole("listitem").filter({ hasText: name })).toContainText("(client)");
   await page.getByRole("link", { name }).click();
@@ -117,7 +117,7 @@ test("an owner removes a client, whose next page load is refused", async ({ brow
   await logInAsAdmin(adminPage);
   const wid = await createWorkspace(adminPage, uniqueName("Removal"));
   const client = await signUpAndConfirm(page, "removed");
-  await joinAsClient(admin, context, wid, client.email);
+  await joinAsClient(context, wid);
   await page.goto(`/w/${wid}`);
   await expect(page.getByText("You are a client of this workspace.")).toBeVisible();
 
@@ -165,8 +165,8 @@ test("a replayed create-project action is refused from another origin and for a 
   expect(foreign.status(), "foreign-origin replay").toBe(500); // Next.js: "Invalid Server Actions request"
 
   // A client of the workspace posting the owner's action from our own origin: RLS refuses it.
-  const client = await signUpAndConfirm(page, "replayer");
-  await joinAsClient(admin, context, wid, client.email);
+  await signUpAndConfirm(page, "replayer");
+  await joinAsClient(context, wid);
   const asClient = await replay(page.request, own);
   expect(asClient.status()).toBe(200);
   expect(await asClient.text()).toContain("You can't do that in this workspace.");
@@ -243,7 +243,7 @@ test.describe("without JavaScript", () => {
     await logInAsAdmin(stale);
     const wid = await createWorkspace(stale, uniqueName("Stale"));
     const client = await signUpAndConfirm(page, "stale");
-    await joinAsClient(admin, context, wid, client.email);
+    await joinAsClient(context, wid);
     await stale.reload();
     // Removed from a second tab first, so the first tab's Remove button is for a member who is gone.
     const other = await admin.newPage();
