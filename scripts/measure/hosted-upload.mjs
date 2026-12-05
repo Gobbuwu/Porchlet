@@ -48,10 +48,12 @@ for (const size of SIZES) {
     await page.getByLabel("File", { exact: true }).setInputFiles({ name, mimeType: "application/pdf", buffer: bytes });
     const t0 = Date.now();
     await page.getByRole("button", { name: "Upload file" }).click();
-    const status = page.getByRole("status").or(page.getByRole("alert"));
+    // The form's own message paragraphs only: Next's route announcer is an empty role=alert too.
+    const status = page.locator('p[role="status"], p[role="alert"]');
     await status.first().waitFor({ timeout: 120000 });
     const upMs = Date.now() - t0;
     const answer = (await status.first().innerText()).trim();
+    if (answer === "") throw new Error(`empty answer for size ${size}; the measurement is not valid`);
     const row = { step: "upload", size, run: i, ms: upMs, answer };
     if (answer === "File uploaded.") {
       await page.goto(project);
