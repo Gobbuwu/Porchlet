@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { adminFactor } from "./admin-mfa";
 import { fillLogin, readSession, secretKey, supabaseEnv } from "./users";
 
 // The instance admin that scripts/e2e/make-admin.sh made for this stack (decision D4). Only the
@@ -24,6 +25,8 @@ export function adminUser(): { email: string; password: string } {
 
 export async function logInAsAdmin(page: Page) {
   const admin = adminUser();
+  // Enrolled once per run (ADR 0050); the browser session below is still AAL1, see admin-mfa.ts.
+  await adminFactor(admin);
   await page.goto("/login");
   await fillLogin(page, admin.email, admin.password);
   await expect(page).toHaveURL(/\/w$/);

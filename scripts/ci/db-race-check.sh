@@ -49,7 +49,7 @@ as_user() { # $1 user id, $2 SQL, $3 seconds to hold the transaction, $4 applica
   PGAPPNAME=${4:-porchlet-race} psql "$db" -X -q -tA -v ON_ERROR_STOP=1 2>&1 <<SQL || true
 begin;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"$1","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"$1","role":"authenticated","aal":"aal2"}', true);
 $2
 select pg_sleep(${3:-0});
 commit;
@@ -144,7 +144,7 @@ check "parallel creates in two workspaces at 19 this hour: the second waits, one
 rr=$(psql "$db" -X -tA 2>&1 <<SQL || true
 begin isolation level repeatable read;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"$owner","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"$owner","role":"authenticated","aal":"aal2"}', true);
 select * from public.create_invitation('$ws', 'rr@example.test');
 rollback;
 SQL
@@ -367,7 +367,7 @@ for parent in auth.users public.workspaces; do
   [ "$parent" = auth.users ] && victim=$owner2 || victim=$ws
   PGAPPNAME=porchlet-race-s1 psql "$db" -X -q -tA -v ON_ERROR_STOP=1 >"$work/o1" 2>&1 <<SQL &
 begin;
-select set_config('request.jwt.claims', '{"sub":"$owner2","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"$owner2","role":"authenticated","aal":"aal2"}', true);
 select private.member_role_locked('$ws');
 select pg_sleep(2);
 commit;
@@ -426,7 +426,7 @@ matrix_fixture
 rr=$(psql "$db" -X -tA 2>&1 <<SQL || true
 begin isolation level repeatable read;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"$owner","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"$owner","role":"authenticated","aal":"aal2"}', true);
 select * from public.add_file('$proj', 'rr.txt', 1, 'text/plain');
 rollback;
 SQL

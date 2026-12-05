@@ -19,7 +19,7 @@ select ok(not has_function_privilege('anon', 'public.is_instance_admin()', 'exec
 -- 3. No admin set yet: false, not null, for a signed-in user.
 update private.instance set admin_user_id = null;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000006a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000006a","role":"authenticated","aal":"aal2"}', true);
 select is(public.is_instance_admin(), false, 'with no admin set, nobody is the admin');
 reset role;
 
@@ -28,7 +28,7 @@ set local role authenticated;
 
 -- 4-6. The admin, another user, and a JWT with no sub.
 select is(public.is_instance_admin(), true, 'the admin is told they are the admin');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000006b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000006b","role":"authenticated","aal":"aal2"}', true);
 select is(public.is_instance_admin(), false, 'another user is told they are not the admin');
 select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 select is(public.is_instance_admin(), false, 'a JWT with no sub is not the admin');
