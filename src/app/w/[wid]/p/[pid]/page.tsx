@@ -8,7 +8,7 @@ import { type FileState, fileStatus } from "@/lib/files";
 import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { fileDownload, isUuid, projectPage, workspacePage } from "@/lib/workspaces";
-import { uploadFile } from "../../../actions";
+import { deleteFile, uploadFile } from "../../../actions";
 import { projectForms as forms } from "./forms";
 
 export const metadata: Metadata = { title: "Project · Porchlet" };
@@ -20,12 +20,15 @@ type FileRow = {
   size_bytes: number;
   state: FileState;
   created_at: string;
+  uploaded_by: string;
 };
 
 // One project: its files, and the upload form while it is active (issue #60, ADR 0036). Everything
 // comes through RLS as the signed-in member (ADR 0004): a project of a workspace they aren't in
 // looks the same as one that doesn't exist, a 404 (threat model T1). Owners' files are
-// deliverables, clients' are uploads; every member of the workspace sees and downloads both.
+// deliverables, clients' are uploads; every member of the workspace sees and downloads both. The
+// owner, and the uploader for their own files, get a Delete button (issue #62), archived projects
+// too; start_delete decides again, so the button is only a hint.
 export default async function ProjectPage({ params, searchParams }: PageProps<"/w/[wid]/p/[pid]">) {
   const { wid, pid } = await params;
   if (!isUuid(wid) || !isUuid(pid)) notFound();
@@ -33,18 +36,24 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const supabase = await createClient();
   const { data: auth } = await supabase.auth.getClaims();
   if (!auth?.claims?.sub) redirect(`/login?${new URLSearchParams({ next: page })}`);
+  const uid = auth.claims.sub;
   const query = await searchParams;
 
-  const [workspace, project, list] = await Promise.all([
+  const [workspace, membership, project, list] = await Promise.all([
     supabase.from("workspaces").select("id, name").eq("id", wid).maybeSingle(),
+    supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
     supabase.from("projects").select("id, name, status").eq("id", pid).eq("workspace_id", wid).maybeSingle(),
     loadFiles(supabase, wid, pid),
   ]);
-  const loadError = workspace.error ?? project.error;
+  const loadError = workspace.error ?? membership.error ?? project.error;
   if (loadError) throw new Error(`project page failed: code=${loadError.code}`);
-  if (!workspace.data || !project.data) notFound();
+  if (!workspace.data || !membership.data || !project.data) notFound();
   const active = project.data.status === "active";
-  const answers = pageAnswers(query, active ? [forms.upload] : []);
+  const owner = membership.data.role === "owner";
+  const deletable = list.filter((f) => owner || f.uploaded_by === uid);
+  // A message for a file that is gone (just deleted) shows at the top (ADR 0025).
+  const answers = pageAnswers(query, [...(active ? [forms.upload] : []), ...deletable.map((f) => forms.file(f.id))]);
+  const canDelete = new Set(deletable.map((f) => f.id));
 
   return (
     <main className="narrow">
@@ -71,6 +80,13 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
               ) : (
                 <> · {f.status}</>
               )}
+              {canDelete.has(f.id) ? (
+                <AuthForm action={deleteFile} initialState={answers.form(forms.file(f.id))} submitLabel="Delete">
+                  <input type="hidden" name="workspace_id" value={wid} />
+                  <input type="hidden" name="project_id" value={pid} />
+                  <input type="hidden" name="file_id" value={f.id} />
+                </AuthForm>
+              ) : null}
             </li>
           ))}
         </ul>
@@ -103,7 +119,7 @@ async function loadFiles(
 ): Promise<(FileRow & { status: string | null })[]> {
   const { data, error } = await supabase
     .from("files")
-    .select("id, name, kind, size_bytes, state, created_at")
+    .select("id, name, kind, size_bytes, state, created_at, uploaded_by")
     .eq("project_id", projectId)
     .eq("workspace_id", workspaceId)
     .order("created_at")

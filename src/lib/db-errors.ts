@@ -26,6 +26,10 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   file_too_large: "file-too-large",
   quota_exceeded: "file-quota-full",
   upload_rate_limited: "upload-rate-limited",
+  // start_delete's and finish_delete's (issue #62). The last two leave the row deleting, shown as
+  // "file missing"; deleting again resumes.
+  upload_in_progress: "upload-in-progress",
+  delete_incomplete: "file-delete-failed",
 };
 
 // Check constraints whose refusal is the form's input, by constraint name (issue #79, ADR 0046):

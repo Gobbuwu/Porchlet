@@ -8,7 +8,7 @@ import { field, type FormAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, NEW_INVITE_MAX_AGE, newInviteCookieName, siteOrigin } from "@/lib/invites";
 import { hardenCookie } from "@/lib/supabase/config";
-import { sendInviteEmail, storeFile } from "@/lib/supabase/admin";
+import { removeFile, sendInviteEmail, storeFile } from "@/lib/supabase/admin";
 import { isUuid, nameProblem, projectPage, workspacePage } from "@/lib/workspaces";
 import { type Refusal, refuse, runWorkspaceAction, type Supabase } from "@/lib/workspace-action";
 import { workspaceForms } from "./[wid]/forms";
@@ -280,6 +280,36 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
         return failed();
       }
       return { notice: "file-uploaded" };
+    },
+  });
+}
+
+// The uploader (while a member) or an owner deletes a file (issue #62, ADR 0036 decision 5):
+// start_delete, as the signed-in member, decides and moves the row to deleting, returning its
+// object_path; only then does the secret key remove the object, at that path and nowhere else;
+// finish_delete, again as the member, deletes the row once no object is there. A failure after
+// start_delete leaves the row deleting: it shows "file missing", and deleting again resumes.
+export async function deleteFile(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "file delete",
+    ids: { workspace_id: isUuid, project_id: isUuid, file_id: isUuid },
+    page: ({ workspace_id, project_id }) => projectPage(workspace_id, project_id),
+    form: ({ file_id }) => projectForms.file(file_id),
+    call: ({ supabase, ids }) => supabase.rpc("start_delete", { p_file_id: ids.file_id }),
+    returns: "value",
+    done: async (objectPath, { supabase, ids }) => {
+      const failed = () => {
+        // The row is deleting now, so the list changed although the delete didn't finish.
+        refresh();
+        return refuse("file-delete-failed");
+      };
+      if (typeof objectPath !== "string" || !(await removeFile(objectPath))) return failed();
+      const { error } = await supabase.rpc("finish_delete", { p_file_id: ids.file_id });
+      if (error) {
+        console.warn(`file delete finish failed: code=${error.code} message=${error.message}`);
+        return failed();
+      }
+      return { notice: "file-deleted" };
     },
   });
 }
