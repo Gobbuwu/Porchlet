@@ -1,6 +1,9 @@
 // M3 issue #65: upload and download timings on a hosted deployment (docs/milestones/M3.md). Run with
 //   M3_BASE=https://<preview> M3_EMAIL=... M3_PASSWORD=... M3_WORKSPACE=<uuid> \
 //   node scripts/measure/hosted-upload.mjs
+// Optional: M3_BYPASS (a Vercel "Protection Bypass for Automation" secret, sent as a header so a
+// protected preview opens; keep it in the environment, never in a file), PW_CHROMIUM_PATH (a
+// Chromium or Chrome binary) or M3_CHANNEL=chrome (use the installed Google Chrome).
 // against a throwaway project only (porchlet-test). Signs in as the owner, uploads each size to the
 // workspace's "M3 project", downloads it back, and prints one JSON line per step: sizes, wall-clock
 // milliseconds, and whether the downloaded bytes hash the same as the uploaded ones.
@@ -16,8 +19,16 @@ const REPEATS = Number(process.env.M3_REPEATS ?? 3);
 const out = (o) => console.log(JSON.stringify(o));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
-const browser = await chromium.launch(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {});
-const page = await (await browser.newContext({ baseURL: M3_BASE })).newPage();
+const launch = process.env.PW_CHROMIUM_PATH
+  ? { executablePath: process.env.PW_CHROMIUM_PATH }
+  : process.env.M3_CHANNEL
+    ? { channel: process.env.M3_CHANNEL }
+    : {};
+const browser = await chromium.launch(launch);
+const extraHTTPHeaders = process.env.M3_BYPASS
+  ? { "x-vercel-protection-bypass": process.env.M3_BYPASS, "x-vercel-set-bypass-cookie": "true" }
+  : undefined;
+const page = await (await browser.newContext({ baseURL: M3_BASE, extraHTTPHeaders })).newPage();
 await page.goto("/login");
 await page.getByLabel("Email").fill(M3_EMAIL);
 await page.getByLabel("Password", { exact: true }).fill(M3_PASSWORD);
