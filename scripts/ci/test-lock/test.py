@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests for the test lock gate (ADR 0048). Run: python3 -I scripts/ci/test-lock/test.py
+"""Tests for the test lock gate (ADR 0049). Run: python3 -I scripts/ci/test-lock/test.py
 (locked: merged as scripts/ci/locked/test-lock/test.py before gate.py, moved there unchanged).
 
 Each case builds a temporary repository: main with a locked test, an app file and a live test,
