@@ -108,7 +108,15 @@ def run(args):
                 f.write(text.replace(c["plant"], c["with"]))
             # A change that stops the migrations applying is caught by the migrations themselves.
             how = "migration"
-            if reset():
+            applied = reset()
+            if not applied:
+                # Caught only if the unchanged migrations still apply: a stack that is down must
+                # fail the job, not score every case as caught.
+                with open(path, "w") as f:
+                    f.write(text)
+                if not reset():
+                    raise SystemExit(f"{c['id']}: supabase db reset fails on the unchanged migrations too (stack problem, not a caught plant)")
+            if applied:
                 how = "tests"
                 if run_tests(c["kind"]):
                     survivors.append(c["id"])
