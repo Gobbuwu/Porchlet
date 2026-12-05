@@ -22,6 +22,7 @@ token() { curl -sS -X POST "$api/auth/v1/token?grant_type=$1" -H "apikey: $key" 
 user_id=$(curl -sS -X POST "$api/auth/v1/admin/users" -H "apikey: $secret" -H "Authorization: Bearer $secret" \
   -H 'content-type: application/json' \
   -d "$(jq -n --arg e "$email" --arg p "$password" '{email: $e, password: $p, email_confirm: true}')" | jq -er '.id')
+# shellcheck disable=SC2317,SC2329 # run by the EXIT trap below
 cleanup() { curl -sS -o /dev/null -X DELETE "$api/auth/v1/admin/users/$user_id" -H "apikey: $secret" -H "Authorization: Bearer $secret"; }
 trap cleanup EXIT
 

@@ -90,6 +90,18 @@ jobs:
         run: |
           test "$(git rev-list --parents -n 1 HEAD | wc -w)" = 3 || { echo "HEAD is not a merge commit"; exit 1; }
           python3 -I scripts/ci/migration-gate/gate.py --base HEAD^1
+      # shellcheck is on the ubuntu-24.04 runner image. Every script under scripts/ (bug class 11:
+      # scripts that failed open); a disable needs a reason on the same line.
+      - name: shellcheck (scripts/**/*.sh)
+        if: ${{ !cancelled() }}
+        run: git ls-files -z 'scripts/*.sh' | xargs -0 shellcheck
+      # Each gate script has a self-test that feeds it a failing input (ADR 0049, issue #57). The
+      # ones that need Docker or the stack run in their own jobs (db, e2e).
+      - name: Gate self-tests
+        if: ${{ !cancelled() }}
+        run: |
+          for t in scripts/ci/test-*.sh; do echo "== $t"; "$t"; done
+          python3 -I scripts/ci/shell-gates/test_shell_gates.py
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: python3 -I scripts/ci/test-lock/test.py
@@ -170,6 +182,9 @@ jobs:
       - name: Count cross-check
         if: ${{ !cancelled() }}
         run: scripts/ci/db-count-check.sh pgtap.log
+      - name: Self-test the count cross-check with the database (its passing and uncovered-table cases)
+        if: ${{ !cancelled() }}
+        run: scripts/ci/test-db-count-check.sh
       - name: Locked pgTAP tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh db
