@@ -15,7 +15,7 @@ export DB_URL=${DB_URL:-postgresql://postgres:postgres@127.0.0.1:24322/postgres}
 dead=postgresql://postgres:postgres@127.0.0.1:1/postgres
 
 files=$(find supabase/tests/database -name '*.test.sql' | wc -l)
-tests=$(cat supabase/tests/database/*.test.sql | grep -oE 'select plan\([0-9]+\)' | grep -oE '[0-9]+' | paste -sd+ - | bc)
+tests=$(cat supabase/tests/database/*.test.sql | grep -oE 'select plan\([0-9]+\)' | grep -oE '[0-9]+' | awk '{ n += $1 } END { print n }')
 
 expect_fail() { # expect_fail <description> <log> <message that must appear> [db url]
   local out
