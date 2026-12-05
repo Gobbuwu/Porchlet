@@ -1,8 +1,9 @@
 import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileItem, fileRows, objectExists, openProject, secretKey, upload } from "./support/files";
-import { alertIn, supabaseEnv } from "./support/users";
+import { secretClient } from "./support/clients";
+import { fileItem, fileRows, objectExists, openProject, upload } from "./support/files";
+import { alertIn } from "./support/users";
 import { expect, test } from "./support/test";
 import { createProject, createWorkspace, logInAsAdmin, uniqueName } from "./support/workspaces";
 
@@ -40,15 +41,18 @@ async function withBucketLock<T>(fn: () => Promise<T>): Promise<T> {
 type Bucket = { public: boolean; file_size_limit: number | null; allowed_mime_types: string[] | null };
 
 async function bucketApi(method: "GET" | "PUT", body?: Bucket): Promise<Bucket> {
-  const { url } = supabaseEnv();
-  const key = secretKey();
-  const res = await fetch(`${url}/storage/v1/bucket/deliverables`, {
-    method,
-    headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  expect(res.status, `${method} bucket: ${await res.clone().text()}`).toBe(200);
-  return (await res.json()) as Bucket;
+  const storage = secretClient().storage;
+  if (method === "PUT") {
+    const put = await storage.updateBucket("deliverables", {
+      public: body!.public,
+      fileSizeLimit: body!.file_size_limit,
+      allowedMimeTypes: body!.allowed_mime_types,
+    });
+    expect(put.error, "PUT bucket").toBeNull();
+  }
+  const got = await storage.getBucket("deliverables");
+  expect(got.error, "GET bucket").toBeNull();
+  return got.data as unknown as Bucket;
 }
 
 test("a store that fails leaves the row storing with no object, and the file is never served", async ({ page, context }) => {
