@@ -47,6 +47,8 @@ scan() { # name, then siegekit scan arguments
 
 npm ci --no-audit --no-fund >/dev/null 2>"$OUT/npm.log"
 npx supabase start -x realtime,imgproxy,postgres-meta,studio,edge-runtime,logflare,vector,supavisor >/dev/null
+# A stack left from an earlier run lacks the newer migrations: rebuild the LOCAL database.
+[ "$mode" != prepare ] || npx supabase db reset --local >/dev/null 2>"$OUT/reset.log"
 status=$(npx supabase status -o json)
 local_url=$(jq -er '.API_URL' <<<"$status")
 grep -Eq '^http://(127\.0\.0\.1|localhost):' <<<"$local_url" || { echo "not a local stack" >&2; exit 1; }
