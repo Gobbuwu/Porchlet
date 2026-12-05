@@ -81,6 +81,11 @@ if [ "$mode" = prepare ]; then
   exit 0
 fi
 
+# trivy needs an image download: SiegeKit asks here if it is not installed yet.
+clean=$(mktemp -d); git clone -q . "$clean/porchlet"
+scan trivy --only trivy "$clean/porchlet"
+rm -rf "$clean"
+
 echo "== local: storage-write"
 SIEGEKIT_SUPABASE_KEY="$local_key" scan storage-local --only storage-write --storage-url "$local_url" --source . http://127.0.0.1:3000/
 
