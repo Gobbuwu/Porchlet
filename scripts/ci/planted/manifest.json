@@ -1,0 +1,348 @@
+{
+ "cases": [
+  {
+   "id": "raise-create-invitation-invitation-pending",
+   "control": "raise-create-invitation-invitation-pending",
+   "kind": "raise",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "raise exception 'invitation_pending' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-create-invitation-workspace-invitation-limit",
+   "control": "raise-create-invitation-workspace-invitation-limit",
+   "kind": "raise",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "raise exception 'workspace_invitation_limit' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-create-invitation-hourly-invitation-limit",
+   "control": "raise-create-invitation-hourly-invitation-limit",
+   "kind": "raise",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "raise exception 'hourly_invitation_limit' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-create-invitation-invalid-email",
+   "control": "raise-create-invitation-invalid-email",
+   "kind": "raise",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "raise exception 'invalid_email' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-create-invitation-already-member",
+   "control": "raise-create-invitation-already-member",
+   "kind": "raise",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "raise exception 'already_member' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-accept-invitation-invitation-used",
+   "control": "raise-accept-invitation-invitation-used",
+   "kind": "raise",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "raise exception 'invitation_used' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-accept-invitation-invitation-expired",
+   "control": "raise-accept-invitation-invitation-expired",
+   "kind": "raise",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "raise exception 'invitation_expired' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-accept-invitation-invitation-wrong-account",
+   "control": "raise-accept-invitation-invitation-wrong-account",
+   "kind": "raise",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "raise exception 'invitation_wrong_account' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-accept-invitation-email-not-confirmed",
+   "control": "raise-accept-invitation-email-not-confirmed",
+   "kind": "raise",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "raise exception 'email_not_confirmed' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-add-file-project-archived",
+   "control": "raise-add-file-project-archived",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "raise exception 'project_archived' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-add-file-type-not-allowed",
+   "control": "raise-add-file-type-not-allowed",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "raise exception 'type_not_allowed' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-add-file-file-too-large",
+   "control": "raise-add-file-file-too-large",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "raise exception 'file_too_large' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-add-file-quota-exceeded",
+   "control": "raise-add-file-quota-exceeded",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "raise exception 'quota_exceeded' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-add-file-upload-rate-limited",
+   "control": "raise-add-file-upload-rate-limited",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "raise exception 'upload_rate_limited' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-finish-upload-upload-not-storing",
+   "control": "raise-finish-upload-upload-not-storing",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "raise exception 'upload_not_storing' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-finish-upload-upload-incomplete",
+   "control": "raise-finish-upload-upload-incomplete",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "raise exception 'upload_incomplete' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-start-delete-upload-in-progress",
+   "control": "raise-start-delete-upload-in-progress",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202030000_file_deletes.sql",
+   "plant": "raise exception 'upload_in_progress' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-finish-delete-delete-incomplete",
+   "control": "raise-finish-delete-delete-incomplete",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202030000_file_deletes.sql",
+   "plant": "raise exception 'delete_incomplete' using errcode = 'P0001';",
+   "with": "null;"
+  },
+  {
+   "id": "raise-start-delete-owner-or-uploader",
+   "control": "raise-start-delete-owner-or-uploader",
+   "kind": "raise",
+   "file": "supabase/migrations/20261202030000_file_deletes.sql",
+   "plant": "(v_role <> 'owner' and v_file.uploaded_by <> v_uid)",
+   "with": "false"
+  },
+  {
+   "id": "constraint-files-name-text",
+   "control": "constraint-files-name-text",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "constraint files_name_text check (private.valid_text(name, 1, 255, false))",
+   "with": "constraint files_name_text check (true)"
+  },
+  {
+   "id": "constraint-files-content-type-text",
+   "control": "constraint-files-content-type-text",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "constraint files_content_type_text check (private.valid_text(content_type, 1, 255, false))",
+   "with": "constraint files_content_type_text check (true)"
+  },
+  {
+   "id": "constraint-files-content-type-ascii",
+   "control": "constraint-files-content-type-ascii",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "check (content_type ~ '^[!-~]+$')",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-files-size-bytes",
+   "control": "constraint-files-size-bytes",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "check (size_bytes >= 0)",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-files-state",
+   "control": "constraint-files-state",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "check (state in ('storing', 'stored', 'deleting'))",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-workspaces-name-length",
+   "control": "constraint-workspaces-name-length",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "check (char_length(name) between 1 and 80)",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-projects-name-length",
+   "control": "constraint-projects-name-length",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "check (char_length(name) between 1 and 120)",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-workspace-members-role",
+   "control": "constraint-workspace-members-role",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "check (role in ('owner', 'client'))",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-projects-status",
+   "control": "constraint-projects-status",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "check (status in ('active', 'archived'))",
+   "with": "check (true)"
+  },
+  {
+   "id": "constraint-invitations-email-lower",
+   "control": "constraint-invitations-email-lower",
+   "kind": "constraint",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "check (email = lower(email) and char_length(email) between 3 and 254)",
+   "with": "check (true)"
+  },
+  {
+   "id": "policy-workspaces-update-owner-using",
+   "control": "policy-workspaces-update-owner-using",
+   "kind": "policy",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "for update to authenticated\n  using (id in (select private.owner_workspace_ids()))\n  with check (id in (select private.owner_workspace_ids()));\n\ncreate policy workspace_members_select_member",
+   "with": "for update to authenticated\n  using (true)\n  with check (id in (select private.owner_workspace_ids()));\n\ncreate policy workspace_members_select_member"
+  },
+  {
+   "id": "policy-workspace-members-delete-not-self",
+   "control": "policy-workspace-members-delete-not-self",
+   "kind": "policy",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "and user_id <> (select auth.uid())",
+   "with": ""
+  },
+  {
+   "id": "policy-projects-insert-owner",
+   "control": "policy-projects-insert-owner",
+   "kind": "policy",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "create policy projects_insert_owner on public.projects\n  for insert to authenticated\n  with check (workspace_id in (select private.owner_workspace_ids()))",
+   "with": "create policy projects_insert_owner on public.projects\n  for insert to authenticated\n  with check (true)"
+  },
+  {
+   "id": "policy-projects-delete-owner",
+   "control": "policy-projects-delete-owner",
+   "kind": "policy",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "create policy projects_delete_owner on public.projects\n  for delete to authenticated\n  using (workspace_id in (select private.owner_workspace_ids()))",
+   "with": "create policy projects_delete_owner on public.projects\n  for delete to authenticated\n  using (true)"
+  },
+  {
+   "id": "policy-projects-select-member",
+   "control": "policy-projects-select-member",
+   "kind": "policy",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "create policy projects_select_member on public.projects\n  for select to authenticated\n  using (workspace_id in (select private.member_workspace_ids()))",
+   "with": "create policy projects_select_member on public.projects\n  for select to authenticated\n  using (true)"
+  },
+  {
+   "id": "policy-invitations-select-owner",
+   "control": "policy-invitations-select-owner",
+   "kind": "policy",
+   "file": "supabase/migrations/20261125010000_workspaces.sql",
+   "plant": "create policy invitations_select_owner on public.invitations\n  for select to authenticated\n  using (workspace_id in (select private.owner_workspace_ids()))",
+   "with": "create policy invitations_select_owner on public.invitations\n  for select to authenticated\n  using (true)"
+  },
+  {
+   "id": "policy-files-select-member",
+   "control": "policy-files-select-member",
+   "kind": "policy",
+   "file": "supabase/migrations/20261202010000_files.sql",
+   "plant": "create policy files_select_member on public.files\n  for select to authenticated\n  using (workspace_id in (select private.member_workspace_ids()))",
+   "with": "create policy files_select_member on public.files\n  for select to authenticated\n  using (true)"
+  },
+  {
+   "id": "lock-add-file-workspace",
+   "control": "lock-add-file-workspace",
+   "kind": "lock",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "perform 1 from public.workspaces w where w.id = v_workspace_id for no key update;",
+   "with": "perform 1;"
+  },
+  {
+   "id": "lock-add-file-account-uploads",
+   "control": "lock-add-file-account-uploads",
+   "kind": "lock",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "perform pg_advisory_xact_lock(hashtextextended('porchlet.file_uploads:' || v_uid::text, 0));",
+   "with": "perform 1;"
+  },
+  {
+   "id": "lock-add-file-project",
+   "control": "lock-add-file-project",
+   "kind": "lock",
+   "file": "supabase/migrations/20261202020000_upload_limits.sql",
+   "plant": "and p.workspace_id = v_workspace_id\n     for share;",
+   "with": "and p.workspace_id = v_workspace_id;"
+  },
+  {
+   "id": "lock-create-invitation-workspace",
+   "control": "lock-create-invitation-workspace",
+   "kind": "lock",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "perform 1 from public.workspaces w where w.id = p_workspace_id for no key update;",
+   "with": "perform 1;"
+  },
+  {
+   "id": "lock-create-invitation-account-sends",
+   "control": "lock-create-invitation-account-sends",
+   "kind": "lock",
+   "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+   "plant": "perform pg_advisory_xact_lock(hashtextextended('porchlet.invitation_sends:' || v_uid::text, 0));",
+   "with": "perform 1;"
+  },
+  {
+   "id": "lock-start-delete-file-row",
+   "control": "lock-start-delete-file-row",
+   "kind": "lock",
+   "file": "supabase/migrations/20261202030000_file_deletes.sql",
+   "plant": "where f.id = p_file_id and f.workspace_id = v_workspace_id\n     for update;",
+   "with": "where f.id = p_file_id and f.workspace_id = v_workspace_id;"
+  },
+  {
+   "id": "lock-finish-delete-file-row",
+   "control": "lock-finish-delete-file-row",
+   "kind": "lock",
+   "file": "supabase/migrations/20261202030000_file_deletes.sql",
+   "plant": "where f.id = p_file_id\n     for update;",
+   "with": "where f.id = p_file_id;"
+  }
+ ]
+}

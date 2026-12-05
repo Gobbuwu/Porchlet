@@ -1,0 +1,70 @@
+# Planted-case (mutation) job (issue #55, ADR 0049). Each case in scripts/ci/planted/manifest.json
+# plants one wrong change in one migration (a policy clause, raise, lock or constraint removed or
+# weakened); the database tests must then fail. A case no test catches fails the job.
+# Nightly on main runs every case; a pull request that changes migrations runs the cases for the
+# migrations it changes. It uses no secrets and only reads the repository.
+name: Planted cases
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  pull_request:
+    paths:
+      - "supabase/migrations/**"
+      - "scripts/ci/planted/**"
+      - ".github/workflows/planted.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: planted-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  planted:
+    name: Planted cases
+    runs-on: ubuntu-24.04
+    # Measured runtime is recorded in docs/milestones/M3.md; every case resets the database and runs
+    # the suite once.
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - run: npm ci
+      - name: Check the manifest (each plant occurs once)
+        run: python3 -I scripts/ci/planted/planted.py check --manifest scripts/ci/planted/manifest.json
+      - name: Start the local database
+        run: npx supabase db start
+      - name: Run the cases
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$EVENT" = pull_request ]; then
+            # Only the cases for the migrations this pull request changes (a change to the runner or
+            # the manifest runs them all).
+            changed=$(git diff --name-only "$BASE_SHA"...HEAD -- supabase/migrations | paste -sd, -)
+            if git diff --name-only "$BASE_SHA"...HEAD -- scripts/ci/planted .github/workflows/planted.yml | grep -q .; then
+              changed=""
+            else
+              args+=(--changed "$changed")
+              [ -n "$changed" ] || { echo "no migration changed"; exit 0; }
+            fi
+          fi
+          python3 -I scripts/ci/planted/planted.py run --manifest scripts/ci/planted/manifest.json \
+            --survivors survivors.json "${args[@]}" | tee planted.log
+      - name: Judge
+        if: ${{ !cancelled() }}
+        run: |
+          [ -f survivors.json ] || exit 0
+          python3 -I scripts/ci/planted/planted.py judge --manifest scripts/ci/planted/manifest.json --survivors survivors.json
