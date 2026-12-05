@@ -278,6 +278,21 @@ expect[$rpc,member-removal]="n/a: it runs inside an invitation delete, which the
 expect[$rpc,archive]=$no_project
 expect[$rpc,row-delete]="n/a: it runs on that row's delete; its account cleanup re-checks under the account's row lock (check 5)"
 
+# Rows for newer functions live beside the pgTAP files, so they can be locked before the code
+# (ADR 0049): each supabase/tests/race/*.sh sets caller, call, target, expect and holds entries as
+# above, may set SQL that the fixture runs after its own rows for that function's cases
+# (matrix_fixture_extra[$rpc], so other functions' cases stay as they were), and may
+# name functions of its own two-session checks, run after the numbered checks (extra_checks).
+# supabase/tests/locked/race/ holds locked rows; the code PR moves them here unchanged.
+declare -A matrix_fixture_extra   # SQL per function (rpc key), run after the fixture for its cases
+extra_checks=()
+current_rpc=none
+for f in "$(dirname "$0")"/../../supabase/tests/race/*.sh; do
+  [ -e "$f" ] || continue
+  # shellcheck source=/dev/null
+  . "$f"
+done
+
 matrix_fixture() {
   delete_rows
   sql "insert into auth.users (id, email, email_confirmed_at) values
@@ -289,6 +304,7 @@ matrix_fixture() {
        insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'race');
        insert into public.invitations (id, workspace_id, email, token_hash, invited_by)
          values ('$inv', '$ws', 'race-invitee@example.test', extensions.digest(decode('$mtok', 'hex'), 'sha256'), '$owner');" >/dev/null
+  if [ -n "${matrix_fixture_extra[$current_rpc]:-}" ]; then sql "${matrix_fixture_extra[$current_rpc]}" >/dev/null; fi
 }
 
 listed=$(printf '%s\n' "${!caller[@]}" | sort)
@@ -326,6 +342,7 @@ while read -r rpc; do
     fi
     if [ "$c" = row-delete ]; then change=${target[$rpc]:-}; else change=${conflict_sql[$c]//%caller%/${caller[$rpc]}}; fi
     [ -n "$change" ] || { check "matrix $rpc x $c" false "no row to delete is set"; continue; }
+    current_rpc=$rpc
     matrix_fixture
     waited=$(race "$owner" "with c as ($change returning 1) select 'changed=' || count(*) from c;" \
       "${caller[$rpc]}" "${call[$rpc]}" "$work/m1" "$work/m2")
@@ -342,6 +359,8 @@ done <<<"$listed"
 # its cascade reaches the membership. If the helper locked the membership first, the delete would
 # wait inside its cascade, at workspace_members, and a call that went on to insert a row
 # referencing the account or workspace would deadlock with it.
+current_rpc=none
+matrix_fixture   # the last matrix case may have left rows only its function needs (extra fixtures)
 for parent in auth.users public.workspaces; do
   matrix_fixture
   [ "$parent" = auth.users ] && victim=$owner2 || victim=$ws
@@ -413,5 +432,7 @@ SQL
 )
 check "add_file refuses repeatable read" \
   "$(grep -q 'add_file needs read committed, not repeatable read' <<<"$rr" && echo true)" "$rr"
+
+for extra_check in "${extra_checks[@]}"; do "$extra_check"; done
 
 exit "$fail"
