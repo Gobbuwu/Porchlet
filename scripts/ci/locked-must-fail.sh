@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# ADR 0048: a locked test is merged before the code that makes it pass, so on main every locked
-# test must fail. A locked test that passes can't fail, or its code is already there; either way
-# it is not a lock. Fails if any locked pgTAP file, or any test in a locked Playwright spec, passes,
-# or if a locked file didn't run at all.
+# ADR 0049: a locked test is merged before the code that makes it pass, so on main every locked
+# test must fail, and fail as a test, not as a crash. Fails if any locked gate self-test, pgTAP file
+# or Playwright test passes, is skipped, or errors instead of failing, or if a locked file didn't
+# run at all.
 # Usage: scripts/ci/locked-must-fail.sh scripts  (gate self-tests in scripts/ci/locked/*/test*.py)
 #        scripts/ci/locked-must-fail.sh db    (after `npx supabase db start`)
 #        scripts/ci/locked-must-fail.sh e2e   (after the E2E stack and `npm run build`; CI sets
@@ -16,29 +16,43 @@ case "${1:-}" in
     tests=(scripts/ci/locked/*/test*.py)
     if [ "${#tests[@]}" -eq 0 ]; then echo "no locked script tests"; exit 0; fi
     for t in "${tests[@]}"; do
-      if python3 -I "$t" >/dev/null 2>&1; then echo "FAIL: $t passes; a locked test must fail"; fail=1
+      out=$(python3 -I "$t" 2>&1) && rc=0 || rc=$?
+      # unittest ends a failed run with "FAILED (failures=N, errors=M)"; a crash on import or syntax
+      # ends with a traceback and no such line, which is not a test failing.
+      if [ "$rc" -eq 0 ]; then echo "FAIL: $t passes; a locked test must fail"; fail=1
+      elif ! grep -qE '^FAILED \((failures|errors)=' <<<"$out"; then echo "FAIL: $t crashed instead of failing a test"; echo "$out" | tail -5; fail=1
       else echo "ok   $t fails"; fi
     done
     ;;
   db)
     files=(supabase/tests/locked/*.test.sql)
-    if [ "${#files[@]}" -eq 0 ]; then echo "no locked pgTAP files"; exit 0; fi
+    race=(supabase/tests/locked/race/*.sh)
+    # Locked race rows can't be run before their function exists (the matrix fails on any unknown
+    # function anyway); at least they must parse, so a typo can't hide in a lock.
+    for r in "${race[@]}"; do
+      if bash -n "$r"; then echo "ok   $r parses"; else echo "FAIL: $r has a syntax error"; fail=1; fi
+    done
+    if [ "${#files[@]}" -eq 0 ]; then echo "no locked pgTAP files"; exit "$fail"; fi
     log=$(mktemp)
-    npx supabase test db "${files[@]}" >"$log" 2>&1 || true
+    npx supabase test db "${files[@]}" 2>&1 | sed -e 's/\r//g' -e $'s/\x1b\\[[0-9;]*m//g' >"$log" || true
     for f in "${files[@]}"; do
       name=$(basename "$f")
-      if ! grep -qE "/${name//./\\.} \.+" "$log"; then
+      line=$(grep -E "/${name//./\\.} \.+" "$log" || true)
+      if [ -z "$line" ]; then
         echo "FAIL: $f did not run"; fail=1
-      elif grep -qE "/${name//./\\.} \.+ ok$" "$log"; then
+      elif grep -qE " \.+ ok *$" <<<"$line"; then
         echo "FAIL: $f passes; a locked test must fail until its code lands"; fail=1
+      elif ! grep -qE "Failed [0-9]+/[0-9]+ subtests|^not ok |Result: FAIL" <<<"$line"$'\n'"$(grep -A3 -F "$name" "$log")"; then
+        echo "FAIL: $f errored instead of failing a test (no 'not ok' or 'Failed N/M subtests' near it)"; fail=1
       else
         echo "ok   $f fails"
       fi
     done
     [ "$fail" -eq 0 ] || cat "$log"
+    rm -f "$log"
     ;;
   e2e)
-    specs=(e2e/locked/*.spec.ts)
+    mapfile -t specs < <(find e2e/locked -name '*.spec.ts' | sort)
     if [ "${#specs[@]}" -eq 0 ]; then echo "no locked Playwright specs"; exit 0; fi
     json=$(mktemp)
     # shellcheck disable=SC2086 # PW_RUN is a command prefix, split on purpose
@@ -51,24 +65,29 @@ def walk(suite):
     for spec in suite.get("specs", []):
         for t in spec.get("tests", []):
             status = [r.get("status") for r in t.get("results", [])]
-            seen.setdefault(spec["file"], []).append((spec["title"], status))
+            seen.setdefault(spec["file"], []).append((spec["title"], t.get("status"), status))
     for s in suite.get("suites", []):
         walk(s)
 for s in report.get("suites", []):
     walk(s)
-for path in sys.argv[2:]:
-    name = os.path.basename(path)
-    tests = seen.get(name, [])
+expected = {os.path.relpath(p, "e2e/locked") for p in sys.argv[2:]}
+for extra in sorted(set(seen) - expected):
+    bad.append("FAIL: the run reported %s, which is not a locked spec on disk" % extra)
+for path in sorted(expected):
+    tests = seen.get(path, [])
     if not tests:
-        bad.append("FAIL: %s ran no tests" % path)
-    for title, status in tests:
-        if "passed" in status or not status:
-            bad.append("FAIL: %s: '%s' %s; a locked test must fail" % (path, title, status or "did not run"))
+        bad.append("FAIL: e2e/locked/%s ran no tests" % path)
+    for title, outcome, status in tests:
+        # Only a real failure counts: the final attempt "failed" or "timedOut". A skipped or
+        # interrupted test, or one that passed, can't lock anything.
+        if not status or status[-1] not in ("failed", "timedOut"):
+            bad.append("FAIL: e2e/locked/%s: '%s' is %s; a locked test must fail" % (path, title, status[-1] if status else "not run"))
         else:
-            print("ok   %s: '%s' %s" % (path, title, status[-1]))
+            print("ok   e2e/locked/%s: '%s' %s" % (path, title, status[-1]))
 print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
+    rm -f "$json"
     ;;
   *) echo "usage: $0 scripts|db|e2e" >&2; exit 2 ;;
 esac

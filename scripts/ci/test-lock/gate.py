@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Test lock gate (ADR 0048, docs/process.md): tests are written, reviewed and merged before the
+"""Test lock gate (ADR 0049, docs/process.md): tests are written, reviewed and merged before the
 code that makes them pass, and that code can't change them. CI runs it in the Lint job on pull
 requests, against the merge commit's main parent:
 
@@ -14,8 +14,9 @@ Each changed path between the merge base of base and head, and head, is one of:
   code   anything else (app code, migrations, gate scripts, CI workflows, package files)
 
 A PR that changes no code may change tests freely: that is how tests are written and locked. A PR
-that changes code may touch tests in one way only: move a locked test, byte for byte, out of its
-locked/ folder (git mv supabase/tests/locked/X supabase/tests/database/X). Anything else is:
+that changes code may touch tests in one way only: move a locked test, byte for byte, to its one live
+path (supabase/tests/locked/X -> supabase/tests/database/X, supabase/tests/locked/race/X ->
+supabase/tests/race/X, e2e/locked/X -> e2e/X, scripts/ci/locked/T/X -> scripts/ci/T/X). Anything else is:
   test-with-code  a test added, edited or deleted in a PR that also changes code
   locked-edited   a locked test moved out with other content than it had on main
 The owner's label `test-change-approved` passes --allow-test-change, which reports the findings
@@ -44,6 +45,15 @@ def locked(path):
     return kind(path) == "test" and "/locked/" in "/" + path
 
 
+def live_path(path):
+    """Where a locked test goes when it moves: the one place docs/process.md names for it."""
+    if path.startswith("supabase/tests/locked/race/"):
+        return path.replace("supabase/tests/locked/race/", "supabase/tests/race/", 1)
+    if path.startswith("supabase/tests/locked/"):
+        return path.replace("supabase/tests/locked/", "supabase/tests/database/", 1)
+    return path.replace("/locked/", "/", 1)  # e2e/locked/X -> e2e/X; scripts/ci/locked/T/X -> scripts/ci/T/X
+
+
 def git(*args):
     r = subprocess.run(("git",) + args, capture_output=True, text=True)
     if r.returncode != 0:
@@ -70,8 +80,8 @@ def findings(base, head):
     added = {p: blob(head, p) for s, p in pairs if s == "A" and kind(p) == "test" and not locked(p)}
     moved_from, moved_to = set(), set()
     for src, b in deleted.items():
-        dst = next((p for p, ab in added.items() if ab == b and p not in moved_to), None)
-        if dst:
+        dst = live_path(src)
+        if dst in added and added[dst] == b and dst not in moved_to:
             moved_from.add(src)
             moved_to.add(dst)
     out = []
