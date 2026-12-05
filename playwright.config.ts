@@ -7,7 +7,7 @@ const chromiumPath = process.env.PW_CHROMIUM_PATH;
 
 export default defineConfig({
   testDir: "./e2e",
-  // Locked tests (ADR 0048) run only under playwright.locked.config.ts, where each must fail.
+  // Locked tests (ADR 0049) run only under playwright.locked.config.ts, where each must fail.
   testIgnore: "**/locked/**",
   forbidOnly: !!process.env.CI,
   retries: 0,
