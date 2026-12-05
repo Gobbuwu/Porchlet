@@ -2,4 +2,5 @@
 export const projectForms = {
   upload: "upload",
   file: (fileId: string) => `file-${fileId}`,
+  approval: (fileId: string) => `approval-${fileId}`,
 } as const;

@@ -83,7 +83,14 @@ export const MESSAGES = {
   "file-deleted": "File deleted.",
   "file-delete-failed": "The file couldn't be deleted. Try again.",
   "upload-in-progress": "This file is still uploading. It can be deleted 15 minutes after it was added.",
-  "project-is-archived": "This project is archived, so no files can be added to it.",
+  // Approvals (issue #63, spec #48 D6).
+  "decision-saved": "Decision saved.",
+  "decision-invalid": "Choose Approve or Request changes.",
+  "not-a-deliverable": "Only the owner's deliverables can be approved.",
+  "file-not-ready": "This file isn't ready to be approved. Reload the page and try again.",
+  "approval-comment-invalid":
+    "The comment can be up to 2000 characters, without hidden or control characters.",
+  "project-is-archived": "This project is archived, so its files can no longer be added or decided on.",
 } as const;
 
 export type MessageCode = keyof typeof MESSAGES;

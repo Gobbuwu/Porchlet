@@ -314,6 +314,28 @@ export async function deleteFile(_state: FormAnswer, formData: FormData): Promis
   });
 }
 
+// A client approves a deliverable or asks for changes (issue #63, spec #48 D6): set_approval, as
+// the signed-in member, decides everything (clients of the file's workspace only, stored
+// deliverables of active projects only, one current decision per client per file, the comment
+// under the text rule) and refuses with a key the mapping turns into the form's message. The
+// browser sends a textarea's line breaks as CRLF; they are stored as LF.
+export async function setApproval(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "approval",
+    ids: { workspace_id: isUuid, project_id: isUuid, file_id: isUuid },
+    page: ({ workspace_id, project_id }) => projectPage(workspace_id, project_id),
+    form: ({ file_id }) => projectForms.approval(file_id),
+    input: (fd) => {
+      const comment = field(fd, "comment").replace(/\r\n/g, "\n");
+      return { decision: field(fd, "decision"), comment: comment === "" ? null : comment };
+    },
+    call: ({ supabase, ids }, input) =>
+      supabase.rpc("set_approval", { p_file_id: ids.file_id, p_decision: input.decision, p_comment: input.comment }),
+    returns: "nothing",
+    done: () => ({ notice: "decision-saved" }),
+  });
+}
+
 // The type the browser declared, or application/octet-stream when it couldn't tell (an empty type:
 // no extension, or one it doesn't know). add_file compares it exactly with ADR 0034's list, which
 // refuses application/octet-stream. A browser takes a file's type from the operating system, and

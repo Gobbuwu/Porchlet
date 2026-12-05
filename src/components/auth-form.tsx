@@ -9,6 +9,9 @@ type Props = {
   /** The form's answer from the URL: pageAnswers(searchParams, ...).form(key). */
   initialState?: FormAnswer;
   submitLabel: string;
+  /** Several submit buttons in place of the one (an approve / request changes form): each posts
+   * its `name` and `value`, and works as a native post too. `submitLabel` is then unused. */
+  choices?: { label: string; name: string; value: string }[];
   /** Show the email field first, keeping what was typed after a failed attempt. */
   withEmail?: boolean;
   children?: ReactNode;
@@ -36,6 +39,7 @@ function ActionForm({
   action,
   initialState = {},
   submitLabel,
+  choices,
   withEmail = false,
   children,
 }: Props) {
@@ -54,9 +58,19 @@ function ActionForm({
           {state.notice}
         </p>
       ) : null}
-      <button type="submit" disabled={pending}>
-        {submitLabel}
-      </button>
+      {choices ? (
+        <div className="actions">
+          {choices.map((c) => (
+            <button key={c.value} type="submit" name={c.name} value={c.value} disabled={pending}>
+              {c.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <button type="submit" disabled={pending}>
+          {submitLabel}
+        </button>
+      )}
     </form>
   );
 }

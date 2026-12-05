@@ -8,7 +8,7 @@ import { type FileState, fileStatus } from "@/lib/files";
 import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { fileDownload, isUuid, projectPage, workspacePage } from "@/lib/workspaces";
-import { deleteFile, uploadFile } from "../../../actions";
+import { deleteFile, setApproval, uploadFile } from "../../../actions";
 import { projectForms as forms } from "./forms";
 
 export const metadata: Metadata = { title: "Project · Porchlet" };
@@ -23,12 +23,24 @@ type FileRow = {
   uploaded_by: string;
 };
 
+type Decision = {
+  file_id: string;
+  client_id: string;
+  decision: "approved" | "changes_requested";
+  comment: string | null;
+};
+
+const DECISION_LABEL = { approved: "Approved", changes_requested: "Changes requested" } as const;
+
 // One project: its files, and the upload form while it is active (issue #60, ADR 0036). Everything
 // comes through RLS as the signed-in member (ADR 0004): a project of a workspace they aren't in
 // looks the same as one that doesn't exist, a 404 (threat model T1). Owners' files are
 // deliverables, clients' are uploads; every member of the workspace sees and downloads both. The
 // owner, and the uploader for their own files, get a Delete button (issue #62), archived projects
-// too; start_delete decides again, so the button is only a hint.
+// too; start_delete decides again, so the button is only a hint. On a stored deliverable of an
+// active project a client gets the approve / request changes form (issue #63); every member sees
+// each client's current decision, by email for an owner (the only one who gets emails, decision
+// D3) and by display name for a client. set_approval decides again.
 export default async function ProjectPage({ params, searchParams }: PageProps<"/w/[wid]/p/[pid]">) {
   const { wid, pid } = await params;
   if (!isUuid(wid) || !isUuid(pid)) notFound();
@@ -51,9 +63,16 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const active = project.data.status === "active";
   const owner = membership.data.role === "owner";
   const deletable = list.filter((f) => owner || f.uploaded_by === uid);
+  const decidable = active && !owner ? list.filter((f) => f.kind === "deliverable" && f.state === "stored") : [];
+  const { byFile, names } = await loadDecisions(supabase, wid, owner, list.map((f) => f.id));
   // A message for a file that is gone (just deleted) shows at the top (ADR 0025).
-  const answers = pageAnswers(query, [...(active ? [forms.upload] : []), ...deletable.map((f) => forms.file(f.id))]);
+  const answers = pageAnswers(query, [
+    ...(active ? [forms.upload] : []),
+    ...deletable.map((f) => forms.file(f.id)),
+    ...decidable.map((f) => forms.approval(f.id)),
+  ]);
   const canDelete = new Set(deletable.map((f) => f.id));
+  const canDecide = new Set(decidable.map((f) => f.id));
 
   return (
     <main className="narrow">
@@ -80,6 +99,32 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
               ) : (
                 <> · {f.status}</>
               )}
+              {f.kind === "deliverable" ? (
+                <Decisions
+                  rows={byFile.get(f.id) ?? []}
+                  uid={uid}
+                  names={names}
+                />
+              ) : null}
+              {canDecide.has(f.id) ? (
+                <AuthForm
+                  action={setApproval}
+                  initialState={answers.form(forms.approval(f.id))}
+                  submitLabel="Approve"
+                  choices={[
+                    { label: "Approve", name: "decision", value: "approved" },
+                    { label: "Request changes", name: "decision", value: "changes_requested" },
+                  ]}
+                >
+                  <input type="hidden" name="workspace_id" value={wid} />
+                  <input type="hidden" name="project_id" value={pid} />
+                  <input type="hidden" name="file_id" value={f.id} />
+                  <label>
+                    Comment (optional)
+                    <textarea name="comment" rows={2} />
+                  </label>
+                </AuthForm>
+              ) : null}
               {canDelete.has(f.id) ? (
                 <AuthForm action={deleteFile} initialState={answers.form(forms.file(f.id))} submitLabel="Delete">
                   <input type="hidden" name="workspace_id" value={wid} />
@@ -108,6 +153,65 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       </section>
     </main>
   );
+}
+
+// The viewer's own decision, and every client's current decision with the comment, as a list.
+function Decisions({ rows, uid, names }: { rows: Decision[]; uid: string; names: Map<string, string> }) {
+  const mine = rows.find((d) => d.client_id === uid);
+  return (
+    <>
+      {mine ? <p>Your decision: {DECISION_LABEL[mine.decision]}</p> : null}
+      {rows.length > 0 ? (
+        <ul aria-label="Decisions">
+          {rows.map((d) => (
+            <li key={d.client_id}>
+              {names.get(d.client_id) || "A client"}: {DECISION_LABEL[d.decision]}
+              {d.comment ? <> “{d.comment}”</> : null}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </>
+  );
+}
+
+// The current decisions on these files by file (RLS: members of the workspace), and who made them:
+// an owner gets emails (list_workspace_members is owner-only), a client the display names of
+// co-members. A name that can't be read shows as "A client"; the decisions themselves must load.
+async function loadDecisions(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  workspaceId: string,
+  owner: boolean,
+  fileIds: string[],
+): Promise<{ byFile: Map<string, Decision[]>; names: Map<string, string> }> {
+  const byFile = new Map<string, Decision[]>();
+  const names = new Map<string, string>();
+  if (fileIds.length === 0) return { byFile, names };
+  const { data, error } = await supabase
+    .from("approvals")
+    .select("file_id, client_id, decision, comment")
+    .in("file_id", fileIds)
+    .order("updated_at")
+    .order("client_id");
+  if (error) throw new Error(`project page failed: code=${error.code}`);
+  const rows = data as Decision[];
+  for (const d of rows) byFile.set(d.file_id, [...(byFile.get(d.file_id) ?? []), d]);
+  if (rows.length === 0) return { byFile, names };
+  if (owner) {
+    const members = await supabase.rpc("list_workspace_members", { p_workspace_id: workspaceId });
+    if (members.error) console.warn(`member list failed: code=${members.error.code}`);
+    for (const m of (members.data ?? []) as { user_id: string; display_name: string; email: string }[]) {
+      names.set(m.user_id, m.email);
+    }
+  } else {
+    const ids = [...new Set(rows.map((d) => d.client_id))];
+    const profiles = await supabase.from("profiles").select("id, display_name").in("id", ids);
+    if (profiles.error) console.warn(`member profiles failed: code=${profiles.error.code}`);
+    for (const p of (profiles.data ?? []) as { id: string; display_name: string | null }[]) {
+      names.set(p.id, p.display_name ?? "");
+    }
+  }
+  return { byFile, names };
 }
 
 // The project's files, each with how it shows when it can't be downloaded (fileStatus, which reads

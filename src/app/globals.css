@@ -60,6 +60,18 @@ button {
   margin-top: 0.5rem;
 }
 
+/* Buttons that sit side by side in a form (the approve / request changes pair). */
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+textarea {
+  font: inherit;
+  padding: 0.5rem;
+}
+
 input.wide {
   width: 100%;
 }
