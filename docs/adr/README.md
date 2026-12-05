@@ -47,6 +47,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0045](0045-text-column-gate.md) | Every text column in `public` and `private` carries the text rule or a reviewed allowlist entry | Accepted |
 | [0046](0046-text-rule-on-names-and-invitation-email.md) | The text rule on the names people type and the invitation email | Accepted |
 | [0047](0047-migration-gate.md) | Migrations on main never change; a new migration's statements that write rows or run code carry `-- data-change: ADR NNNN` (allow-list) | Accepted |
-| [0048](0048-spec-first-tests-locked-first.md) | 9-step spec-driven flow under a constitution; tests merge in `locked/` folders before the code, CI proves each fails, the code PR moves them unchanged | Accepted |
+| [0049](0049-spec-driven-flow-tests-locked-first.md) | 9-step spec-driven flow under a constitution; tests merge in `locked/` folders before the code, CI proves each fails, the code PR moves them unchanged | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

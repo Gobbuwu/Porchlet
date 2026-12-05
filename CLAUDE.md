@@ -64,7 +64,7 @@ Cloud or sandbox tips:
   "347100038+Gobbuwu@users.noreply.github.com"`) and commit with
   `--trailer "Signed-off-by: Dung Le <347100038+Gobbuwu@users.noreply.github.com>"`.
   Don't use `-s`: it signs as the committer, which differs in cloud sessions.
-- **Spec-driven, 9 steps** (ADR 0048, `docs/process.md`, `docs/constitution.md`): tests merge in a
+- **Spec-driven, 9 steps** (ADR 0049, `docs/process.md`, `docs/constitution.md`): tests merge in a
   test-only PR under `locked/` folders before any code; the code PR only `git mv`s them to live folders.
 - **Decisions** go in a new ADR in `docs/adr`; update the milestone's `docs/milestones/Mx.md`.
 - **Dependencies** are pinned exactly; review each new one before adding it.

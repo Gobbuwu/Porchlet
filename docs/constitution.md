@@ -39,7 +39,7 @@ The longer reasons are in the ADRs it links.
 - **Decisions** are ADRs; each milestone's record is `docs/milestones/Mx.md`.
 
 ## Process
-- **Spec first, tests locked first** ([ADR 0048](adr/0048-spec-first-tests-locked-first.md)): no
+- **Spec first, tests locked first** ([ADR 0049](adr/0049-spec-driven-flow-tests-locked-first.md)): no
   code before its tests are merged and failing.
 - **Gates are recorded.** Steps 1, 2, 3, 4 and 7 each end in a review gate whose sign-off is written
   on the spec issue or the PR (see [process.md](process.md)).

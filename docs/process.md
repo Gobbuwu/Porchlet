@@ -1,7 +1,7 @@
 # How work is done: the 9-step spec-driven flow
 
 Decided by Gobbu on 2026-12-05: spec-driven development, plan everything first, and lock the tests
-before any coding ([ADR 0048](adr/0048-spec-first-tests-locked-first.md)). It applies to the rest
+before any coding ([ADR 0049](adr/0049-spec-driven-flow-tests-locked-first.md)). It applies to the rest
 of M3 and every later milestone. The [constitution](constitution.md) applies to every step.
 
 ```

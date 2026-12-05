@@ -279,7 +279,7 @@ expect[$rpc,archive]=$no_project
 expect[$rpc,row-delete]="n/a: it runs on that row's delete; its account cleanup re-checks under the account's row lock (check 5)"
 
 # Rows for newer functions live beside the pgTAP files, so they can be locked before the code
-# (ADR 0048): each supabase/tests/race/*.sh sets caller, call, target, expect and holds entries as
+# (ADR 0049): each supabase/tests/race/*.sh sets caller, call, target, expect and holds entries as
 # above, may set SQL that the fixture runs after its own rows for that function's cases
 # (matrix_fixture_extra[$rpc], so other functions' cases stay as they were), and may
 # name functions of its own two-session checks, run after the numbered checks (extra_checks).

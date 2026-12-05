@@ -1,4 +1,4 @@
-# 0048. Spec-driven development in 9 steps, with tests locked before code
+# 0049. Spec-driven development in 9 steps, with tests locked before code
 
 - Status: Accepted (2026-12-05, Gobbu: "are we doing spec driven development? we should do it if we're not" and "we should plan everything, and lock in tests before we do any coding"). Process in [docs/process.md](../process.md). Applies to the rest of M3 (spec #48) and all later milestones.
 
