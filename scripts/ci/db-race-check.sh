@@ -79,7 +79,9 @@ race() { # $1 user, $2 SQL for session 1, $3 user, $4 SQL for session 2, $5 $6 o
 }
 
 delete_rows() {
-  sql "delete from public.files where workspace_id in ('$ws', '$ws2');
+  sql "set storage.allow_delete_query = 'true';
+       delete from storage.objects where bucket_id = 'deliverables' and (name like '$ws/%' or name like '$ws2/%');
+       delete from public.files where workspace_id in ('$ws', '$ws2');
        delete from public.workspaces where id in ('$ws', '$ws2');
        delete from private.invitation_sends where user_id in ('$owner', '$owner2');
        delete from private.file_uploads where user_id in ('$owner', '$owner2');

@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { BrowserContext, Page } from "@playwright/test";
-import { readSession, supabaseEnv } from "./users";
+import { readSession, secretKey, supabaseEnv } from "./users";
+
+export { secretKey };
 import { expect } from "./test";
 import { projectItem } from "./workspaces";
 
@@ -34,16 +36,6 @@ export async function download(page: Page, name: string): Promise<{ filename: st
   const [file] = await Promise.all([page.waitForEvent("download"), link.click()]);
   const path = await file.path();
   return { filename: file.suggestedFilename(), bytes: readFileSync(path) };
-}
-
-// The local stack's secret key, from the .env.local that scripts/e2e/write-env.sh writes: only the
-// test reads Storage behind the app's back, to show what is (not) there.
-export function secretKey(): string {
-  const line = readFileSync(".env.local", "utf8")
-    .split("\n")
-    .find((l) => l.startsWith("SUPABASE_SECRET_KEY="));
-  if (!line) throw new Error("no SUPABASE_SECRET_KEY in .env.local: run scripts/e2e/write-env.sh");
-  return line.slice("SUPABASE_SECRET_KEY=".length).trim();
 }
 
 export async function objectExists(path: string): Promise<boolean> {
