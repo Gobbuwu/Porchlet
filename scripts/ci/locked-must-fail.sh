@@ -3,7 +3,8 @@
 # test must fail. A locked test that passes can't fail, or its code is already there; either way
 # it is not a lock. Fails if any locked pgTAP file, or any test in a locked Playwright spec, passes,
 # or if a locked file didn't run at all.
-# Usage: scripts/ci/locked-must-fail.sh db    (after `npx supabase db start`)
+# Usage: scripts/ci/locked-must-fail.sh scripts  (gate self-tests in scripts/ci/locked/*/test*.py)
+#        scripts/ci/locked-must-fail.sh db    (after `npx supabase db start`)
 #        scripts/ci/locked-must-fail.sh e2e   (after the E2E stack and `npm run build`; CI sets
 #          PW_RUN=scripts/ci/in-playwright-image.sh to run Playwright in its image)
 set -euo pipefail
@@ -11,6 +12,14 @@ shopt -s nullglob
 fail=0
 
 case "${1:-}" in
+  scripts)
+    tests=(scripts/ci/locked/*/test*.py)
+    if [ "${#tests[@]}" -eq 0 ]; then echo "no locked script tests"; exit 0; fi
+    for t in "${tests[@]}"; do
+      if python3 -I "$t" >/dev/null 2>&1; then echo "FAIL: $t passes; a locked test must fail"; fail=1
+      else echo "ok   $t fails"; fi
+    done
+    ;;
   db)
     files=(supabase/tests/locked/*.test.sql)
     if [ "${#files[@]}" -eq 0 ]; then echo "no locked pgTAP files"; exit 0; fi
@@ -61,6 +70,6 @@ print("\n".join(bad))
 sys.exit(1 if bad else 0)
 PY
     ;;
-  *) echo "usage: $0 db|e2e" >&2; exit 2 ;;
+  *) echo "usage: $0 scripts|db|e2e" >&2; exit 2 ;;
 esac
 exit "$fail"

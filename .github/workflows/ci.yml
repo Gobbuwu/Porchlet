@@ -92,6 +92,9 @@ jobs:
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: python3 -I scripts/ci/test-lock/test.py
+      - name: Locked script tests fail (ADR 0048)
+        if: ${{ !cancelled() }}
+        run: scripts/ci/locked-must-fail.sh scripts
       - name: Test lock gate (a code PR only moves locked tests, unchanged; ADR 0048)
         if: ${{ !cancelled() && github.event_name == 'pull_request' }}
         # The owner's label test-change-approved reports findings as notes (docs/process.md).

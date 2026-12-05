@@ -19,7 +19,8 @@ of M3 and every later milestone. The test lock gate (`scripts/ci/test-lock/gate.
 3. **Tests, locked.** For each ticket, a **test-only PR** adds the tests that prove its criteria,
    in a `locked/` folder: `supabase/tests/locked/` (pgTAP), `e2e/locked/` (Playwright),
    `scripts/ci/locked/<tool>/` (gate self-tests), `supabase/tests/locked/race/` (race matrix rows).
-   CI runs the locked pgTAP and Playwright files and requires **each one to fail** on `main`
+   CI runs the locked pgTAP files, Playwright specs and gate self-tests and requires **each one to
+   fail** on `main`
    (`scripts/ci/locked-must-fail.sh`), so a test that can't fail can't be locked. The PR is reviewed
    against the ticket's criteria, then merged. From then on the tests are the contract.
 4. **Code.** The implementation PR adds the code and moves each of its locked tests, byte for byte,
