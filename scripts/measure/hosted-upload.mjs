@@ -1,0 +1,58 @@
+// M3 issue #65: upload and download timings on a hosted deployment (docs/milestones/M3.md). Run with
+//   M3_BASE=https://<preview> M3_EMAIL=... M3_PASSWORD=... M3_WORKSPACE=<uuid> \
+//   node scripts/measure/hosted-upload.mjs
+// against a throwaway project only (porchlet-test). Signs in as the owner, uploads each size to the
+// workspace's "M3 project", downloads it back, and prints one JSON line per step: sizes, wall-clock
+// milliseconds, and whether the downloaded bytes hash the same as the uploaded ones.
+import { createHash, randomBytes } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { chromium } from "playwright";
+
+const { M3_BASE, M3_EMAIL, M3_PASSWORD, M3_WORKSPACE } = process.env;
+if (!M3_BASE || !M3_EMAIL || !M3_PASSWORD || !M3_WORKSPACE) throw new Error("set M3_BASE, M3_EMAIL, M3_PASSWORD, M3_WORKSPACE");
+const MiB = 1024 * 1024;
+const SIZES = (process.env.M3_SIZES ?? `${MiB},${3 * MiB},${4 * MiB},${4 * MiB + 1}`).split(",").map(Number);
+const REPEATS = Number(process.env.M3_REPEATS ?? 3);
+const out = (o) => console.log(JSON.stringify(o));
+const sha = (b) => createHash("sha256").update(b).digest("hex");
+
+const browser = await chromium.launch(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : {});
+const page = await (await browser.newContext({ baseURL: M3_BASE })).newPage();
+await page.goto("/login");
+await page.getByLabel("Email").fill(M3_EMAIL);
+await page.getByLabel("Password", { exact: true }).fill(M3_PASSWORD);
+await page.getByRole("button", { name: /log in|sign in/i }).click();
+await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 30000 });
+await page.goto(`/w/${M3_WORKSPACE}`);
+await page.getByRole("link", { name: "M3 project", exact: true }).click();
+await page.waitForURL(/\/p\//);
+const project = page.url();
+out({ step: "signed-in", base: M3_BASE, at: new Date().toISOString() });
+
+for (const size of SIZES) {
+  for (let i = 1; i <= REPEATS; i++) {
+    const bytes = randomBytes(size);
+    const name = `m3-${size}-${i}.pdf`;
+    await page.goto(project);
+    await page.getByLabel("File", { exact: true }).setInputFiles({ name, mimeType: "application/pdf", buffer: bytes });
+    const t0 = Date.now();
+    await page.getByRole("button", { name: "Upload file" }).click();
+    const status = page.getByRole("status").or(page.getByRole("alert"));
+    await status.first().waitFor({ timeout: 120000 });
+    const upMs = Date.now() - t0;
+    const answer = (await status.first().innerText()).trim();
+    const row = { step: "upload", size, run: i, ms: upMs, answer };
+    if (answer === "File uploaded.") {
+      await page.goto(project);
+      const link = page.getByRole("list", { name: "Files" }).getByRole("listitem", { name, exact: true }).getByRole("link", { name: "Download" });
+      const t1 = Date.now();
+      const [file] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), link.click()]);
+      const path = await file.path();
+      row.downloadMs = Date.now() - t1;
+      row.downloadedBytes = readFileSync(path).length;
+      row.identical = sha(readFileSync(path)) === sha(bytes);
+    }
+    out(row);
+  }
+}
+await browser.close();
