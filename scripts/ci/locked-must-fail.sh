@@ -42,7 +42,7 @@ case "${1:-}" in
         echo "FAIL: $f did not run"; fail=1
       elif grep -qE " \.+ ok *$" <<<"$line"; then
         echo "FAIL: $f passes; a locked test must fail until its code lands"; fail=1
-      elif ! grep -qE "Failed [0-9]+/[0-9]+ subtests|^not ok |# Failed test [0-9]+" <<<"$line"$'\n'"$(grep -A40 -F "$name" "$log")"; then
+      elif ! grep -qE "Failed [0-9]+/[0-9]+ subtests|^not ok |# Failed test [0-9]+" <<<"$line"$'\n'"$(awk -v n="/$name " 'index($0,n){f=1;next} f&&/\.test\.sql \.\./{exit} f&&/^Test Summary Report/{exit} f' "$log")"; then
         echo "FAIL: $f errored instead of failing a test (no 'not ok' or 'Failed N/M subtests' near it)"; fail=1
       else
         echo "ok   $f fails"
