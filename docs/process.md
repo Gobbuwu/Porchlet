@@ -76,6 +76,13 @@ PR description lists each one and why. Claude sessions never add that label.
 
 A PR that changes no code may change tests freely. Dependabot PRs change no tests, so they pass.
 
+## Tests for behaviour that already exists
+When a ticket only proves behaviour that earlier work built (for example #64, hostile file names),
+its tests can't fail on `main`, so they can't be locked. They go in the live folders in a test-only
+PR, marked "characterization" in the file's header comment, and gate 7 records that each passes on
+`main` and that a wrong implementation would fail it (name the mutation tried). If one fails, the
+ticket has found a bug: fix it in a code PR that cites the test.
+
 ## Tickets that are not code
 Measurement, rollout and SiegeKit tickets (for example #65, #66, #67) have no locked tests. Their
 criteria name the measurement or record that proves each one; step 7's gate then checks that each
