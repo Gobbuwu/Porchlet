@@ -1,4 +1,4 @@
-# 0048. Spec first, tests locked first: tests merge before the code that makes them pass
+# 0048. Spec-driven development in 9 steps, with tests locked before code
 
 - Status: Accepted (2026-12-05, Gobbu: "are we doing spec driven development? we should do it if we're not" and "we should plan everything, and lock in tests before we do any coding"). Process in [docs/process.md](../process.md). Applies to the rest of M3 (spec #48) and all later milestones.
 
@@ -16,6 +16,7 @@ M3's tickets already asked for "failing tests committed alone first and shown fa
 
 ## Decision
 
+0. Work follows nine steps, with a [constitution](../constitution.md) over all of them: Specify, Clarify, Plan, Checklist, Tasks, Analyze, Test, Implement, Converge (the flow Gobbu chose on 2026-12-05; [process.md](../process.md)). Steps 1 to 4 and 7 end in a review gate (roles PO, PO, Tech lead, QA, QA), self-reviewed under full autonomy and recorded on the spec issue or PR. Steps 5, 6, 8 and 9 are the AI's alone. Unclear in 5 or 6 goes back to 2; missing code at 9 goes back to 8.
 1. Every milestone has a spec issue with numbered sections; tickets carry acceptance criteria that name a spec section and the test or record that proves each one. When an ADR changes a spec, the spec is updated in the same PR (ADR wins).
 2. Tests for a ticket merge first, in a test-only PR, under `locked/` folders (`supabase/tests/locked/`, `e2e/locked/`, `scripts/ci/locked/<tool>/`, `supabase/tests/locked/race/`). The live runs don't see them: pgTAP runs `supabase/tests/database` only, Playwright ignores `**/locked/**`, the race check sources `supabase/tests/race/` only.
 3. `scripts/ci/locked-must-fail.sh` runs each locked pgTAP file and the locked Playwright specs (Chromium) and fails if any of them passes.
