@@ -23,7 +23,7 @@ test("owner delivers, client downloads, approves, changes the decision and uploa
   const wid = await createWorkspace(ownerPage, uniqueName("Approvals"));
   await createProject(ownerPage, "Launch");
   const client = await signUpAndConfirm(page, "approvals-client");
-  await joinAsClient(owner, context, wid, client.email);
+  await joinAsClient(context, wid);
 
   await openProject(ownerPage, wid, "Launch");
   const brief = Buffer.from("%PDF-1.4\n% the deliverable\n");
@@ -65,8 +65,8 @@ test("a comment with a bidi control is refused and the earlier decision stands",
   await logInAsAdmin(ownerPage);
   const wid = await createWorkspace(ownerPage, uniqueName("Approvals text"));
   await createProject(ownerPage, "Launch");
-  const client = await signUpAndConfirm(page, "approvals-text");
-  await joinAsClient(owner, context, wid, client.email);
+  await signUpAndConfirm(page, "approvals-text");
+  await joinAsClient(context, wid);
   await openProject(ownerPage, wid, "Launch");
   await upload(ownerPage, "design.pdf", "application/pdf", Buffer.from("%PDF-1.4\n"));
   await expect(ownerPage.getByRole("status")).toHaveText("File uploaded.");
