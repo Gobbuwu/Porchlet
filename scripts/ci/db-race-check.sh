@@ -278,6 +278,17 @@ expect[$rpc,member-removal]="n/a: it runs inside an invitation delete, which the
 expect[$rpc,archive]=$no_project
 expect[$rpc,row-delete]="n/a: it runs on that row's delete; its account cleanup re-checks under the account's row lock (check 5)"
 
+# Rows for newer functions live beside the pgTAP files, so they can be locked before the code
+# (ADR 0048): each supabase/tests/race/*.sh sets caller, call, target, expect and holds entries as
+# above and may append SQL that the fixture runs after its own rows (matrix_fixture_extra).
+# supabase/tests/locked/race/ holds locked rows; the code PR moves them here unchanged.
+matrix_fixture_extra=()
+for f in "$(dirname "$0")"/../../supabase/tests/race/*.sh; do
+  [ -e "$f" ] || continue
+  # shellcheck source=/dev/null
+  . "$f"
+done
+
 matrix_fixture() {
   delete_rows
   sql "insert into auth.users (id, email, email_confirmed_at) values
@@ -289,6 +300,7 @@ matrix_fixture() {
        insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'race');
        insert into public.invitations (id, workspace_id, email, token_hash, invited_by)
          values ('$inv', '$ws', 'race-invitee@example.test', extensions.digest(decode('$mtok', 'hex'), 'sha256'), '$owner');" >/dev/null
+  for extra in "${matrix_fixture_extra[@]}"; do sql "$extra" >/dev/null; done
 }
 
 listed=$(printf '%s\n' "${!caller[@]}" | sort)
