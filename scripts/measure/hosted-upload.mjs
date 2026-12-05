@@ -16,6 +16,7 @@ if (!M3_BASE || !M3_EMAIL || !M3_PASSWORD || !M3_WORKSPACE) throw new Error("set
 const MiB = 1024 * 1024;
 const SIZES = (process.env.M3_SIZES ?? `${MiB},${3 * MiB},${4 * MiB},${4 * MiB + 1}`).split(",").map(Number);
 const REPEATS = Number(process.env.M3_REPEATS ?? 3);
+const RUN = new Date().toISOString().replace(/\D/g, "").slice(4, 14); // unique names per run
 const out = (o) => console.log(JSON.stringify(o));
 const sha = (b) => createHash("sha256").update(b).digest("hex");
 
@@ -43,7 +44,7 @@ out({ step: "signed-in", base: M3_BASE, at: new Date().toISOString() });
 for (const size of SIZES) {
   for (let i = 1; i <= REPEATS; i++) {
     const bytes = randomBytes(size);
-    const name = `m3-${size}-${i}.pdf`;
+    const name = `m3-${RUN}-${size}-${i}.pdf`;
     await page.goto(project);
     await page.getByLabel("File", { exact: true }).setInputFiles({ name, mimeType: "application/pdf", buffer: bytes });
     const t0 = Date.now();
