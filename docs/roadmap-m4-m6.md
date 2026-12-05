@@ -19,7 +19,7 @@ error to a short message and a log line. Details sit in the project's re-plan fi
 repo (unverified here): step 2 re-reads them and writes the spec before any PR. Includes the deferred
 refactors: password-change flag module, Supabase error mapping, E2E test client.
 
-## M4: second factor and remaining features
+## M4: second factor and remaining features (spec #104, docs/milestones/M4.md)
 - **TOTP 2FA** (ADR 0020 era decision D1 in M2.md): enrolment and sign-in challenge pages; `aal2()` and
   restrictive `mfa_ok()` added to every app table in one migration; owner functions and policies
   require AAL2; file actions need AAL2 (spec #48 D13); `profiles` 2FA restrictive policy.
