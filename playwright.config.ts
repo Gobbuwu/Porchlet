@@ -7,6 +7,8 @@ const chromiumPath = process.env.PW_CHROMIUM_PATH;
 
 export default defineConfig({
   testDir: "./e2e",
+  // Locked tests (ADR 0048) run only under playwright.locked.config.ts, where each must fail.
+  testIgnore: "**/locked/**",
   forbidOnly: !!process.env.CI,
   retries: 0,
   reporter: process.env.CI ? [["list"], ["github"]] : "list",
@@ -39,8 +41,8 @@ export default defineConfig({
     // (ADR 0024). Run scripts/e2e/make-admin.sh again for a fresh admin before the next run.
     // e2e/store-failure.spec.ts takes a type off the bucket's list for a moment, so it runs there
     // too (issue #61).
-    { ...project, testIgnore: /(invite-cap|store-failure)\.spec\.ts/ },
-    { ...project, name: `${project.name}-cap`, testMatch: /(invite-cap|store-failure)\.spec\.ts/, dependencies: [project.name] },
+    { ...project, testIgnore: [/(invite-cap|store-failure)\.spec\.ts/, "**/locked/**"] },
+    { ...project, name: `${project.name}-cap`, testMatch: /(invite-cap|store-failure)\.spec\.ts/, testIgnore: "**/locked/**", dependencies: [project.name] },
   ]),
   webServer: {
     command: "npm run start -- --hostname 127.0.0.1 --port 3000",
