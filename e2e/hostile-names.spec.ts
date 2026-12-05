@@ -14,7 +14,8 @@ import { createProject, createWorkspace, logInAsAdmin, rpc, uniqueName } from ".
 // imported from src/, so a bug in the app's helper can't cancel itself out).
 
 function expectedDisposition(name: string): string {
-  const fallback = [...name].map((c) => (/[\x20-\x7E]/.test(c) && c !== '"' && c !== "\\" ? c : "_")).join("");
+  // One "_" per UTF-16 code unit that is not printable ASCII (an emoji outside the BMP gives two).
+  const fallback = name.split("").map((c) => (/[\x20-\x7E]/.test(c) && c !== '"' && c !== "\\" ? c : "_")).join("");
   const attrChar = /[A-Za-z0-9!#$&+\-.^_`|~]/;
   const encoded = [...name]
     .map((c) => (attrChar.test(c) ? c : [...Buffer.from(c, "utf8")].map((b) => "%" + b.toString(16).toUpperCase().padStart(2, "0")).join("")))
