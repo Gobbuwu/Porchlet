@@ -30,6 +30,10 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   // "file missing"; deleting again resumes.
   upload_in_progress: "upload-in-progress",
   delete_incomplete: "file-delete-failed",
+  // set_approval's (issue #63). Archived projects answer project_archived, above.
+  invalid_decision: "decision-invalid",
+  not_a_deliverable: "not-a-deliverable",
+  file_not_stored: "file-not-ready",
 };
 
 // Check constraints whose refusal is the form's input, by constraint name (issue #79, ADR 0046):
@@ -43,6 +47,7 @@ export const CHECK_ERRORS: Readonly<Record<string, MessageCode>> = {
   files_name_text: "file-name-invalid",
   files_content_type_text: "file-type-invalid",
   files_content_type_ascii: "file-type-invalid",
+  approvals_comment_text: "approval-comment-invalid",
 };
 
 // Postgres's check-violation message ends with the constraint's name in double quotes. Under a
