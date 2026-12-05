@@ -42,6 +42,8 @@ card.
   (race rows and checks), `e2e/locked/` (Playwright) and `scripts/ci/locked/<tool>/` (gate
   self-tests). CI runs them and requires **each to fail** on `main`
   (`scripts/ci/locked-must-fail.sh`), so a test that can't fail can't be locked.
+- **Imports in locked specs** use the alias `@e2e/support/...` (never `./` or `../`), so moving a spec
+  from `e2e/locked/` to `e2e/` changes no byte (the alias is in `tsconfig.json`).
 - **Implementation (step 8)** `git mv`s each locked test to its live folder (`supabase/tests/database/`,
   `supabase/tests/race/`, `e2e/`, `scripts/ci/<tool>/`) byte for byte and may add, edit or delete no
   other test. The test lock gate (`scripts/ci/test-lock/gate.py`) fails the Lint job otherwise.
