@@ -33,7 +33,7 @@ const SAVED = [
 ];
 const REFUSED = [
   "line\r\nbreak.txt", // CR LF
-  "invoice‮fdp.exe", // right-to-left override
+  "invoice\u202efdp.exe", // right-to-left override
   "para sep.txt", // paragraph separator
   "tab\there.txt", // control
   "ㅤhidden-start.txt", // invisible at the start

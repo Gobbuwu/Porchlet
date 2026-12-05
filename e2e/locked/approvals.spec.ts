@@ -74,7 +74,7 @@ test("a comment with a bidi control is refused and the earlier decision stands",
   await openProject(page, wid, "Launch");
   await fileItem(page, "design.pdf").getByRole("button", { name: "Approve" }).click();
   await expect(fileItem(page, "design.pdf")).toContainText("Your decision: Approved");
-  await fileItem(page, "design.pdf").getByLabel("Comment (optional)").fill("ok ‮dcba");
+  await fileItem(page, "design.pdf").getByLabel("Comment (optional)").fill("ok \u202edcba");
   await fileItem(page, "design.pdf").getByRole("button", { name: "Request changes" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await page.reload();
