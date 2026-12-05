@@ -13,9 +13,10 @@ set -euo pipefail
 SK_REV=${SK_REV:-703389e5e2ed1830aa4be6620440f7a12b163a7b}   # SiegeKit main on 2026-11-26
 SK_DIR=${SK_DIR:-$HOME/r2/siegekit}
 OUT=${OUT:-$HOME/r2-out}
+# shellcheck source=/dev/null # the runner's own optional environment file
 [ -f "$HOME/env.sh" ] && . "$HOME/env.sh"
 cd "$(git rev-parse --show-toplevel)"
-[ -f supabase/config.toml ] && grep -q '"porchlet"' package.json || { echo "run this from a Porchlet checkout" >&2; exit 1; }
+if ! { [ -f supabase/config.toml ] && grep -q '"porchlet"' package.json; }; then echo "run this from a Porchlet checkout" >&2; exit 1; fi
 mkdir -p "$OUT/private"; chmod 700 "$OUT/private"
 exec > >(tee -a "$OUT/run.log") 2>&1
 echo "== SiegeKit R2 run $(date -u +%FT%TZ) on $(uname -srm); Porchlet $(git rev-parse --short HEAD)"
@@ -49,7 +50,7 @@ if curl -s -o /dev/null http://127.0.0.1:3000/; then echo "something already lis
 npm run build >/dev/null
 setsid npx next start -H 127.0.0.1 -p 3000 > "$OUT/next.log" 2>&1 &
 APP=$!; trap 'kill -- -$APP 2>/dev/null || true; restore_env' EXIT
-for i in $(seq 60); do curl -sf -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 1; done
+for _ in $(seq 60); do curl -sf -o /dev/null http://127.0.0.1:3000/api/health && break; sleep 1; done
 curl -sf -o /dev/null http://127.0.0.1:3000/api/health || { echo "the app did not become healthy in 60 s; see $OUT/next.log" >&2; exit 1; }
 
 echo "== 5/7 record account A's HAR and the sessions of B and C"
