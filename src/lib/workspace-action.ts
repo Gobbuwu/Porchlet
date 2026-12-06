@@ -12,7 +12,8 @@ import { createClient } from "@/lib/supabase/server";
 //   4. its one database call, as the signed-in user with the publishable key;
 //   5. the answer: a database error through the one mapping (src/lib/db-errors.ts); no rows changed
 //      as "not allowed" unless the action says otherwise; no value back as the general error; else
-//      the action's success notice.
+//      the action's success notice. An owner-only write (`owner`) that RLS refuses to a session below
+//      AAL2 answers "mfa-required" instead (ADR 0050 decision 3, below).
 // RLS and the security-definer functions decide every write (ADR 0004, ADR 0006); the module only
 // picks the message. Steps after the call (the invite email, the new-link cookie; in M3, storing a
 // file's bytes) stay in the action's `done`, so the module never needs the secret key (ADR 0005).
@@ -86,6 +87,15 @@ export type WorkspaceAction<K extends string, V, D> = {
   email?: (formData: FormData) => string;
   /** The field checks: the values the call needs, or a refusal. */
   input?: (formData: FormData) => V | Refusal;
+  /**
+   * Marks a write that only a workspace's owners may do, and names the workspace. Their policies need
+   * AAL2 (ADR 0050 decision 3), and RLS refuses the rest as 42501 or as no rows, which are also what
+   * a client gets. So when such a refusal comes to a session below AAL2 that belongs to an owner (or
+   * to a user whose factor must be proved first), the answer is "mfa-required", with its link to
+   * Settings, not "not allowed". UX only: RLS has decided already. A definer function raises
+   * mfa_required itself, so the actions that call one don't need this.
+   */
+  owner?: (ids: Ids<K>) => string;
   /** The one database call. */
   call: (ctx: ActionContext<K>, input: V) => PromiseLike<DbResult<D>>;
   /** What the call gives back on success; see Returns. */
@@ -124,15 +134,41 @@ export async function runWorkspaceAction<K extends string, V, D>(
   if (isRefusal(input)) return refused(input[REFUSED]);
   const ctx: ActionContext<K> = { supabase, uid, ids, page };
   const { data, error } = await action.call(ctx, input);
+  const belowAal2 = auth?.claims?.aal !== "aal2";
   if (error) {
+    if (error.code === "42501" && action.owner && belowAal2 && (await mustProveSecondFactor(ctx, action.owner(ids)))) {
+      return refused("mfa-required");
+    }
     const code = dbErrorCode(error);
     if (!code) console.warn(`${action.name} failed: code=${error.code}`);
     return refused(code ?? GENERIC_ERROR);
   }
   const read = readData(action.returns, data);
+  if (read === "no-rows" && action.owner && belowAal2 && (await mustProveSecondFactor(ctx, action.owner(ids)))) {
+    return refused("mfa-required");
+  }
   if (read === "no-rows") return refused(action.noRows ? await action.noRows(ctx) : "not-allowed");
   if (read === "missing") return refused(GENERIC_ERROR);
   const result = await action.done(data as D, ctx, input);
   if (isRefusal(result)) return refused(result[REFUSED]);
   redirectWithAnswer(result.to ?? page, { notice: result.notice });
+}
+
+/**
+ * Whether a session below AAL2 that an owner-only write was refused to is one that two-factor
+ * sign-in would let through: the user is an owner of the workspace, or has a verified factor to
+ * prove first (Supabase's nextLevel is aal2). A user with a factor sees no rows at AAL1 (ADR 0050
+ * decision 2), so the membership read alone can't tell them from a stranger. A client of the
+ * workspace, or a stranger, gets the plain "not allowed": a second factor would not change that.
+ */
+async function mustProveSecondFactor({ supabase, uid }: { supabase: Supabase; uid: string }, workspaceId: string): Promise<boolean> {
+  const { data } = await supabase
+    .from("workspace_members")
+    .select("role")
+    .eq("workspace_id", workspaceId)
+    .eq("user_id", uid)
+    .maybeSingle<{ role: string }>();
+  if (data?.role === "owner") return true;
+  const level = (await supabase.auth.mfa.getAuthenticatorAssuranceLevel()).data;
+  return level?.nextLevel === "aal2";
 }
