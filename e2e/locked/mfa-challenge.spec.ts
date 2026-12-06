@@ -104,7 +104,7 @@ test("the 101st wrong code of a day is refused as too many attempts, also with t
   const html = await (await page.request.get(page.url())).text();
   const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
   const attr = (tag: string, name: string) =>
-    tag.match(new RegExp(`\\s${name}="([^"]*)"`))?.[1];
+    [...tag.matchAll(/\s([^\s=]+)="([^"]*)"/g)].find((m) => m[1] === name)?.[2];
   const unescape = (v: string) =>
     v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   const hidden = [...main.matchAll(/<input\b[^>]*>/g)]
