@@ -4,7 +4,6 @@
 # An entry the lint no longer finds fails the gate, so this list only shrinks.
 
 supabase/migrations/20261125000000_rate_limit_take.sql:24: private.rate_limit_key_ok: unlocked-read: private.rate_limit_key  # the key's hash, changed only by SQL as postgres (a key rotation); a call racing one is served by whichever key it saw
-supabase/migrations/20261125000000_rate_limit_take.sql:114: public.rate_limit_take: unlocked-read: private.rate_limit_hits  # counted under each bucket's advisory lock, which every insert for that bucket also holds (ADR 0022; db-race-check is the race test)
 supabase/migrations/20261125010000_workspaces.sql:218: public.create_workspace: unlocked-read: private.instance  # the instance admin row, changed only by SQL as postgres (scripts/dev/make-admin.sql); the call only creates a new workspace
 supabase/migrations/20261125010000_workspaces.sql:333: public.accept_invitation: unlocked-read: auth.users  # the caller's own account; the invitation row is already locked, and a change the caller makes meanwhile is ordered after the accept
 supabase/migrations/20261125010000_workspaces.sql:340: public.accept_invitation: unlocked-read: public.workspace_members  # a pre-check for a clear error; the primary key (workspace_id, user_id) refuses a second membership whatever the timing

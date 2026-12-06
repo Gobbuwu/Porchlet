@@ -10,6 +10,7 @@ export const FORM_PAGES: ReadonlySet<string> = new Set([
   "/signup",
   "/forgot",
   "/reset",
+  "/mfa",
   "/auth/confirm",
   "/invite",
   "/w",
