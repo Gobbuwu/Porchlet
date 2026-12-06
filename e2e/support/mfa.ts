@@ -90,19 +90,25 @@ export async function enrolFactor(user: { email: string; password: string }, nam
 }
 
 /**
- * A confirmed user (signed up through the app in a throwaway browser, so no session of theirs is
- * left to be ended by the enrolment) with one verified TOTP factor. The enrolment used the factor's
- * first code, so a test has two more `factor.next()` codes (the current and the next step's).
+ * A confirmed user with no factor, signed up through the app in a throwaway browser, so that no
+ * session of theirs is left behind to be ended by a later enrolment.
  */
-export async function enrolledUser(browser: Browser, tag: string, factorName = "Phone") {
+export async function confirmedUser(browser: Browser, tag: string) {
   const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": randomIp() } });
   try {
-    const user = await signUpAndConfirm(await context.newPage(), tag);
-    const factor = await enrolFactor(user, factorName);
-    return { ...user, factor };
+    return await signUpAndConfirm(await context.newPage(), tag);
   } finally {
     await context.close();
   }
+}
+
+/**
+ * A confirmed user with one verified TOTP factor. The enrolment used the factor's first code, so a
+ * test has two more `factor.next()` codes (the current and the next step's).
+ */
+export async function enrolledUser(browser: Browser, tag: string, factorName = "Phone") {
+  const user = await confirmedUser(browser, tag);
+  return { ...user, factor: await enrolFactor(user, factorName) };
 }
 
 /** Password login that ends on the challenge page (the user has a factor, the session is AAL1). */
