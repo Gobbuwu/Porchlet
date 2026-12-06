@@ -11,16 +11,8 @@ import {
 } from "./support/invites";
 import { mailCount } from "./support/mail";
 import { expect, test, waitForHydration } from "./support/test";
-import {
-  alertIn,
-  confirmAndChoosePassword,
-  fillLogin,
-  newUser,
-  readSession,
-  signUp,
-  signUpAndConfirm,
-  supabaseEnv,
-} from "./support/users";
+import { alertIn, confirmAndChoosePassword, fillLogin, newUser, signUp, signUpAndConfirm } from "./support/users";
+import { publicClient, readSession } from "./support/clients";
 import { createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "./support/workspaces";
 
 // M2 PR 3: invites (docs/milestones/M2.md, threat model T5, T6, T8, T9, T14; ADR 0024).
@@ -133,14 +125,9 @@ test("someone's earlier sign-up with the address is replaced, so its password ne
   const otherPassword = `${client.password}-other`;
   // Anyone who knows the address signs up with it first (straight to Supabase Auth, which gives
   // the account's id) and doesn't confirm.
-  const { url, key } = supabaseEnv();
-  const signup = await fetch(`${url}/auth/v1/signup`, {
-    method: "POST",
-    headers: { apikey: key, "content-type": "application/json" },
-    body: JSON.stringify({ email: client.email, password: otherPassword }),
-  });
-  expect(signup.status).toBe(200);
-  const otherId = ((await signup.json()) as { id?: string }).id;
+  const signup = await publicClient().auth.signUp({ email: client.email, password: otherPassword });
+  expect(signup.error).toBeNull();
+  const otherId = signup.data.user?.id;
   expect(otherId).toMatch(/^[0-9a-f-]{36}$/);
 
   await inviteFromPage(page, client.email, EMAILED);
@@ -157,13 +144,9 @@ test("someone's earlier sign-up with the address is replaced, so its password ne
 
   // The earlier sign-up's password, tried straight against Supabase Auth (past the app's login),
   // signs nobody in (ADR 0024 section 7).
-  const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: { apikey: key, "content-type": "application/json" },
-    body: JSON.stringify({ email: client.email, password: otherPassword }),
-  });
-  expect(res.status).toBe(400);
-  expect((await res.json()).error_code).toBe("invalid_credentials");
+  const res = await publicClient().auth.signInWithPassword({ email: client.email, password: otherPassword });
+  expect(res.error?.status).toBe(400);
+  expect(res.error?.code).toBe("invalid_credentials");
   await ctx.close();
 });
 

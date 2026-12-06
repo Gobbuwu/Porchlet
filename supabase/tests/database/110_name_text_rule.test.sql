@@ -42,7 +42,7 @@ select is(pg_temp.checks_on('public.invitations', 'email'),
 -- 5-17. As A (authenticated): what passes the rule is written, what breaks it is refused with
 -- 23514 (a check violation), never 42501 (a missing grant). U+202E is a bidi control.
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 
 select lives_ok($$ update public.profiles set display_name = 'Ann' where id = (select auth.uid()) $$,
   'a member sets their own display name');

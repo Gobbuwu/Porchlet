@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
-import { fillLogin, readSession, secretKey, supabaseEnv } from "./users";
+import { upgradeToAal2, withAdminLoginLock } from "./admin-mfa";
+import { readSession, secretClient, userClient } from "./clients";
+import { fillLogin } from "./users";
 
 // The instance admin that scripts/e2e/make-admin.sh made for this stack (decision D4). Only the
 // admin can create workspaces, so every workspace test logs in as it; it owns each test's
@@ -24,9 +26,13 @@ export function adminUser(): { email: string; password: string } {
 
 export async function logInAsAdmin(page: Page) {
   const admin = adminUser();
-  await page.goto("/login");
-  await fillLogin(page, admin.email, admin.password);
-  await expect(page).toHaveURL(/\/w$/);
+  await withAdminLoginLock(async () => {
+    await page.goto("/login");
+    await fillLogin(page, admin.email, admin.password);
+    await expect(page).toHaveURL(/\/w$/);
+    // The login gave an AAL1 session; owner actions need AAL2 (ADR 0050). See admin-mfa.ts.
+    await upgradeToAal2(page.context(), new URL(page.url()).origin);
+  });
   return admin;
 }
 
@@ -54,14 +60,10 @@ export async function createProject(page: Page, name: string) {
 export const projectItem = (page: Page, name: string) =>
   page.getByRole("list", { name: "Projects", exact: true }).getByRole("listitem", { name, exact: true });
 
+// Calls a function through the REST API as the browser's signed-in user: `status` is the HTTP
+// status, `error` the API's error body, `data` the rows.
 export async function rpc(context: BrowserContext, fn: string, args: Record<string, unknown>) {
-  const { url, key } = supabaseEnv();
-  const { access_token } = await readSession(context);
-  return fetch(`${url}/rest/v1/rpc/${fn}`, {
-    method: "POST",
-    headers: { apikey: key, authorization: `Bearer ${access_token}`, "content-type": "application/json" },
-    body: JSON.stringify(args),
-  });
+  return (await userClient(context)).rpc(fn, args);
 }
 
 // Makes the signed-in user of `client` a client of the workspace: test setup, so it adds the
@@ -70,14 +72,8 @@ export async function rpc(context: BrowserContext, fn: string, args: Record<stri
 // suite shares, and the tests of inviting itself need (e2e/invites.spec.ts and invite-cap.spec.ts
 // invite through the app; supabase/tests/database pins the RPCs).
 export async function joinAsClient(client: BrowserContext, workspaceId: string) {
-  const { url } = supabaseEnv();
-  const key = secretKey();
   const { access_token } = await readSession(client);
   const userId = (JSON.parse(Buffer.from(access_token.split(".")[1], "base64url").toString("utf8")) as { sub: string }).sub;
-  const res = await fetch(`${url}/rest/v1/workspace_members`, {
-    method: "POST",
-    headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json", prefer: "return=minimal" },
-    body: JSON.stringify({ workspace_id: workspaceId, user_id: userId, role: "client" }),
-  });
-  expect(res.status, `add client: ${await res.clone().text()}`).toBe(201);
+  const res = await secretClient().from("workspace_members").insert({ workspace_id: workspaceId, user_id: userId, role: "client" });
+  expect(res.status, `add client: ${JSON.stringify(res.error)}`).toBe(201);
 }
