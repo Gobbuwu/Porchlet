@@ -34,7 +34,8 @@ refactors: password-change flag module, Supabase error mapping, E2E test client.
 - **Unverified:** how `aal2()` behaves for sessions created by email links (amr `otp`, ADR 0023).
 - **SiegeKit R4** after TOTP merges (local).
 
-## M5: setup wizard and hardening
+## M5: setup wizard and hardening (spec #147, docs/milestones/M5.md)
+Changed in step 2: the wizard hashes the server's `RATE_LIMIT_KEY` instead of generating it, and checks migrations instead of the `pg_cron` job (already a migration), ADR 0056.
 - **Wizard** (`/setup`, Management API; the proxy's allowed list gains the setup routes): creates the
   bucket (today a migration, ADR 0036), claims the instance admin (today a documented SQL script),
   sets auth settings and templates (password minimum 10, `security_update_password_require_current_password`,
