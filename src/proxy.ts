@@ -21,6 +21,7 @@ import {
 //    /login and /signup. This is for convenience only: RLS is what protects data (ADR 0004).
 // 4. Sends a session that logged in with a common or breached password (ADR 0021), or that a
 //    reset link started (ADR 0023), from protected pages to /reset until the password is changed.
+//    Before that, a session at AAL1 whose user has a verified second factor goes to /mfa (ADR 0050).
 //    This gates pages only: Server Actions can be posted to any path, so an action that works on
 //    users' data must not rely on it (RLS decides what a session can read or change).
 
@@ -53,6 +54,7 @@ export async function proxy(request: NextRequest) {
   let signedIn = false;
   let sessionId = "";
   let emailedLinkSession = false;
+  let needsSecondFactor = false;
 
   // Visitors without a session cookie have no session to refresh, so they cost no auth call.
   const hasSession = request.cookies.getAll().some((c) => isAuthCookie(c.name));
@@ -75,6 +77,14 @@ export async function proxy(request: NextRequest) {
     signedIn = !!data?.claims?.sub;
     sessionId = typeof data?.claims?.session_id === "string" ? data.claims.session_id : "";
     emailedLinkSession = startedFromEmailedLink(data?.claims?.amr);
+    // Supabase Auth's `nextLevel` is aal2 when the user has a verified factor. It is asked of the
+    // server with the access token, not read from the session cookie, which the visitor can edit:
+    // a factor added on another device counts at once. This only gates pages; the database checks
+    // AAL itself (ADR 0050 decision 1).
+    if (signedIn && data?.claims?.aal === "aal1" && under(path, PROTECTED)) {
+      const token = (await supabase.auth.getSession()).data.session?.access_token;
+      needsSecondFactor = !!token && (await supabase.auth.mfa.getAuthenticatorAssuranceLevel(token)).data?.nextLevel === "aal2";
+    }
   }
 
   let response: NextResponse;
@@ -82,6 +92,11 @@ export async function proxy(request: NextRequest) {
     const login = new URL("/login", request.url);
     login.searchParams.set("next", path + request.nextUrl.search);
     response = NextResponse.redirect(login);
+  } else if (needsSecondFactor) {
+    // Before the password-change redirect below: a reset link's session passes /mfa first (U2).
+    const mfa = new URL("/mfa", request.url);
+    mfa.searchParams.set("next", path + request.nextUrl.search);
+    response = NextResponse.redirect(mfa);
   } else if (
     signedIn &&
     under(path, PROTECTED) &&
