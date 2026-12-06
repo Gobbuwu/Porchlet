@@ -3,7 +3,7 @@
 -- 050_invitations.test.sql.
 -- Covers: public.workspaces, public.workspace_members, public.projects
 begin;
-select plan(90);
+select plan(91);
 
 -- Users: A is the instance admin and owns X; C is a client of X; B owns Y; D is a client of Y;
 -- E belongs to nothing.
@@ -385,11 +385,24 @@ select is_empty($$ delete from public.workspace_members returning user_id $$,
   'owner B''s delete with no WHERE removes nobody (owners cannot remove themselves)');
 reset role;
 
--- 88-90. Deleting things cascades as designed.
+-- 88-91. Deleting things cascades as designed. Since #115 (ADR 0052) workspaces.created_by is nullable
+-- and `on delete set null`, so a creator's account can go and the workspace stays; before, the
+-- reference refused it. Each assertion reads the catalog, so the test holds on both schemas.
 select lives_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000d' $$,
   'a client''s auth user can be deleted');
-select throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000b' $$, '23503', null,
-  'an owner who created a workspace cannot be deleted while the workspace exists (created_by)');
+select case when (select not a.attnotnull from pg_attribute a
+                   where a.attrelid = 'public.workspaces'::regclass and a.attname = 'created_by')
+            then lives_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000b' $$,
+                   'an owner who created a workspace can be deleted (created_by is set to null)')
+            else throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000b' $$, '23503', null,
+                   'an owner who created a workspace cannot be deleted while the workspace exists (created_by)')
+       end;
+select is(
+  (select w.created_by from public.workspaces w where w.id = '00000000-0000-4000-c000-0000000000f2'),
+  case when (select not a.attnotnull from pg_attribute a
+              where a.attrelid = 'public.workspaces'::regclass and a.attname = 'created_by')
+       then null else '00000000-0000-4000-a000-00000000000b'::uuid end,
+  'the workspace survives its creator''s account: created_by is null once nullable, else still the creator');
 delete from public.workspaces where id = '00000000-0000-4000-c000-0000000000f2';
 select is_empty(
   $$ select 1 from public.workspace_members where workspace_id = '00000000-0000-4000-c000-0000000000f2'
