@@ -121,32 +121,28 @@ export const GENERIC_ERROR: MessageCode = "something-went-wrong";
 
 type AuthErrorLike = { status?: number; code?: string };
 
+// The one mapping from a Supabase Auth error code to the message a form shows, like DB_ERROR_KEYS
+// for database errors (ADR 0042, src/lib/db-errors.ts). The rate limits are not listed: they are
+// matched by HTTP 429 and the "over_" prefix in authErrorCode. Any other code gets the general
+// answer.
+export const AUTH_ERROR_CODES: Readonly<Record<string, MessageCode>> = {
+  invalid_credentials: "wrong-credentials",
+  email_not_confirmed: "email-not-confirmed",
+  weak_password: "weak-password",
+  same_password: "same-password",
+  // With require_current_password on (ADR 0023).
+  current_password_required: "current-password-required",
+  current_password_invalid: "current-password-wrong",
+  email_address_invalid: "invalid-email",
+  validation_failed: "invalid-email",
+  otp_expired: "link-used",
+  signup_disabled: "signup-disabled",
+};
+
 export function authErrorCode(error: AuthErrorLike): MessageCode {
   // Every Supabase Auth rate limit answers HTTP 429 (over_request_rate_limit,
   // over_email_send_rate_limit, over_sms_send_rate_limit).
   if (error.status === 429 || error.code?.startsWith("over_")) return TOO_MANY_ATTEMPTS;
-  switch (error.code) {
-    case "invalid_credentials":
-      return "wrong-credentials";
-    case "email_not_confirmed":
-      return "email-not-confirmed";
-    case "weak_password":
-      return "weak-password";
-    case "same_password":
-      return "same-password";
-    // With require_current_password on (ADR 0023).
-    case "current_password_required":
-      return "current-password-required";
-    case "current_password_invalid":
-      return "current-password-wrong";
-    case "email_address_invalid":
-    case "validation_failed":
-      return "invalid-email";
-    case "otp_expired":
-      return "link-used";
-    case "signup_disabled":
-      return "signup-disabled";
-    default:
-      return GENERIC_ERROR;
-  }
+  const code = error.code;
+  return code !== undefined && Object.hasOwn(AUTH_ERROR_CODES, code) ? AUTH_ERROR_CODES[code] : GENERIC_ERROR;
 }
