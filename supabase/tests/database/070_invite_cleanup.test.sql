@@ -73,7 +73,7 @@ select results_eq(
 
 -- 7-15. An owner withdraws invitations through the API (the owners' delete policy).
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 delete from public.invitations where id = '00000000-0000-4000-d000-000000000001';
 delete from public.invitations where id = '00000000-0000-4000-d000-000000000002';
 delete from public.invitations where id = '00000000-0000-4000-d000-000000000003';
@@ -141,7 +141,7 @@ insert into public.invitations (id, workspace_id, email, token_hash, invited_by,
   ('00000000-0000-4000-d000-000000000099', '00000000-0000-4000-c000-0000000000f1', 'p99@example.test',
    extensions.gen_random_bytes(32), '00000000-0000-4000-a000-00000000000a', null);
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 with d as (delete from public.invitations where id = '00000000-0000-4000-d000-000000000098' returning 1)
 select is(count(*)::int, 0, 'the owner deleting an accepted invitation removes nothing') from d;
 with d as (delete from public.invitations where workspace_id = '00000000-0000-4000-c000-0000000000f1' returning id)

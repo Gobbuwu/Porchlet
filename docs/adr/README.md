@@ -49,5 +49,11 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0047](0047-migration-gate.md) | Migrations on main never change; a new migration's statements that write rows or run code carry `-- data-change: ADR NNNN` (allow-list) | Accepted |
 | [0048](0048-e2e-clients-without-invitations.md) | E2E tests add clients with the local secret key, so only the invitation tests spend the admin's 20 invitations an hour | Accepted |
 | [0049](0049-spec-driven-flow-tests-locked-first.md) | 9-step spec-driven flow under a constitution; tests merge in `locked/` folders before the code, CI proves each fails, the code PR moves them unchanged | Accepted |
+| [0050](0050-totp-and-aal-rules.md) | TOTP through Supabase MFA; restrictive `mfa_ok()` on every table and definer function; owner checks need AAL2; 100 wrong codes a day | Accepted |
+| [0051](0051-resend-invitation.md) | `resend_invitation` rotates the token; counts against the hourly limit | Accepted |
+| [0052](0052-account-deletion.md) | `delete_account()` definer, references to the user set null; owners and the instance admin refused | Accepted |
+| [0053](0053-mfa-challenge-limits.md) | The two-factor page: a day-long limiter window and a one-use guard for codes | Accepted |
+| [0054](0054-settings-two-factor.md) | The settings page: a set-up in progress waits in a cookie, and owners are told to turn two-factor on | Accepted |
+| [0055](0055-delete-account-details.md) | Deleting an account: `is distinct from` for null uploaders, accept_invitation's lock order, approvals unique instead of primary key | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

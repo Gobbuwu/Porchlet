@@ -20,12 +20,14 @@ type FileRow = {
   size_bytes: number;
   state: FileState;
   created_at: string;
-  uploaded_by: string;
+  // Null once the uploader deleted their account (ADR 0052).
+  uploaded_by: string | null;
 };
 
 type Decision = {
   file_id: string;
-  client_id: string;
+  // Null once the client deleted their account (ADR 0052).
+  client_id: string | null;
   decision: "approved" | "changes_requested";
   comment: string | null;
 };
@@ -62,7 +64,8 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   if (!workspace.data || !membership.data || !project.data) notFound();
   const active = project.data.status === "active";
   const owner = membership.data.role === "owner";
-  const deletable = list.filter((f) => owner || f.uploaded_by === uid);
+  // A null uploader (a former member) is nobody's own file: only the owner can delete it.
+  const deletable = list.filter((f) => owner || (f.uploaded_by !== null && f.uploaded_by === uid));
   const decidable = active && !owner ? list.filter((f) => f.kind === "deliverable" && f.state === "stored") : [];
   const { byFile, names } = await loadDecisions(supabase, wid, owner, list.map((f) => f.id));
   // A message for a file that is gone (just deleted) shows at the top (ADR 0025).
@@ -90,7 +93,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           {list.map((f) => (
             <li key={f.id} aria-label={f.name}>
               <strong>{f.name}</strong> · {formatSize(f.size_bytes)} ·{" "}
-              {f.kind === "deliverable" ? "deliverable" : "from a client"}
+              {f.kind === "deliverable" ? "deliverable" : f.uploaded_by === null ? "from a former member" : "from a client"}
               {f.status === null ? (
                 <>
                   {" "}
@@ -157,15 +160,16 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
 
 // The viewer's own decision, and every client's current decision with the comment, as a list.
 function Decisions({ rows, uid, names }: { rows: Decision[]; uid: string; names: Map<string, string> }) {
-  const mine = rows.find((d) => d.client_id === uid);
+  const mine = rows.find((d) => d.client_id !== null && d.client_id === uid);
   return (
     <>
       {mine ? <p>Your decision: {DECISION_LABEL[mine.decision]}</p> : null}
       {rows.length > 0 ? (
         <ul aria-label="Decisions">
-          {rows.map((d) => (
-            <li key={d.client_id}>
-              {names.get(d.client_id) || "A client"}: {DECISION_LABEL[d.decision]}
+          {rows.map((d, i) => (
+            // Decisions of former members have no client id, so the key can't be it alone.
+            <li key={d.client_id ?? `former-${i}`}>
+              {d.client_id === null ? "a former member" : names.get(d.client_id) || "A client"}: {DECISION_LABEL[d.decision]}
               {d.comment ? <> “{d.comment}”</> : null}
             </li>
           ))}
@@ -204,7 +208,7 @@ async function loadDecisions(
       names.set(m.user_id, m.email);
     }
   } else {
-    const ids = [...new Set(rows.map((d) => d.client_id))];
+    const ids = [...new Set(rows.flatMap((d) => (d.client_id === null ? [] : [d.client_id])))];
     const profiles = await supabase.from("profiles").select("id, display_name").in("id", ids);
     if (profiles.error) console.warn(`member profiles failed: code=${profiles.error.code}`);
     for (const p of (profiles.data ?? []) as { id: string; display_name: string | null }[]) {

@@ -44,7 +44,7 @@ insert into public.files (id, workspace_id, project_id, kind, name, content_type
 create function pg_temp.as_user(p_uid text) returns void language sql as $$
   select set_config('request.jwt.claims',
     case when p_uid is null then '{"role":"authenticated"}'
-         else json_build_object('sub', p_uid, 'role', 'authenticated')::text end, true);
+         else json_build_object('sub', p_uid, 'role', 'authenticated', 'aal', 'aal2')::text end, true);
 $$;
 grant execute on function pg_temp.as_user(text) to authenticated;
 
@@ -53,7 +53,11 @@ grant execute on function pg_temp.as_user(text) to authenticated;
 select has_table('public', 'approvals', 'public.approvals exists');
 select columns_are('public', 'approvals', array['file_id', 'client_id', 'decision', 'comment', 'updated_at'],
   'public.approvals has exactly the expected columns');
-select col_is_pk('public', 'approvals', array['file_id', 'client_id'], 'one row per client per file');
+-- Since #115 (ADR 0052) client_id is nullable, so the key is a unique constraint, not a primary key.
+select case when exists (select 1 from pg_constraint c where c.conrelid = 'public.approvals'::regclass and c.contype = 'p')
+            then col_is_pk('public', 'approvals', array['file_id', 'client_id'], 'one row per client per file')
+            else col_is_unique('public', 'approvals', array['file_id', 'client_id'], 'one row per client per file')
+       end;
 select is(
   (select pg_get_constraintdef(c.oid) from pg_constraint c
     where c.conrelid = 'public.approvals'::regclass and c.contype = 'f' and c.confrelid = 'public.files'::regclass),
@@ -63,7 +67,7 @@ select ok((select relrowsecurity from pg_class where oid = 'public.approvals'::r
 select results_eq(
   $$ select p.polcmd::text collate "default", p.polpermissive,
             array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ',') collate "default"
-       from pg_policy p where p.polrelid = 'public.approvals'::regclass $$,
+       from pg_policy p where p.polrelid = 'public.approvals'::regclass and p.polpermissive $$,
   $$ values ('r'::text, true, 'authenticated'::text) $$,
   'approvals has exactly one policy: a permissive select for authenticated');
 select results_eq(

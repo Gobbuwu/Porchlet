@@ -20,6 +20,9 @@ export const MESSAGES = {
   "same-password": "Choose a password that is different from your current one.",
   "current-password-required": "Enter your current password.",
   "current-password-wrong": "Your current password is wrong.",
+  // A password session of a user with a verified factor can't change the password (Supabase Auth's
+  // insufficient_aal, measured in M4.md section 6). The first words are a link to /mfa (answer-text.tsx).
+  "password-needs-code": "Enter a code from your authenticator app to change your password.",
   "invalid-email": "Enter a valid email address.",
   "link-used": "This link has expired or was already used. Ask for a new one.",
   "link-invalid": "This link is not valid. Ask for a new one.",
@@ -32,8 +35,22 @@ export const MESSAGES = {
   "reset-sent": "If an account uses that email, we sent it a link to choose a new password.",
   "password-changed": "Your password has been changed.",
   "signed-out": "You are signed out.",
+  // Two-factor sign-in (M4, ADR 0050): also what a reused code answers.
+  "mfa-code-wrong": "That code is wrong. Try again.",
+  // The settings page's two-factor forms (M4, issue #112).
+  "mfa-enabled": "Two-factor sign-in is on.",
+  "mfa-factor-removed": "Authenticator removed.",
+  "mfa-name-invalid": "Enter a name of 1 to 40 characters, without hidden or control characters.",
+  "mfa-name-taken": "You already have an authenticator with that name. Choose another name.",
+  "mfa-enrol-expired": "Setting up took too long, or was started elsewhere. Set up again.",
+  // Deleting an account (M4, issue #115, ADR 0052). The two refusals are delete_account's.
+  "account-deleted": "Your account has been deleted.",
+  "owns-workspace": "You own a workspace, so you can't delete your account yet.",
+  "is-instance-admin": "This is the instance admin's account, so it can't be deleted.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
+  // ADR 0050. The words "Settings" in this text are a link to /settings (src/components/answer-text.tsx).
+  "mfa-required": "Turn on two-factor sign-in in Settings to do this.",
   "workspace-name-invalid": "Enter a workspace name of 1 to 80 characters, without hidden or control characters.",
   "project-name-invalid": "Enter a project name of 1 to 120 characters, without hidden or control characters.",
   "workspace-created": "Workspace created.",
@@ -49,6 +66,10 @@ export const MESSAGES = {
     "This address already has an account, so no email was sent. Copy the link below and send it to them.",
   "invite-email-failed": "The invitation was made, but the email could not be sent. Copy the link below and send it yourself.",
   "invite-revoked": "Invitation withdrawn.",
+  // ADR 0051: sent again with a new link; the old one no longer works.
+  "invite-resent": "Invitation sent again.",
+  "invite-resend-email-failed":
+    "The invitation has a new link, but the email could not be sent. Copy the link below and send it yourself. The old link no longer works.",
   "invite-already-accepted": "This invitation was already accepted, so it can't be withdrawn.",
   "invite-pending": "This address already has an open invitation. Withdraw it first to send a new one.",
   "invite-workspace-limit": "This workspace has 20 open invitations. Withdraw some before inviting more.",

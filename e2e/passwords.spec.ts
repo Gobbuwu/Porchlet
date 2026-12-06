@@ -17,8 +17,8 @@ import {
   setPasswordDirectly,
   signUp,
   signUpAndConfirm,
-  supabaseEnv,
 } from "./support/users";
+import { publicClient } from "./support/clients";
 
 // New passwords are checked against common and breached passwords (ADR 0019).
 
@@ -40,13 +40,8 @@ async function newAccountChoosingPassword(page: Page, tag: string) {
 
 // Whether `password` signs `email` in, tried straight against Supabase Auth (past the app's checks).
 async function passwordWorks(email: string, password: string) {
-  const { url, key } = supabaseEnv();
-  const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: { apikey: key, "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  return res.status === 200;
+  const { error } = await publicClient().auth.signInWithPassword({ email, password });
+  return error === null;
 }
 
 test("a new account's first password can't be a common one", async ({ page }) => {
