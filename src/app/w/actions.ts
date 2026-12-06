@@ -163,22 +163,79 @@ export async function inviteClient(_state: FormAnswer, formData: FormData): Prom
         .rpc("create_invitation", { p_workspace_id: ids.workspace_id, p_email: email })
         .single<{ invitation_id: string; token: string }>(),
     returns: "value",
-    done: async (invitation, { supabase, ids }, { origin, email }) => {
-      const link = inviteLink(origin, invitation.token);
-      // An unconfirmed sign-up with the address is deleted first, so the invite makes a fresh
-      // account with no password; a database trigger drops any password an invited account has
-      // when it is confirmed (ADR 0024 section 7). If the check fails, no email is sent.
-      const cleared = await clearUnconfirmedSignup(supabase, invitation.invitation_id);
-      const sent = cleared === null ? "failed" : await sendInviteEmail(email, link);
-      const notice =
-        sent === "sent" ? "invite-sent" : sent === "has-account" ? "invite-has-account" : "invite-email-failed";
-      const secure = isHttps(await headers());
-      (await cookies()).set(newInviteCookieName(secure), `${ids.workspace_id}.${invitation.token}`, {
-        ...hardenCookie({}, secure),
-        sameSite: "strict",
-        maxAge: NEW_INVITE_MAX_AGE,
-      });
-      return { notice };
+    done: async (invitation, { supabase, ids }, { origin, email }) =>
+      emailInvitation(supabase, ids.workspace_id, invitation, email, origin, {
+        sent: "invite-sent",
+        hasAccount: "invite-has-account",
+        failed: "invite-email-failed",
+      }),
+  });
+}
+
+// Emails an invitation's link and leaves it for the owner to copy: the shared end of inviteClient
+// and resendInvitation. An unconfirmed sign-up with the address is deleted first, so the invite
+// makes a fresh account with no password; a database trigger drops any password an invited account
+// has when it is confirmed (ADR 0024 section 7). If the check fails, no email is sent. The page
+// shows the link from a short-lived cookie whatever the email's outcome.
+async function emailInvitation(
+  supabase: SupabaseClient,
+  workspaceId: string,
+  invitation: { invitation_id: string; token: string },
+  email: string | null,
+  origin: string,
+  notices: { sent: MessageCode; hasAccount: MessageCode; failed: MessageCode },
+): Promise<{ notice: MessageCode }> {
+  const link = inviteLink(origin, invitation.token);
+  const cleared = await clearUnconfirmedSignup(supabase, invitation.invitation_id);
+  const sent = cleared === null || email === null ? "failed" : await sendInviteEmail(email, link);
+  const notice = sent === "sent" ? notices.sent : sent === "has-account" ? notices.hasAccount : notices.failed;
+  const secure = isHttps(await headers());
+  (await cookies()).set(newInviteCookieName(secure), `${workspaceId}.${invitation.token}`, {
+    ...hardenCookie({}, secure),
+    sameSite: "strict",
+    maxAge: NEW_INVITE_MAX_AGE,
+  });
+  return { notice };
+}
+
+// An owner sends an open invitation again (ADR 0051). Only a token's hash is stored, so
+// resend_invitation, as the owner, makes a new token (the old link stops working), restarts the
+// 7 days and counts as one of the owner's 20 sends an hour; it refuses an accepted invitation, a
+// client, and an owner below AAL2. The email goes to the invitation's own address, read back as
+// the owner (the form carries only ids), the way inviteClient's does.
+export async function resendInvitation(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "workspace invite-resend",
+    ids: { workspace_id: isUuid, invitation_id: isUuid },
+    page: ({ workspace_id }) => workspacePage(workspace_id),
+    form: ({ invitation_id }) => workspaceForms.resend(invitation_id),
+    input: () => {
+      const origin = siteOrigin();
+      if (!origin) {
+        console.warn("invite refused: SITE_URL is missing or not a bare http(s) origin");
+        return refuse(GENERIC_ERROR);
+      }
+      return origin;
+    },
+    call: ({ supabase, ids }) => supabase.rpc("resend_invitation", { p_invitation_id: ids.invitation_id }),
+    returns: "value",
+    done: async (token, { supabase, ids }, origin) => {
+      if (typeof token !== "string") return refuse(GENERIC_ERROR);
+      const { data: row } = await supabase
+        .from("invitations")
+        .select("email")
+        .eq("id", ids.invitation_id)
+        .eq("workspace_id", ids.workspace_id)
+        .maybeSingle<{ email: string }>();
+      // The token is already replaced, so a failed read sends nothing but still leaves the new link on the page.
+      return emailInvitation(
+        supabase,
+        ids.workspace_id,
+        { invitation_id: ids.invitation_id, token },
+        row?.email ?? null,
+        origin,
+        { sent: "invite-resent", hasAccount: "invite-has-account", failed: "invite-resend-email-failed" },
+      );
     },
   });
 }

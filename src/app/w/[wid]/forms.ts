@@ -9,4 +9,5 @@ export const workspaceForms = {
   status: (projectId: string) => `status-${projectId}`,
   member: (userId: string) => `member-${userId}`,
   invitation: (invitationId: string) => `invitation-${invitationId}`,
+  resend: (invitationId: string) => `resend-${invitationId}`,
 } as const;
