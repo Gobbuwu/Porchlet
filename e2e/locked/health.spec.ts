@@ -15,9 +15,7 @@ test("with the stack up, /api/health answers 200 and exactly {\"status\":\"ok\"}
   expect(response.headers()["cache-control"]).toBe("no-store");
   expect(response.headers()["content-type"]).toMatch(/^application\/json/);
   expect(response.headers()["set-cookie"]).toBeUndefined();
-});
-
-test("a burst of health checks from one visitor is not rate limited by Porchlet (D12)", async ({ request }) => {
+  // Not rate limited by Porchlet (D12): a burst from one visitor all answers 200.
   const statuses = [];
   for (let i = 0; i < 30; i++) statuses.push((await request.get("/api/health")).status());
   expect(statuses.filter((s) => s !== 200)).toEqual([]);
