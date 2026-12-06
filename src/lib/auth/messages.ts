@@ -66,6 +66,10 @@ export const MESSAGES = {
     "This address already has an account, so no email was sent. Copy the link below and send it to them.",
   "invite-email-failed": "The invitation was made, but the email could not be sent. Copy the link below and send it yourself.",
   "invite-revoked": "Invitation withdrawn.",
+  // ADR 0051: sent again with a new link; the old one no longer works.
+  "invite-resent": "Invitation sent again.",
+  "invite-resend-email-failed":
+    "The invitation has a new link, but the email could not be sent. Copy the link below and send it yourself. The old link no longer works.",
   "invite-already-accepted": "This invitation was already accepted, so it can't be withdrawn.",
   "invite-pending": "This address already has an open invitation. Withdraw it first to send a new one.",
   "invite-workspace-limit": "This workspace has 20 open invitations. Withdraw some before inviting more.",

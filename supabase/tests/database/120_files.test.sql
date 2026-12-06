@@ -5,7 +5,7 @@
 -- size_bytes is at the row's path in this bucket). Race cases are in scripts/ci/db-race-check.sh.
 -- Covers: public.files, storage.buckets (deliverables)
 begin;
-select plan(51);
+select plan(54);
 
 -- Users: A owns X, C is a client of X, R was a client of X and was removed, B owns Y, E belongs to
 -- nothing. X has an active project P and an archived project Q; Y has project PY.
@@ -72,8 +72,10 @@ select results_eq(
   $$ values
        ('files_project_id_workspace_id_fkey'::text,
         'FOREIGN KEY (project_id, workspace_id) REFERENCES projects(id, workspace_id) ON DELETE RESTRICT'),
-       ('files_uploaded_by_fkey', 'FOREIGN KEY (uploaded_by) REFERENCES auth.users(id)') $$,
-  'files reference their project and workspace (restrict) and their uploader (no on delete action)');
+       ('files_uploaded_by_fkey', 'FOREIGN KEY (uploaded_by) REFERENCES auth.users(id)'
+          || case when (select c.confdeltype from pg_constraint c where c.conname = 'files_uploaded_by_fkey'
+                          and c.conrelid = 'public.files'::regclass) = 'n' then ' ON DELETE SET NULL' else '' end) $$,
+  'files reference their project and workspace (restrict) and their uploader (no on delete action; since #115 on delete set null)');
 select results_eq(
   $$ select p.polname::text collate "default", p.polcmd::text collate "default", p.polpermissive,
             array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ',') collate "default",
@@ -277,13 +279,66 @@ reset role;
 select is((select state from public.files f join ids i on i.id = f.id where i.name = 'c1'), 'stored',
   'that row is stored');
 
--- 50-51. No row can vanish while its object stays: an account with files can't be deleted, nor a
--- project with files (ADR 0036 decision 5, and the composite foreign key).
-select throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000c' $$,
-  '23503', 'update or delete on table "users" violates foreign key constraint "files_uploaded_by_fkey" on table "files"',
-  'an account with files can''t be deleted (C created nothing else)');
+-- 50-52. No row can vanish while its object stays: an account with files can't be deleted (before
+-- #115, ADR 0052) or, since then, is deleted but leaves every file row with uploaded_by null; a
+-- project with files can't be deleted (ADR 0036 decision 5, and the composite foreign key).
+create temp table files_before as select count(*)::int as n from public.files;
+select case when (select not a.attnotnull from pg_attribute a
+                   where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by')
+            then lives_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000c' $$,
+                   'an account with files can be deleted (the file rows stay, uploaded_by null)')
+            else throws_ok($$ delete from auth.users where id = '00000000-0000-4000-a000-00000000000c' $$,
+                   '23503', 'update or delete on table "users" violates foreign key constraint "files_uploaded_by_fkey" on table "files"',
+                   'an account with files can''t be deleted (C created nothing else)')
+       end;
+select ok(
+  (select count(*)::int from public.files) = (select n from files_before)
+  and (select f.uploaded_by from public.files f join ids i on i.id = f.id where i.name = 'c1')
+      is not distinct from
+      case when (select not a.attnotnull from pg_attribute a
+                  where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by')
+           then null else '00000000-0000-4000-a000-00000000000c'::uuid end,
+  'no file row vanished, and C''s file has uploaded_by null once the column is nullable, else still C');
 select throws_ok($$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f1' $$,
   '23503', null, 'a project with files can''t be deleted');
+
+-- 53-54. A file whose uploader's account is gone (uploaded_by null, possible since #115) is nobody's
+-- upload: finish_upload refuses every signed-in user, as it refuses everyone but the uploader.
+-- Skipped while uploaded_by is NOT NULL (no such row can exist).
+create temp table orphan (id uuid);
+grant select on orphan to authenticated;
+do $do$
+declare v_id uuid;
+begin
+  if (select not a.attnotnull from pg_attribute a
+       where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by') then
+    insert into public.files (workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by)
+      values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-d000-0000000000f1', 'upload',
+              'orphan.txt', 'text/plain', 5, 'storing', null)
+      returning id into v_id;
+    insert into orphan values (v_id);
+    insert into storage.objects (bucket_id, name, metadata)
+      select 'deliverables', f.object_path, jsonb_build_object('size', 5)
+        from public.files f join orphan o on o.id = f.id;
+  end if;
+end
+$do$;
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-4000-a000-00000000000a');
+select case when (select not a.attnotnull from pg_attribute a
+                   where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by')
+            then throws_ok($$ select public.finish_upload((select id from orphan)) $$,
+                   '42501', 'not_allowed', 'finish_upload refuses a file with no uploader, even the owner')
+            else skip('uploaded_by is NOT NULL: no file without an uploader can exist', 1)
+       end;
+select pg_temp.as_user('00000000-0000-4000-a000-00000000000e');
+select case when (select not a.attnotnull from pg_attribute a
+                   where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by')
+            then throws_ok($$ select public.finish_upload((select id from orphan)) $$,
+                   '42501', 'not_allowed', 'finish_upload refuses a file with no uploader, a user in no workspace')
+            else skip('uploaded_by is NOT NULL: no file without an uploader can exist', 1)
+       end;
+reset role;
 
 select * from finish();
 rollback;
