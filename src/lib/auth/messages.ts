@@ -43,6 +43,10 @@ export const MESSAGES = {
   "mfa-name-invalid": "Enter a name of 1 to 40 characters, without hidden or control characters.",
   "mfa-name-taken": "You already have an authenticator with that name. Choose another name.",
   "mfa-enrol-expired": "Setting up took too long, or was started elsewhere. Set up again.",
+  // Deleting an account (M4, issue #115, ADR 0052). The two refusals are delete_account's.
+  "account-deleted": "Your account has been deleted.",
+  "owns-workspace": "You own a workspace, so you can't delete your account yet.",
+  "is-instance-admin": "This is the instance admin's account, so it can't be deleted.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
   // ADR 0050. The words "Settings" in this text are a link to /settings (src/components/answer-text.tsx).

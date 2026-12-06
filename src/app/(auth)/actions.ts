@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { endSession } from "@/lib/auth/end-session";
 import { mfaUrl, redirectToProtected, secondFactorStep } from "@/lib/auth/aal";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { flagMatchesSession, readPasswordChangeFlag, writePasswordChangeFlag } from "@/lib/auth/password-change-flag";
@@ -16,9 +17,8 @@ import { safeNext } from "@/lib/auth/redirect";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
 import { dbErrorCode } from "@/lib/db-errors";
-import { newInviteCookieName, tokenFromInviteLink } from "@/lib/invites";
+import { tokenFromInviteLink } from "@/lib/invites";
 import { isHttps } from "@/lib/http";
-import { hardenCookie } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { authForms } from "./forms";
 
@@ -53,19 +53,6 @@ function sessionIdOf(accessToken: string): string | null {
   } catch {
     return null;
   }
-}
-
-// Ends this browser's session and its password-change flag. "local" leaves the user's other
-// devices signed in. auth-js removes the session cookies before it asks Supabase to revoke the
-// refresh token, so the browser is signed out even when that call fails (measured with Supabase
-// Auth stopped: a 500 after about a minute, and no session cookie left; ADR 0021).
-async function endSession(supabase: Awaited<ReturnType<typeof createClient>>) {
-  const { error } = await supabase.auth.signOut({ scope: "local" });
-  if (error) logAuthError("logout", error);
-  await requirePasswordChange(null);
-  // The owner's new invite link (shown for 5 minutes) goes with the session.
-  const secure = isHttps(await headers());
-  (await cookies()).set(newInviteCookieName(secure), "", { ...hardenCookie({}, secure), sameSite: "strict", maxAge: 0 });
 }
 
 // Flags the session that `accessToken` belongs to. Without a session id the flag couldn't be
