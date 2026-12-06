@@ -8,3 +8,6 @@ export const settingsForms = {
   /** "Remove" on one authenticator (its factor id). */
   factor: (factorId: string) => `factor-${factorId}`,
 } as const;
+
+/** The longest name of an authenticator, in characters. */
+export const NAME_MAX = 40;

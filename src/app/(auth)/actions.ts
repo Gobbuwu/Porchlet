@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
 import { checkMfaCode } from "@/lib/auth/mfa-code";
+import { setPendingCookie } from "@/lib/auth/mfa-enrol";
 import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
 import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
@@ -314,6 +315,8 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
 
 export async function logOut(): Promise<void> {
   await endSession(await createClient());
+  // A set-up in progress on /settings holds a secret: it doesn't outlive the session.
+  await setPendingCookie(null);
   // The answer to the log-out form, which the login page doesn't show, so it shows at the top.
   redirectWithAnswer("/login", { notice: "signed-out" }, authForms.logOut);
 }

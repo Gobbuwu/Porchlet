@@ -4,13 +4,12 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { authErrorCode, GENERIC_ERROR } from "@/lib/auth/messages";
 import { checkMfaCode } from "@/lib/auth/mfa-code";
-import { decodePending, ENROL_MAX_AGE, enrolCookieName, encodePending } from "@/lib/auth/mfa-enrol";
+import { decodePending, encodePending, enrolCookieName, setPendingCookie } from "@/lib/auth/mfa-enrol";
 import { field, redirectWithAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
-import { hardenCookie } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid, nameProblem } from "@/lib/workspaces";
-import { settingsForms } from "./forms";
+import { NAME_MAX, settingsForms } from "./forms";
 
 // The two-factor forms of /settings (ADR 0050 decisions 4 and 6, ADR 0054), as Server Actions on
 // plain forms, so they work without JavaScript (ADR 0018): each one answers with a redirect to the
@@ -18,7 +17,6 @@ import { settingsForms } from "./forms";
 // 0005). Server Actions can be posted without the proxy's page checks, so each one checks the session.
 
 const PAGE = "/settings";
-const NAME_MAX = 40;
 // Hidden and control characters, as in the text rule for names (ADR 0039).
 const HIDDEN = /[\p{C}\p{Zl}\p{Zp}]/u;
 
@@ -36,25 +34,26 @@ function logAuthError(step: string, error: { status?: number; code?: string }) {
   console.warn(`auth ${step} failed: status=${error.status} code=${error.code}`);
 }
 
-async function setPending(value: string | null) {
-  const secure = isHttps(await headers());
-  (await cookies()).set(enrolCookieName(secure), value ?? "", {
-    ...hardenCookie({}, secure),
-    sameSite: "strict",
-    maxAge: value ? ENROL_MAX_AGE : 0,
-  });
-}
-
 // Removes the user's factors that were never confirmed: a set-up that was abandoned or started
 // again. Supabase refuses to enrol a second factor with the same name while one is unverified, and
 // allows removing an unverified factor at AAL1 (measured, M4.md section 6).
-async function dropUnverified(supabase: Supabase) {
-  const { data } = await supabase.auth.mfa.listFactors();
+// Returns false when it could not tell which factors there are, or could not remove one.
+async function dropUnverified(supabase: Supabase): Promise<boolean> {
+  const { data, error: listError } = await supabase.auth.mfa.listFactors();
+  if (listError) {
+    logAuthError("mfa-list", listError);
+    return false;
+  }
+  let ok = true;
   for (const f of data?.all ?? []) {
     if (f.status !== "unverified") continue;
     const { error } = await supabase.auth.mfa.unenroll({ factorId: f.id });
-    if (error) logAuthError("mfa-unenroll-unverified", error);
+    if (error) {
+      logAuthError("mfa-unenroll-unverified", error);
+      ok = false;
+    }
   }
+  return ok;
 }
 
 /** "Set up two-factor sign-in" / "Add another authenticator": enrols a TOTP factor and shows its QR. */
@@ -64,7 +63,8 @@ export async function startEnrol(formData: FormData): Promise<void> {
   if (nameProblem(name, NAME_MAX) || HIDDEN.test(name)) {
     return redirectWithAnswer(PAGE, { error: "mfa-name-invalid" }, settingsForms.setup);
   }
-  await dropUnverified(supabase);
+  // An unconfirmed factor left in the way would make the new one fail on its name, or leave a secret behind.
+  if (!(await dropUnverified(supabase))) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, settingsForms.setup);
   const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: name });
   if (error) {
     logAuthError("mfa-enroll", error);
@@ -75,31 +75,32 @@ export async function startEnrol(formData: FormData): Promise<void> {
   if (!pending) {
     // The QR is in a shape this app can't draw: drop the factor rather than show a secret with no code.
     console.warn("mfa enrol: the QR code from Supabase Auth is not in the expected shape");
-    await supabase.auth.mfa.unenroll({ factorId: data.id });
+    const dropped = await supabase.auth.mfa.unenroll({ factorId: data.id });
+    if (dropped.error) logAuthError("mfa-unenroll-unreadable", dropped.error);
     return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, settingsForms.setup);
   }
-  await setPending(pending);
+  await setPendingCookie(pending);
   redirect(PAGE);
 }
 
 /** "Turn on": a right code from the authenticator being set up confirms the factor; the session is AAL2. */
 export async function confirmEnrol(formData: FormData): Promise<void> {
   const { supabase, uid } = await signedIn();
-  const secure = isHttps(await headers());
-  const pending = decodePending((await cookies()).get(enrolCookieName(secure))?.value);
+  const pending = decodePending((await cookies()).get(enrolCookieName(isHttps(await headers())))?.value);
   if (!pending) return redirectWithAnswer(PAGE, { error: "mfa-enrol-expired" }, settingsForms.setup);
   const checked = await checkMfaCode(supabase, uid, pending.id, field(formData, "code").trim(), logAuthError);
   // A wrong code keeps the factor and the cookie: the page shows the same QR and secret again.
   if (!checked.ok) return redirectWithAnswer(PAGE, { error: checked.error }, settingsForms.confirm);
-  await setPending(null);
+  await setPendingCookie(null);
   redirectWithAnswer(PAGE, { notice: "mfa-enabled" });
 }
 
 /** "Cancel" on a set-up in progress: drops the unconfirmed factor. */
 export async function cancelEnrol(): Promise<void> {
   const { supabase } = await signedIn();
-  await dropUnverified(supabase);
-  await setPending(null);
+  const dropped = await dropUnverified(supabase);
+  await setPendingCookie(null);
+  if (!dropped) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, settingsForms.setup);
   redirect(PAGE);
 }
 

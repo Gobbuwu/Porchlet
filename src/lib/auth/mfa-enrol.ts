@@ -4,11 +4,25 @@
 // confirms the factor. The cookie holds the secret of a factor that does nothing until it is
 // verified, for the user whose browser it is in, for ten minutes.
 
+import { cookies, headers } from "next/headers";
+import { isHttps } from "@/lib/http";
+import { hardenCookie } from "@/lib/supabase/config";
+
 const COOKIE = "porchlet-mfa-enrol";
 export const ENROL_MAX_AGE = 10 * 60;
 
 export function enrolCookieName(secure: boolean): string {
   return secure ? `__Host-${COOKIE}` : COOKIE;
+}
+
+/** Sets the cookie to `value`, or removes it (null), with the same attributes either way, which a __Host- cookie needs. */
+export async function setPendingCookie(value: string | null): Promise<void> {
+  const secure = isHttps(await headers());
+  (await cookies()).set(enrolCookieName(secure), value ?? "", {
+    ...hardenCookie({}, secure),
+    sameSite: "strict",
+    maxAge: value ? ENROL_MAX_AGE : 0,
+  });
 }
 
 export type PendingFactor = {

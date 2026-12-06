@@ -8,7 +8,7 @@ import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
 import { cancelEnrol, confirmEnrol, removeFactor, startEnrol } from "./actions";
-import { settingsForms } from "./forms";
+import { NAME_MAX, settingsForms } from "./forms";
 
 export const metadata: Metadata = { title: "Settings · Porchlet" };
 
@@ -33,7 +33,11 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const secure = isHttps(await headers());
   const stored = decodePending((await cookies()).get(enrolCookieName(secure))?.value);
   const pending = stored && listed.data?.all.some((f) => f.id === stored.id && f.status === "unverified") ? stored : null;
-  const answers = pageAnswers(params, [settingsForms.setup, settingsForms.confirm, ...factors.map((f) => settingsForms.factor(f.id))]);
+  // The forms the page shows, so an answer for one that isn't there (a stale tab's) shows at the top.
+  const answers = pageAnswers(params, [
+    pending ? settingsForms.confirm : settingsForms.setup,
+    ...factors.map((f) => settingsForms.factor(f.id)),
+  ]);
 
   return (
     <main className="narrow">
@@ -108,7 +112,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           <form action={startEnrol} className="stack">
             <label>
               Name of this authenticator
-              <input name="name" defaultValue={freeName(factors.map((f) => f.friendly_name ?? ""))} required maxLength={80} autoComplete="off" />
+              <input name="name" defaultValue={freeName(factors.map((f) => f.friendly_name ?? ""))} required maxLength={NAME_MAX} autoComplete="off" />
             </label>
             <PageAnswer answer={answers.form(settingsForms.setup)} />
             <button type="submit">{factors.length ? "Add another authenticator" : "Set up two-factor sign-in"}</button>
