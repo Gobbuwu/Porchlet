@@ -44,39 +44,39 @@ grant execute on function private.aal2(), private.mfa_ok() to authenticated;
 
 -- The restrictive policy on every table in public ----------------------------------------------------
 create policy profiles_mfa_ok on public.profiles
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 create policy workspaces_mfa_ok on public.workspaces
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 create policy workspace_members_mfa_ok on public.workspace_members
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 create policy invitations_mfa_ok on public.invitations
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 create policy projects_mfa_ok on public.projects
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 create policy files_mfa_ok on public.files
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 create policy approvals_mfa_ok on public.approvals
-  as restrictive for all to authenticated using (private.mfa_ok()) with check (private.mfa_ok());
+  as restrictive for all to authenticated using ((select private.mfa_ok())) with check ((select private.mfa_ok()));
 
 -- aal2() on the owner policies ------------------------------------------------------------------------
 -- As in 20261125010000_workspaces.sql (and 20261125050000 for invitations_delete_owner), plus aal2().
 -- A client leaving (the second branch of the members delete) needs no aal2().
 alter policy workspaces_update_owner on public.workspaces
-  using (id in (select private.owner_workspace_ids()) and private.aal2())
-  with check (id in (select private.owner_workspace_ids()) and private.aal2());
+  using (id in (select private.owner_workspace_ids()) and (select private.aal2()))
+  with check (id in (select private.owner_workspace_ids()) and (select private.aal2()));
 alter policy workspace_members_delete_owner_or_self on public.workspace_members
   using (
-    (workspace_id in (select private.owner_workspace_ids()) and user_id <> (select auth.uid()) and private.aal2())
+    (workspace_id in (select private.owner_workspace_ids()) and user_id <> (select auth.uid()) and (select private.aal2()))
     or (user_id = (select auth.uid()) and role = 'client'));
 alter policy invitations_delete_owner on public.invitations
-  using (workspace_id in (select private.owner_workspace_ids()) and accepted_at is null and private.aal2());
+  using (workspace_id in (select private.owner_workspace_ids()) and accepted_at is null and (select private.aal2()));
 alter policy projects_insert_owner on public.projects
-  with check (workspace_id in (select private.owner_workspace_ids()) and private.aal2());
+  with check (workspace_id in (select private.owner_workspace_ids()) and (select private.aal2()));
 alter policy projects_update_owner on public.projects
-  using (workspace_id in (select private.owner_workspace_ids()) and private.aal2())
-  with check (workspace_id in (select private.owner_workspace_ids()) and private.aal2());
+  using (workspace_id in (select private.owner_workspace_ids()) and (select private.aal2()))
+  with check (workspace_id in (select private.owner_workspace_ids()) and (select private.aal2()));
 alter policy projects_delete_owner on public.projects
-  using (workspace_id in (select private.owner_workspace_ids()) and private.aal2());
+  using (workspace_id in (select private.owner_workspace_ids()) and (select private.aal2()));
 
 -- The definer functions -----------------------------------------------------------------------------
 -- Grants stay as the earlier migrations set them (create or replace keeps them).
