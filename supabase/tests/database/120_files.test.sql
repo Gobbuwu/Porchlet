@@ -35,7 +35,7 @@ create temp table ids (name text primary key, id uuid, path text);
 grant select, insert on ids to authenticated;
 
 create function pg_temp.as_user(p_uid text) returns void language sql as $$
-  select set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+  select set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated', 'aal', 'aal2')::text, true);
 $$;
 grant execute on function pg_temp.as_user(text) to authenticated;
 

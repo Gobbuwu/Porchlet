@@ -79,7 +79,7 @@ select set_config('request.jwt.claims', '{"role":"anon"}', true);
 select throws_ok($$ select public.clear_unconfirmed_signup('00000000-0000-4000-d000-000000000001') $$,
   '42501', null, 'anon cannot run the check');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select public.clear_unconfirmed_signup('00000000-0000-4000-d000-000000000001') $$,
   '42501', 'not_allowed', 'another workspace''s owner is refused');
 select throws_ok($$ select public.clear_unconfirmed_signup('00000000-0000-4000-d000-000000000007') $$,
@@ -88,7 +88,7 @@ select throws_ok($$ select public.clear_unconfirmed_signup('00000000-0000-4000-d
   '42501', 'not_allowed', 'an accepted invitation is refused');
 
 -- 10-16. The owner's check deletes only the unconfirmed, never-signed-in account with a password.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select is(public.clear_unconfirmed_signup('00000000-0000-4000-d000-000000000001'), 1,
   'an unconfirmed sign-up with the address is deleted (returns 1)');
 select is(public.clear_unconfirmed_signup('00000000-0000-4000-d000-000000000001'), 0,

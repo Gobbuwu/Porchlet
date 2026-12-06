@@ -7,6 +7,8 @@ const chromiumPath = process.env.PW_CHROMIUM_PATH;
 
 export default defineConfig({
   testDir: "./e2e",
+  // Enrols the E2E admin's TOTP factor once per run (ADR 0050).
+  globalSetup: "./e2e/support/global-setup.ts",
   // Locked tests (ADR 0049) run only under playwright.locked.config.ts, where each must fail.
   testIgnore: "**/locked/**",
   forbidOnly: !!process.env.CI,
