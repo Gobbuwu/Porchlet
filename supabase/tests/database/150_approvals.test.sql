@@ -44,7 +44,7 @@ insert into public.files (id, workspace_id, project_id, kind, name, content_type
 create function pg_temp.as_user(p_uid text) returns void language sql as $$
   select set_config('request.jwt.claims',
     case when p_uid is null then '{"role":"authenticated"}'
-         else json_build_object('sub', p_uid, 'role', 'authenticated')::text end, true);
+         else json_build_object('sub', p_uid, 'role', 'authenticated', 'aal', 'aal2')::text end, true);
 $$;
 grant execute on function pg_temp.as_user(text) to authenticated;
 

@@ -71,7 +71,7 @@ select results_eq(
 -- 22-32. As user A.
 set local role authenticated;
 select set_config('request.jwt.claims',
-  '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+  '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 
 select results_eq($$ select id from public.profiles $$,
   $$ values ('00000000-0000-4000-a000-00000000000a'::uuid) $$,
