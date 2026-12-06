@@ -71,7 +71,7 @@ select results_eq(
             ('start_delete(uuid)', true, true, false, true) $$,
   'start_delete and finish_delete: security definer, empty search_path, authenticated only');
 select ok(not has_table_privilege('authenticated', 'public.files', 'delete')
-          and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'files' and cmd in ('DELETE', 'ALL')),
+          and not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'files' and cmd in ('DELETE', 'ALL') and permissive = 'PERMISSIVE'),
   'files still has no delete grant and no delete policy: deletes go through the two functions');
 
 -- 3-11. Who may start a delete: refusals by exact key, each leaving the row as it was.

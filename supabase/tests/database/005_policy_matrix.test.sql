@@ -329,6 +329,7 @@ select is_empty(
        from pg_policy p join pg_class c on c.oid = p.polrelid
             join pg_namespace n on n.oid = c.relnamespace
       where n.nspname = 'public' and p.polcmd in ('w', 'd', '*')
+        and p.polpermissive -- a restrictive policy (ADR 0050's <table>_mfa_ok) only narrows; 175_aal_catalog.test.sql checks it
         and not exists (
           select 1 from (values ('anon'), ('authenticated')) r (rolname)
                         cross join (values ('w', 'UPDATE'), ('d', 'DELETE')) m (polcmd, priv)

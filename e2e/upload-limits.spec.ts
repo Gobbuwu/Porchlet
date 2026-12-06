@@ -1,7 +1,8 @@
 import { writeFileSync } from "node:fs";
 import type { BrowserContext, Page } from "@playwright/test";
 import { fileItem, fileRows, openProject, upload } from "./support/files";
-import { alertIn, readSession, signUpAndConfirm, supabaseEnv } from "./support/users";
+import { userClient } from "./support/clients";
+import { alertIn, signUpAndConfirm } from "./support/users";
 import { expect, test, waitForHydration } from "./support/test";
 import { createProject, createWorkspace, joinAsClient, logInAsAdmin, rpc, uniqueName } from "./support/workspaces";
 
@@ -38,7 +39,7 @@ async function addFileDirectly(context: BrowserContext, projectId: string, sizeB
       p_size_bytes: sizeBytes,
       p_content_type: "application/zip",
     });
-    expect(res.status, `add_file ${i + 1} of ${n}: ${await res.clone().text()}`).toBe(200);
+    expect(res.status, `add_file ${i + 1} of ${n}: ${JSON.stringify(res.error)}`).toBe(200);
   }
 }
 
@@ -100,12 +101,12 @@ test("types some systems use for listed formats are taken as the listed type", a
   await expect(fileItem(page, "song.mp3").getByRole("link", { name: "Download" })).toBeVisible();
   const res = await page.request.get(`/files/${(await fileRows(context, projectId))[0].id}`);
   expect(res.headers()["content-type"]).toBe("application/zip");
-  const { url, key } = supabaseEnv();
-  const { access_token } = await readSession(context);
-  const types = await fetch(`${url}/rest/v1/files?project_id=eq.${projectId}&select=name,content_type,state&order=created_at`, {
-    headers: { apikey: key, authorization: `Bearer ${access_token}` },
-  });
-  expect(await types.json()).toEqual([
+  const types = await (await userClient(context))
+    .from("files")
+    .select("name,content_type,state")
+    .eq("project_id", projectId)
+    .order("created_at");
+  expect(types.data).toEqual([
     { name: "win.zip", content_type: "application/zip", state: "stored" },
     { name: "song.mp3", content_type: "audio/mpeg", state: "stored" },
   ]);

@@ -9,11 +9,10 @@ import {
   newUser,
   openResetLink,
   openSignInLink,
-  readSession,
   signUp,
   signUpAndConfirm,
-  supabaseEnv,
 } from "./support/users";
+import { sessionClient } from "./support/clients";
 
 // Changing the password asks for the current one, unless the session came from an emailed link
 // (require_current_password in supabase/config.toml, ADR 0023). A session a reset link starts can't
@@ -35,15 +34,9 @@ test("a password session must give its current password, also when calling Supab
 
   // Supabase Auth itself refuses the change without it, so a stolen session token can't skip the
   // form by calling the API with the public key.
-  const { url, key } = supabaseEnv();
-  const { access_token } = await readSession(page.context());
-  const direct = await fetch(`${url}/auth/v1/user`, {
-    method: "PUT",
-    headers: { apikey: key, authorization: `Bearer ${access_token}`, "content-type": "application/json" },
-    body: JSON.stringify({ password: `${user.password}-direct` }),
-  });
-  expect(direct.status).toBe(400);
-  expect(((await direct.json()) as { error_code?: string }).error_code).toBe("current_password_required");
+  const direct = await (await sessionClient(page.context())).auth.updateUser({ password: `${user.password}-direct` });
+  expect(direct.error?.status).toBe(400);
+  expect(direct.error?.code).toBe("current_password_required");
 
   await page.goto("/reset");
   const save = page.getByRole("button", { name: "Save new password" });
@@ -186,11 +179,6 @@ test("a form rendered for a link session, posted after a password login, asks fo
 });
 
 async function endSessionServerSide(context: BrowserContext) {
-  const { url, key } = supabaseEnv();
-  const { access_token } = await readSession(context);
-  const logout = await fetch(`${url}/auth/v1/logout?scope=global`, {
-    method: "POST",
-    headers: { apikey: key, authorization: `Bearer ${access_token}` },
-  });
-  expect(logout.status).toBe(204);
+  const { error } = await (await sessionClient(context)).auth.signOut({ scope: "global" });
+  expect(error).toBeNull();
 }
