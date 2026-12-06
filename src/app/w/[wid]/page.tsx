@@ -15,6 +15,7 @@ import {
   leaveWorkspace,
   removeMember,
   renameProject,
+  resendInvitation,
   revokeInvitation,
   setProjectStatus,
 } from "../actions";
@@ -72,7 +73,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
           ...archived.map((p) => forms.status(p.id)),
           ...(members ?? []).filter((m) => m.userId !== uid).map((m) => forms.member(m.userId)),
           forms.invite,
-          ...(invitations ?? []).map((i) => forms.invitation(i.id)),
+          ...(invitations ?? []).flatMap((i) => [forms.invitation(i.id), forms.resend(i.id)]),
         ]
       : [forms.leave],
   );
@@ -239,6 +240,14 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                   <li key={i.id} aria-label={i.email}>
                     <strong>{i.email}</strong>{" "}
                     {new Date(i.expires_at) > new Date() ? `· expires ${i.expires_at.slice(0, 10)}` : "· expired"}
+                    <AuthForm
+                      action={resendInvitation}
+                      initialState={answers.form(forms.resend(i.id))}
+                      submitLabel="Send again"
+                    >
+                      {hidden}
+                      <input type="hidden" name="invitation_id" value={i.id} />
+                    </AuthForm>
                     <AuthForm
                       action={revokeInvitation}
                       initialState={answers.form(forms.invitation(i.id))}
