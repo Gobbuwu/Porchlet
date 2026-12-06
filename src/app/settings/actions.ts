@@ -1,13 +1,19 @@
 "use server";
 
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { authErrorCode, GENERIC_ERROR } from "@/lib/auth/messages";
+import { endSession } from "@/lib/auth/end-session";
+import { authErrorCode, GENERIC_ERROR, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { checkMfaCode } from "@/lib/auth/mfa-code";
 import { decodePending, encodePending, enrolCookieName, setPendingCookie } from "@/lib/auth/mfa-enrol";
+import { releaseLimits, RULES, takeLimits } from "@/lib/auth/rate-limit";
+import { dbErrorCode } from "@/lib/db-errors";
 import { field, redirectWithAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
+import { supabaseEnv } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
+import { visitorIp } from "@/lib/visitor-ip";
 import { isUuid, nameProblem } from "@/lib/workspaces";
 import { NAME_MAX, settingsForms } from "./forms";
 
@@ -128,4 +134,50 @@ export async function removeFactor(formData: FormData): Promise<void> {
   const refreshed = await supabase.auth.refreshSession();
   if (refreshed.error) logAuthError("mfa-refresh", refreshed.error);
   redirectWithAnswer(PAGE, { notice: "mfa-factor-removed" });
+}
+
+/**
+ * "Delete my account" (ADR 0052). The current password comes first (ASVS 3.7.1), checked by a
+ * separate client that keeps no session, under the login-failure limits (ADR 0015): the attempt takes
+ * its slot before the check and gives it back when the password is right (ADR 0022), so the sixth
+ * wrong try in a row is refused even with the right password. Then delete_account runs with the
+ * user's own session, never the secret key (ADR 0005); it refuses an owner and the instance admin,
+ * and for a user with a verified factor it needs the session at AAL2, which the proxy has ensured
+ * for /settings. The browser is signed out locally; the account's other sessions go with its row.
+ */
+export async function deleteAccount(formData: FormData): Promise<void> {
+  const { supabase } = await signedIn();
+  const form = settingsForms.deleteAccount;
+  const claims = (await supabase.auth.getClaims()).data?.claims;
+  const email = typeof claims?.email === "string" ? claims.email : "";
+  const password = field(formData, "current_password");
+  if (!email) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+  if (!password) return redirectWithAnswer(PAGE, { error: "current-password-required" }, form);
+
+  const taken = await takeLimits(supabase, await visitorIp(await headers()), RULES.loginFailures(email));
+  if (taken.status === "limited") return redirectWithAnswer(PAGE, { error: TOO_MANY_ATTEMPTS }, form);
+  if (taken.status === "unavailable") return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+
+  const { url, key } = supabaseEnv();
+  const checker = createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const { error } = await checker.auth.signInWithPassword({ email, password });
+  if (error) {
+    logAuthError("delete-account-password", error);
+    // A 429 means Supabase refused before checking the password, so it wasn't a guess.
+    if (error.status === 429) await releaseLimits(supabase, taken.hits);
+    return redirectWithAnswer(PAGE, { error: error.code === "invalid_credentials" ? "current-password-wrong" : authErrorCode(error) }, form);
+  }
+  await releaseLimits(supabase, taken.hits);
+  // The check's own session is of no use: end it, so a refused deletion leaves nothing behind.
+  const { error: closed } = await checker.auth.signOut({ scope: "local" });
+  if (closed) logAuthError("delete-account-check-signout", closed);
+
+  const { error: deleteError } = await supabase.rpc("delete_account");
+  if (deleteError) {
+    console.warn(`delete_account failed: code=${deleteError.code}`);
+    return redirectWithAnswer(PAGE, { error: dbErrorCode(deleteError) ?? GENERIC_ERROR }, form);
+  }
+  await endSession(supabase);
+  await setPendingCookie(null);
+  redirectWithAnswer("/", { notice: "account-deleted" });
 }

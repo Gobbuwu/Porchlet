@@ -5,6 +5,8 @@ export const settingsForms = {
   setup: "setup",
   /** "Turn on": the code from the authenticator being set up. */
   confirm: "confirm",
+  /** "Delete my account" (ADR 0052). */
+  deleteAccount: "delete-account",
   /** "Remove" on one authenticator (its factor id). */
   factor: (factorId: string) => `factor-${factorId}`,
 } as const;

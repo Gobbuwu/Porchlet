@@ -7,7 +7,8 @@ import { decodePending, enrolCookieName } from "@/lib/auth/mfa-enrol";
 import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
-import { cancelEnrol, confirmEnrol, removeFactor, startEnrol } from "./actions";
+import { PasswordField } from "@/components/fields";
+import { cancelEnrol, confirmEnrol, deleteAccount, removeFactor, startEnrol } from "./actions";
 import { NAME_MAX, settingsForms } from "./forms";
 
 export const metadata: Metadata = { title: "Settings · Porchlet" };
@@ -15,7 +16,7 @@ export const metadata: Metadata = { title: "Settings · Porchlet" };
 const DEFAULT_NAME = "Authenticator";
 
 // The signed-in user's account settings: the email, the way to change the password, and the
-// two-factor forms (ADR 0050, ADR 0054). Every form is a plain form on a Server Action, so the page
+// two-factor forms (ADR 0050, ADR 0054) and the delete-account form (ADR 0052). Every form is a plain form on a Server Action, so the page
 // works without JavaScript (ADR 0018); an answer comes back as a redirect carrying a message code.
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const supabase = await createClient();
@@ -37,6 +38,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const answers = pageAnswers(params, [
     pending ? settingsForms.confirm : settingsForms.setup,
     ...factors.map((f) => settingsForms.factor(f.id)),
+    settingsForms.deleteAccount,
   ]);
 
   return (
@@ -118,6 +120,20 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             <button type="submit">{factors.length ? "Add another authenticator" : "Set up two-factor sign-in"}</button>
           </form>
         )}
+      </section>
+
+      <section aria-labelledby="delete-account">
+        <h2 id="delete-account">Delete account</h2>
+        <p>
+          Deleting your account ends all your sessions and removes you from every workspace, and can&apos;t be undone. Files
+          you uploaded and decisions you made stay in the workspaces, shown as from a former member. A workspace
+          owner can&apos;t delete their account yet.
+        </p>
+        <form action={deleteAccount} className="stack">
+          <PasswordField label="Current password" name="current_password" autoComplete="current-password" />
+          <PageAnswer answer={answers.form(settingsForms.deleteAccount)} />
+          <button type="submit">Delete my account</button>
+        </form>
       </section>
     </main>
   );
