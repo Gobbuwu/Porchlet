@@ -7,6 +7,8 @@ import type { MessageCode } from "@/lib/auth/messages";
 // Raised as `raise exception '<key>' using errcode = ...` (P0001, or 42501 for not_allowed).
 export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   not_allowed: "not-allowed",
+  // The AAL rules (ADR 0050): an owner action below AAL2, or any call by a user with a verified factor at AAL1.
+  mfa_required: "mfa-required",
   invalid_email: "invalid-email",
   already_member: "already-member",
   invitation_pending: "invite-pending",
