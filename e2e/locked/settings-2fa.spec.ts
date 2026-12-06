@@ -42,7 +42,9 @@ test("settings shows the email and a link to change the password, and enrolling 
   await expect(page).toHaveURL(/\/w$/);
   expect(await aalOf(page.context())).toBe("aal1");
 
-  await page.goto("/settings");
+  // The workspaces page links to Settings.
+  await page.getByRole("link", { name: "Settings", exact: true }).click();
+  await expect(page).toHaveURL((u) => u.pathname === "/settings");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Settings");
   await expect(page.getByText(user.email).first()).toBeVisible();
   await expect(page.getByRole("link", { name: "Change password" })).toHaveAttribute("href", "/reset");
