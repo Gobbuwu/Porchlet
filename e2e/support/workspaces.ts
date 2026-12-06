@@ -29,9 +29,14 @@ export async function logInAsAdmin(page: Page) {
   await withAdminLoginLock(async () => {
     await page.goto("/login");
     await fillLogin(page, admin.email, admin.password);
-    await expect(page).toHaveURL(/\/w$/);
-    // The login gave an AAL1 session; owner actions need AAL2 (ADR 0050). See admin-mfa.ts.
+    // The admin has a factor, so the login lands on /w, or on /mfa once the challenge page
+    // exists (#111). Either way the session is AAL1; owner actions need AAL2 (ADR 0050).
+    await expect(page).toHaveURL(/\/(w|mfa\?next=%2Fw)$/);
     await upgradeToAal2(page.context(), new URL(page.url()).origin);
+    if (!/\/w$/.test(page.url())) {
+      await page.goto("/w");
+      await expect(page).toHaveURL(/\/w$/);
+    }
   });
   return admin;
 }

@@ -52,5 +52,7 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0050](0050-totp-and-aal-rules.md) | TOTP through Supabase MFA; restrictive `mfa_ok()` on every table and definer function; owner checks need AAL2; 100 wrong codes a day | Accepted |
 | [0051](0051-resend-invitation.md) | `resend_invitation` rotates the token; counts against the hourly limit | Accepted |
 | [0052](0052-account-deletion.md) | `delete_account()` definer, references to the user set null; owners and the instance admin refused | Accepted |
+| [0053](0053-mfa-challenge-limits.md) | The two-factor page: a day-long limiter window and a one-use guard for codes | Accepted |
+| [0054](0054-settings-two-factor.md) | The settings page: a set-up in progress waits in a cookie, and owners are told to turn two-factor on | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

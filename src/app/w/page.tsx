@@ -75,6 +75,9 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
           </AuthForm>
         </section>
       ) : null}
+      <p>
+        <Link href="/settings">Settings</Link>
+      </p>
       <form action={logOut}>
         <button type="submit">Log out</button>
       </form>
