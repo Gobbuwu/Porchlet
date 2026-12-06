@@ -260,6 +260,11 @@ jobs:
         run: |
           scripts/e2e/make-admin.sh
           PW_RUN=scripts/ci/in-playwright-image.sh scripts/ci/locked-must-fail.sh e2e
+      # Locked shell tests (scripts/ci/locked/*/test*.sh) need the database and Storage, which this
+      # job's stack has; each must fail until its script lands.
+      - name: Locked shell tests fail (ADR 0049)
+        if: ${{ !cancelled() && matrix.browser == 'chromium' }}
+        run: scripts/ci/locked-must-fail.sh shell
       # On failure: each failed test's page snapshot, and the whole auth log (a 200-line tail once
       # began just after the failing request, PR 16). Workflow commands are paused while printing.
       - name: Failed tests' page snapshots (on failure)
