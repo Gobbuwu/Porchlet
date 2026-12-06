@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SiegeKit R3 (M3, docs/milestones/M3.md section 5). Linux or WSL, from a Porchlet checkout:
 #   scripts/siegekit/r3-run.sh prepare   no questions: repo checks, local stack, app, backend-live
+#   scripts/siegekit/r3-run.sh access    as confirm, from the access checks on (after a failed record step)
 #   scripts/siegekit/r3-run.sh confirm   run it YOURSELF in a terminal: SiegeKit asks you to type
 #       "write test files", "test accounts" and "change test data", then, for the hosted
 #       porchlet-test bucket, "write test files" again and the host name. Nobody else types them.
@@ -11,7 +12,8 @@
 # account the local stack's instance admin.
 set -euo pipefail
 mode=${1:-}
-case "$mode" in prepare | confirm) ;; *) echo "usage: $0 prepare|confirm" >&2; exit 2 ;; esac
+# access: resume confirm at the access checks (skips trivy and storage-write).
+case "$mode" in prepare | confirm | access) ;; *) echo "usage: $0 prepare|confirm|access" >&2; exit 2 ;; esac
 SK_DIR=${SK_DIR:-$HOME/r3/siegekit}
 OUT=${OUT:-$HOME/r3/out}
 # shellcheck source=/dev/null # the runner's own optional environment file
@@ -83,13 +85,15 @@ if [ "$mode" = prepare ]; then
   exit 0
 fi
 
-# trivy needs an image download: SiegeKit asks here if it is not installed yet.
-clean=$(mktemp -d); git clone -q . "$clean/porchlet"
-scan trivy --only trivy "$clean/porchlet"
-rm -rf "$clean"
+if [ "$mode" = confirm ]; then
+  # trivy needs an image download: SiegeKit asks here if it is not installed yet.
+  clean=$(mktemp -d); git clone -q . "$clean/porchlet"
+  scan trivy --only trivy "$clean/porchlet"
+  rm -rf "$clean"
 
-echo "== local: storage-write"
-SIEGEKIT_SUPABASE_KEY="$local_key" scan storage-local --only storage-write --storage-url "$local_url" --source . http://127.0.0.1:3000/
+  echo "== local: storage-write"
+  SIEGEKIT_SUPABASE_KEY="$local_key" scan storage-local --only storage-write --storage-url "$local_url" --source . http://127.0.0.1:3000/
+fi
 
 echo "== local: record account A, then access-control and access-control-write"
 npx playwright install chromium >/dev/null

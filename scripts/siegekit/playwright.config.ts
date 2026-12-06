@@ -8,6 +8,8 @@ const chromiumPath = process.env.PW_CHROMIUM_PATH;
 export default defineConfig({
   testDir: ".",
   testMatch: /r2-record\.spec\.ts/,
+  // The E2E admin has a TOTP factor since M4 (#109): the recorders log in through /mfa with it.
+  globalSetup: "../../e2e/support/global-setup.ts",
   retries: 0,
   reporter: "line",
   use: {
