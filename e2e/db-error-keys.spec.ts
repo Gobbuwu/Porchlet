@@ -21,6 +21,8 @@ const INTERNAL = new Set([
   // bucket whose settings it didn't expect.
   "add_file needs read committed, not %",
   "deliverables bucket has other settings than ADR 0034 and 0036 set",
+  // Issue #114 (ADR 0051): resend_invitation counts the hourly sends, so it needs read committed too.
+  "resend_invitation needs read committed, not %",
 ]);
 
 const KEY = /^[a-z][a-z0-9_]*$/;
