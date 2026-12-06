@@ -4,7 +4,7 @@ import net from "node:net";
 // A minimal Postgres client for the tests that must run SQL on the local stack as `postgres`
 // (the fake Management API, e2e/support/fake-management-api.ts, and test setup that looks behind
 // the app's back). The Playwright image has no psql and the repo has no `pg` package, so this
-// speaks the wire protocol: startup, SCRAM-SHA-256 (or md5 or a password in the clear), and the
+// speaks the wire protocol: startup, SCRAM-SHA-256 only (the local stack's method; any other method is refused), and the
 // simple query protocol. Local stack only: the default URL is the stack's database port from
 // supabase/config.toml and its default password.
 
@@ -127,12 +127,7 @@ export async function query(sql: string, url = process.env.E2E_DB_URL ?? DEFAULT
       if (type === "R") {
         const code = body.readInt32BE(0);
         if (code === 0) continue; // AuthenticationOk
-        if (code === 3) socket.write(message("p", cstr(cfg.password)));
-        else if (code === 5) {
-          const inner = createHash("md5").update(cfg.password + cfg.user).digest("hex");
-          const outer = createHash("md5").update(Buffer.concat([Buffer.from(inner), body.subarray(4, 8)])).digest("hex");
-          socket.write(message("p", cstr(`md5${outer}`)));
-        } else if (code === 10) {
+        if (code === 10) {
           nonce = randomBytes(18).toString("base64");
           clientFirstBare = `n=,r=${nonce}`;
           const first = Buffer.from(`n,,${clientFirstBare}`);
