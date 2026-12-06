@@ -5,6 +5,7 @@ import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
+import { flagMatchesSession, readPasswordChangeFlag, writePasswordChangeFlag } from "@/lib/auth/password-change-flag";
 import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
 import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
 import { visitorIp } from "@/lib/visitor-ip";
@@ -14,7 +15,7 @@ import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-a
 import { dbErrorCode } from "@/lib/db-errors";
 import { newInviteCookieName, tokenFromInviteLink } from "@/lib/invites";
 import { isHttps } from "@/lib/http";
-import { hardenCookie, passwordChangeCookieName } from "@/lib/supabase/config";
+import { hardenCookie } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
 import { authForms } from "./forms";
 
@@ -35,19 +36,9 @@ async function takeAttempt(
   return { hits: result.hits };
 }
 
-// Sets or clears the cookie that sends this browser's app pages to /reset (ADR 0021). It holds the
-// flagged session's id, and the proxy acts on it only while that session is the signed-in one, so
-// it can't follow a later sign-in. It lives as long as the session cookies (@supabase/ssr's 400
-// days), so closing the browser doesn't drop it, and is cleared with the same attributes, which a
-// __Host- cookie needs.
-const FLAG_MAX_AGE = 400 * 24 * 60 * 60;
-
+// Sets or clears the flag that sends this browser's app pages to /reset (ADR 0021).
 async function requirePasswordChange(sessionId: string | null) {
-  const secure = isHttps(await headers());
-  (await cookies()).set(passwordChangeCookieName(secure), sessionId ?? "", {
-    ...hardenCookie({}, secure),
-    maxAge: sessionId ? FLAG_MAX_AGE : 0,
-  });
+  writePasswordChangeFlag(await cookies(), isHttps(await headers()), sessionId);
 }
 
 // The session id (the session_id claim) of an access token Supabase Auth just issued to this
@@ -221,9 +212,9 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
   // check, the new one is flagged too, so a link is no way around the change (ADR 0021). As in the
   // proxy, the flag counts only while it holds the current session's id, and it is carried only to
   // a session of the same user: another account's link in this browser has nothing to change.
-  const flag = (await cookies()).get(passwordChangeCookieName(isHttps(await headers())))?.value;
+  const flag = readPasswordChangeFlag(await cookies(), isHttps(await headers()));
   const claims = flag ? (await supabase.auth.getClaims()).data?.claims : undefined;
-  const flaggedUser = !!flag && flag === claims?.session_id ? claims.sub : undefined;
+  const flaggedUser = flagMatchesSession(flag, claims?.session_id) ? claims?.sub : undefined;
   const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
   if (error) {
     logAuthError(`verify-${type}`, error);
