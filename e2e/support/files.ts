@@ -1,8 +1,6 @@
 import { readFileSync } from "node:fs";
 import type { BrowserContext, Page } from "@playwright/test";
-import { readSession, secretKey, supabaseEnv } from "./users";
-
-export { secretKey };
+import { secretClient, userClient } from "./clients";
 import { expect } from "./test";
 import { projectItem } from "./workspaces";
 
@@ -39,26 +37,19 @@ export async function download(page: Page, name: string): Promise<{ filename: st
 }
 
 export async function objectExists(path: string): Promise<boolean> {
-  const { url } = supabaseEnv();
-  const key = secretKey();
-  const res = await fetch(`${url}/storage/v1/object/info/deliverables/${path}`, {
-    headers: { apikey: key, authorization: `Bearer ${key}` },
-  });
-  if (res.ok) return true;
-  const body = await res.text();
-  // storage-api answers a missing object with 400 and statusCode 404 in the body, or 404.
-  if (res.status === 404 || /"statusCode"\s*:\s*"?404/.test(body)) return false;
-  throw new Error(`object info failed: ${res.status} ${body}`);
+  // storage-js answers a missing object with false and throws on any other failure.
+  const { data, error } = await secretClient().storage.from("deliverables").exists(path);
+  if (typeof data !== "boolean") throw new Error(`object exists failed: ${JSON.stringify(error)}`);
+  return data;
 }
 
 /** The signed-in user's view of the project's file rows, through RLS. */
 export async function fileRows(context: BrowserContext, projectId: string) {
-  const { url, key } = supabaseEnv();
-  const { access_token } = await readSession(context);
-  const res = await fetch(
-    `${url}/rest/v1/files?project_id=eq.${projectId}&select=id,name,state,object_path,kind&order=created_at`,
-    { headers: { apikey: key, authorization: `Bearer ${access_token}` } },
-  );
-  expect(res.status).toBe(200);
-  return (await res.json()) as { id: string; name: string; state: string; object_path: string; kind: string }[];
+  const res = await (await userClient(context))
+    .from("files")
+    .select("id,name,state,object_path,kind")
+    .eq("project_id", projectId)
+    .order("created_at");
+  expect(res.status, JSON.stringify(res.error)).toBe(200);
+  return res.data as { id: string; name: string; state: string; object_path: string; kind: string }[];
 }

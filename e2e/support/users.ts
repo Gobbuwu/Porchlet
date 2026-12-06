@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
+import { publicClient, readSession, sessionClient, sessionCookies, type Session } from "./clients";
 import { confirmLink, mailCount, verifyLink } from "./mail";
 
 // A fresh address and password per test, so tests can run in parallel and in any order.
@@ -62,21 +62,6 @@ export const alertIn = (page: Page) => page.locator('main [role="alert"]');
 // Session cookie names from src/lib/supabase/config.ts.
 export const isAuthCookie = (name: string) => /^(__Host-)?porchlet-auth/.test(name);
 
-type Session = { access_token: string; refresh_token: string; expires_at: number };
-
-// @supabase/ssr stores the session as "base64-" + base64url(JSON), split into .0, .1, ... when
-// large. Plain-HTTP runs use the bare cookie name.
-async function sessionCookies(context: BrowserContext) {
-  const cookies = (await context.cookies()).filter((c) => /^porchlet-auth(\.\d+)?$/.test(c.name));
-  return cookies.sort((a, b) => a.name.localeCompare(b.name));
-}
-
-export async function readSession(context: BrowserContext): Promise<Session> {
-  const raw = (await sessionCookies(context)).map((c) => c.value).join("");
-  expect(raw.startsWith("base64-"), "session cookie format").toBe(true);
-  return JSON.parse(Buffer.from(raw.slice(7), "base64url").toString("utf8")) as Session;
-}
-
 // Marks the stored access token as expired, so the next request makes the server refresh it
 // with the refresh token, as it would after jwt_expiry (1 hour).
 export async function expireSession(context: BrowserContext): Promise<Session> {
@@ -90,41 +75,14 @@ export async function expireSession(context: BrowserContext): Promise<Session> {
   return session;
 }
 
-// The app's Supabase settings, from the .env.local that scripts/e2e/write-env.sh writes.
-export function supabaseEnv(): { url: string; key: string } {
-  const env = Object.fromEntries(
-    readFileSync(".env.local", "utf8")
-      .split("\n")
-      .filter((l) => l.includes("="))
-      .map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1).trim()]),
-  );
-  return { url: env.NEXT_PUBLIC_SUPABASE_URL, key: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY };
-}
-
-// The local stack's secret key, from the .env.local that scripts/e2e/write-env.sh writes: only the
-// tests read Storage behind the app's back, to show what is (not) there, and add clients to a
-// workspace without spending the admin's invitations (joinAsClient).
-export function secretKey(): string {
-  const line = readFileSync(".env.local", "utf8")
-    .split("\n")
-    .find((l) => l.startsWith("SUPABASE_SECRET_KEY="));
-  if (!line) throw new Error("no SUPABASE_SECRET_KEY in .env.local: run scripts/e2e/write-env.sh");
-  return line.slice("SUPABASE_SECRET_KEY=".length).trim();
-}
-
 // Sets the signed-in user's password by calling Supabase Auth directly, skipping the app's check.
 // The session must come from an emailed link: Supabase Auth asks a password session for the
 // current password (require_current_password, ADR 0023). "password1234" is in the bundled list,
 // so the login check needs no Pwned Passwords call.
 export async function setPasswordDirectly(context: BrowserContext, password: string) {
-  const { url, key } = supabaseEnv();
-  const { access_token } = await readSession(context);
-  const response = await fetch(`${url}/auth/v1/user`, {
-    method: "PUT",
-    headers: { apikey: key, authorization: `Bearer ${access_token}`, "content-type": "application/json" },
-    body: JSON.stringify({ password }),
-  });
-  expect(response.status, "Supabase Auth takes the password directly").toBe(200);
+  const client = await sessionClient(context);
+  const { error } = await client.auth.updateUser({ password });
+  expect(error, "Supabase Auth takes the password directly").toBeNull();
 }
 
 // Asks for a reset email in this browser and opens its link, ending on /reset with a new session.
@@ -154,14 +112,9 @@ export async function flaggedUser(page: Page, context: BrowserContext, tag: stri
 // Asks Supabase Auth's API for a sign-in link (it sends one to anyone who asks; the app offers
 // none) and opens it through /auth/confirm, whose type=email takes the link's token hash.
 export async function openSignInLink(page: Page, email: string) {
-  const { url, key } = supabaseEnv();
   const before = await mailCount(email);
-  const otp = await fetch(`${url}/auth/v1/otp`, {
-    method: "POST",
-    headers: { apikey: key, "content-type": "application/json" },
-    body: JSON.stringify({ email, create_user: false }),
-  });
-  expect(otp.status).toBe(200);
+  const { error } = await publicClient().auth.signInWithOtp({ email, options: { shouldCreateUser: false } });
+  expect(error).toBeNull();
   const token = new URL(await verifyLink(email, /Your sign-in link/, before)).searchParams.get("token");
   expect(token).toBeTruthy();
   await page.goto(`/auth/confirm?${new URLSearchParams({ token_hash: token!, type: "email" })}`);
