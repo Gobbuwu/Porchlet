@@ -185,6 +185,9 @@ jobs:
       - name: Self-test the count cross-check with the database (its passing and uncovered-table cases)
         if: ${{ !cancelled() }}
         run: scripts/ci/test-db-count-check.sh
+      - name: Self-test the operator script that turns off a user's 2FA (ADR 0050 decision 7)
+        if: ${{ !cancelled() }}
+        run: scripts/ci/reset-2fa/test-reset-2fa.sh
       - name: Locked pgTAP tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh db
