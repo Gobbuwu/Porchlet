@@ -32,8 +32,12 @@ export const MESSAGES = {
   "reset-sent": "If an account uses that email, we sent it a link to choose a new password.",
   "password-changed": "Your password has been changed.",
   "signed-out": "You are signed out.",
+  // Two-factor sign-in (M4, ADR 0050): also what a reused code answers.
+  "mfa-code-wrong": "That code is wrong. Try again.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
+  // ADR 0050. The link to /settings comes with the settings page (issue #112).
+  "mfa-required": "Turn on two-factor sign-in in Settings to do this.",
   "workspace-name-invalid": "Enter a workspace name of 1 to 80 characters, without hidden or control characters.",
   "project-name-invalid": "Enter a project name of 1 to 120 characters, without hidden or control characters.",
   "workspace-created": "Workspace created.",
