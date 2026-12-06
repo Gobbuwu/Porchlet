@@ -8,7 +8,8 @@ import {
   WRONG_CODE,
 } from "@e2e/support/settings";
 import { expect, randomIp, test } from "@e2e/support/test";
-import { alertIn, fillLogin, supabaseEnv } from "@e2e/support/users";
+import { supabaseEnv } from "@e2e/support/clients";
+import { alertIn, fillLogin } from "@e2e/support/users";
 import { createClient } from "@supabase/supabase-js";
 
 // Ticket #112 (spec #104: US1, US3, US9, D1, D6, D10, U1, U4; ADR 0050 decision 6): the /settings

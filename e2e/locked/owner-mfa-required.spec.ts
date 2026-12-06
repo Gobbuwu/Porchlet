@@ -2,7 +2,8 @@ import { confirmedUser } from "@e2e/support/mfa";
 import { enrolOnSettings, MFA_REQUIRED } from "@e2e/support/settings";
 import { fileRows, openProject, PROJECT_URL, upload } from "@e2e/support/files";
 import { expect, randomIp, test } from "@e2e/support/test";
-import { alertIn, fillLogin, readSession, secretKey, signUpAndConfirm, supabaseEnv } from "@e2e/support/users";
+import { readSession, secretKey, supabaseEnv } from "@e2e/support/clients";
+import { alertIn, fillLogin, signUpAndConfirm } from "@e2e/support/users";
 import {
   createProject,
   createWorkspace,
