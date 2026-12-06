@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { mfaUrl, redirectToProtected, secondFactorStep } from "@/lib/auth/aal";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
 import { MFA_BUCKET_IP, releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
@@ -129,21 +130,20 @@ export async function logIn(_state: FormAnswer, formData: FormData): Promise<For
     return answer(page, { error: authErrorCode(error), email });
   }
   await releaseLimits(supabase, taken.hits);
+  // A user with a verified factor goes to the code page first, ahead of any password change: a
+  // redirect from a Server Action renders its target without the proxy, and verifyMfa forwards a
+  // flagged session to /reset after the code. An unknown level counts as "required" (fail closed).
+  const step = await secondFactorStep(supabase, data.session?.access_token);
   // The new-password check runs again at every login (ADR 0021), only after the password proved
   // right. It catches passwords set by calling Supabase Auth directly, set before ADR 0019, or
   // breached since. A flagged session can't use the app until the password is changed.
   if (await loginNeedsPasswordChange(password)) {
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: GENERIC_ERROR, email });
+    if (step !== "none") redirect(mfaUrl(next));
     redirectWithAnswer("/reset", { error: "password-change-required" });
   }
   await requirePasswordChange(null);
-  // A user with a verified factor goes to the code page now: a redirect from a Server Action renders
-  // its target without the proxy, so the proxy's redirect would not run for this one.
-  const level = (await supabase.auth.mfa.getAuthenticatorAssuranceLevel(data.session?.access_token)).data;
-  if (level?.nextLevel === "aal2" && level.currentLevel !== "aal2") {
-    redirect(`/mfa?${new URLSearchParams({ next })}`);
-  }
-  redirect(next);
+  redirect(step === "none" ? next : mfaUrl(next));
 }
 
 // The second step of sign-in (ADR 0050): challenge and verify the chosen factor with the user's own
@@ -179,8 +179,13 @@ export async function verifyMfa(formData: FormData): Promise<void> {
       await releaseLimits(supabase, slots);
       return redirectWithAnswer(page, { error: TOO_MANY_ATTEMPTS });
     }
-    await releaseLimits(supabase, claimed.hits);
-    return redirectWithAnswer(page, { error: challenge.error.status === 400 || challenge.error.status === 404 ? "mfa-code-wrong" : GENERIC_ERROR });
+    if (challenge.error.status === 400 || challenge.error.status === 404) {
+      await releaseLimits(supabase, claimed.hits);
+      return redirectWithAnswer(page, { error: "mfa-code-wrong" });
+    }
+    // Any other failure (a 5xx, a network error) says nothing about a code: both slots go back.
+    await releaseLimits(supabase, slots);
+    return redirectWithAnswer(page, { error: GENERIC_ERROR });
   }
   const { error } = await supabase.auth.mfa.verify({ factorId, challengeId: challenge.data.id, code });
   if (error) {
@@ -189,8 +194,9 @@ export async function verifyMfa(formData: FormData): Promise<void> {
       await releaseLimits(supabase, slots);
       return redirectWithAnswer(page, { error: TOO_MANY_ATTEMPTS });
     }
-    // A server fault says nothing about the code: give both slots back.
-    if (error.status !== undefined && error.status >= 500) {
+    // A server fault or a network failure (AuthRetryableFetchError, status 0 or none) says nothing
+    // about the code: give both slots back.
+    if (!error.status || error.status >= 500) {
       await releaseLimits(supabase, slots);
       return redirectWithAnswer(page, { error: GENERIC_ERROR });
     }
@@ -268,7 +274,7 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
   // LogoutAllExceptMe in its models/user.go). Their access tokens stay valid until they expire
   // (jwt_expiry, 1 hour) but can't be refreshed. E2E: "a password reset ends ... other sessions".
   await requirePasswordChange(null);
-  redirectWithAnswer("/w", { notice: "password-changed" });
+  return redirectToProtected(supabase, "/w", { notice: "password-changed" });
 }
 
 // Email links land on /auth/confirm, which shows a button that posts here. Verifying on POST
@@ -308,9 +314,9 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
     if (inviteToken) {
       const invitePage = `/invite?${new URLSearchParams({ token: inviteToken })}`;
       const signedIn = !!(await supabase.auth.getClaims()).data?.claims?.sub;
-      redirectWithAnswer(signedIn ? invitePage : `/login?${new URLSearchParams({ next: invitePage })}`, {
-        error: "invite-email-link-used",
-      });
+      const outcome = { error: "invite-email-link-used" } as const;
+      if (signedIn) return redirectToProtected(supabase, invitePage, outcome);
+      redirectWithAnswer(`/login?${new URLSearchParams({ next: invitePage })}`, outcome);
     }
     return answer(page, { error: "link-used" });
   }

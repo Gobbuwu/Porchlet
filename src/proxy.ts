@@ -1,5 +1,6 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { secondFactorStep } from "@/lib/auth/aal";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, DOWNLOAD_CSP, isDownloadPath, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
@@ -82,8 +83,9 @@ export async function proxy(request: NextRequest) {
     // a factor added on another device counts at once. This only gates pages; the database checks
     // AAL itself (ADR 0050 decision 1).
     if (signedIn && data?.claims?.aal === "aal1" && under(path, PROTECTED)) {
-      const token = (await supabase.auth.getSession()).data.session?.access_token;
-      needsSecondFactor = !!token && (await supabase.auth.mfa.getAuthenticatorAssuranceLevel(token)).data?.nextLevel === "aal2";
+      // An error or a missing answer sends the session to /mfa too (fail closed), where the page
+      // shows the error rather than bouncing back.
+      needsSecondFactor = (await secondFactorStep(supabase)) !== "none";
     }
   }
 

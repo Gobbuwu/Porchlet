@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { secondFactorStep } from "@/lib/auth/aal";
+import { GENERIC_ERROR, MESSAGES } from "@/lib/auth/messages";
 import { PageAnswer } from "@/components/page-answer";
 import { safeNext } from "@/lib/auth/redirect";
 import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
@@ -16,13 +18,24 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
   const supabase = await createClient();
   const { data: claims } = await supabase.auth.getClaims();
   if (!claims?.claims?.sub) redirect(`/login?${new URLSearchParams({ next: `/mfa?${new URLSearchParams({ next })}` })}`);
-  const token = (await supabase.auth.getSession()).data.session?.access_token;
-  const level = token ? (await supabase.auth.mfa.getAuthenticatorAssuranceLevel(token)).data : null;
+  const step = await secondFactorStep(supabase);
   // Nothing to prove: no verified factor, or already AAL2.
-  if (level?.nextLevel !== "aal2" || level.currentLevel === "aal2") redirect(next);
-  const factors = (await supabase.auth.mfa.listFactors()).data?.totp ?? [];
-  if (!factors.length) redirect(next);
+  if (step === "none") redirect(next);
   const answers = pageAnswers(params, [ONLY_FORM]);
+  // Fail closed: when Supabase Auth can't say, or can't list the factors, the page shows an error
+  // and no form. It doesn't redirect, so there is no loop with the proxy.
+  const listed = step === "required" ? await supabase.auth.mfa.listFactors() : null;
+  const factors = listed && !listed.error ? listed.data?.totp ?? [] : [];
+  if (!factors.length) {
+    return (
+      <main className="narrow">
+        <h1>Two-factor sign-in</h1>
+        <p role="alert" className="error">
+          {MESSAGES[GENERIC_ERROR]}
+        </p>
+      </main>
+    );
+  }
   const error = answers.form(ONLY_FORM).error;
   return (
     <main className="narrow">
