@@ -25,7 +25,7 @@ check() { # check <description> <true|false> [detail]
 [ -f "$script" ] || { echo "FAIL $script does not exist"; exit 1; }
 psql "$base/postgres" -X -tA -c 'select 1' >/dev/null || { echo "FAIL no database at the local stack's port; run npx supabase db start"; exit 1; }
 
-# shellcheck disable=SC2329 # runs through the EXIT trap
+# shellcheck disable=SC2317,SC2329 # runs through the EXIT trap
 cleanup() {
   psql "$base/postgres" -X -q -c "drop database if exists $scratch" >/dev/null 2>&1 || true
   rm -rf "$dir"
