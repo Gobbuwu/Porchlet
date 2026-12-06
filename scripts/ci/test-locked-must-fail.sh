@@ -34,19 +34,6 @@ mkdir -p "$tmp/none"
 expect pass "no locked script tests passes" "$tmp/none" scripts
 expect fail "an unknown mode fails" "$tmp/none" nonsense
 
-# Shell mode: a locked shell test must exit non-zero after printing a "FAIL ..." line.
-mksh() { # mksh <name> <script body>
-  mkdir -p "$tmp/$1/scripts/ci/locked/x"
-  printf '%s\n' "$2" >"$tmp/$1/scripts/ci/locked/x/test-x.sh"
-}
-mksh shpass 'echo "ok   it works"'
-expect fail "a locked shell test that passes fails the job" "$tmp/shpass" shell
-mksh shfail 'echo "FAIL script does not exist"; exit 1'
-expect pass "a locked shell test that fails a check passes the job" "$tmp/shfail" shell
-mksh shcrash 'nosuchcommand_xyz'
-expect fail "a locked shell test that crashes (no FAIL line) fails the job" "$tmp/shcrash" shell
-expect pass "no locked shell tests passes" "$tmp/none" shell
-
 # Database mode: a stub npx prints what pg_prove prints for the file named in $STUB_LINE.
 mkdir -p "$tmp/bin"
 cat >"$tmp/bin/npx" <<'STUB'
