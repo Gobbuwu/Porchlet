@@ -96,16 +96,25 @@ test("the 101st wrong code of a day is refused as too many attempts, also with t
   const origin = new URL(page.url()).origin;
 
   // 98 wrong codes posted straight at the page's form, to keep the test fast: the hidden fields a
-  // form carries (the ones Next.js adds to a Server Action form, and next) are read from the page
-  // and the code is replaced. A status of 400 or more would mean the post itself was refused, not
-  // the code (a form answer is a redirect or a page).
-  const hidden = await page
-    .locator("main form input[type=hidden]")
-    .evaluateAll((els) => els.map((e) => [(e as HTMLInputElement).name, (e as HTMLInputElement).value] as const));
+  // form carries (the ones Next.js adds to a Server Action form, and next) are read from the
+  // page's server HTML (React removes Next.js's action field from the DOM when it hydrates), and
+  // the code is replaced. The post is multipart, as a browser's form post to a Server Action is:
+  // Next.js does not run URL-encoded action posts. A status of 400 or more would mean the post
+  // itself was refused, not the code (a form answer is a redirect or a page).
+  const html = await (await page.request.get(page.url())).text();
+  const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+  const attr = (tag: string, name: string) =>
+    [...tag.matchAll(/\s([^\s=]+)="([^"]*)"/g)].find((m) => m[1] === name)?.[2];
+  const unescape = (v: string) =>
+    v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  const hidden = [...main.matchAll(/<input\b[^>]*>/g)]
+    .map((m) => m[0])
+    .filter((tag) => attr(tag, "type") === "hidden" && attr(tag, "name"))
+    .map((tag) => [unescape(attr(tag, "name")!), unescape(attr(tag, "value") ?? "")] as const);
   expect(hidden.length, "the form's own hidden fields").toBeGreaterThan(0);
   const post = (code: string) =>
     page.request.post(page.url(), {
-      form: { ...Object.fromEntries(hidden), code },
+      multipart: { ...Object.fromEntries(hidden), code },
       headers: { origin },
       maxRedirects: 0,
       failOnStatusCode: false,
