@@ -1,6 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { secondFactorStep } from "@/lib/auth/aal";
+import { flagMatchesSession, readPasswordChangeFlag } from "@/lib/auth/password-change-flag";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, DOWNLOAD_CSP, isDownloadPath, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
@@ -11,7 +12,6 @@ import {
   authCookieOptions,
   hardenCookie,
   isAuthCookie,
-  passwordChangeCookieName,
   supabaseEnv,
 } from "@/lib/supabase/config";
 
@@ -102,8 +102,7 @@ export async function proxy(request: NextRequest) {
   } else if (
     signedIn &&
     under(path, PROTECTED) &&
-    !!sessionId &&
-    request.cookies.get(passwordChangeCookieName(https))?.value === sessionId
+    flagMatchesSession(readPasswordChangeFlag(request.cookies, https), sessionId)
   ) {
     // A reset link's session is flagged until it saves a new password (ADR 0023); it didn't log in
     // with a password, so the login check's text would be wrong for it.
