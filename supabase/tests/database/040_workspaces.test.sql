@@ -50,6 +50,7 @@ select results_eq(
       where c.oid in ('public.workspaces'::regclass, 'public.workspace_members'::regclass,
                       'public.invitations'::regclass, 'public.projects'::regclass,
                       'public.profiles'::regclass)
+        and p.polpermissive -- the restrictive <table>_mfa_ok policies (ADR 0050) are checked by 175_aal_catalog.test.sql
       order by 1 $$,
   $$ values ('invitations.invitations_delete_owner:d:true:authenticated'),
             ('invitations.invitations_select_owner:r:true:authenticated'),
@@ -128,13 +129,13 @@ select ok(not has_function_privilege('authenticated', 'private.is_owner(uuid)', 
 
 -- 14-19. create_workspace.
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select public.create_workspace('B''s own') $$, '42501', 'not_allowed',
   'a user who is not the instance admin cannot create a workspace');
 select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 select throws_ok($$ select public.create_workspace('nobody') $$, '42501', 'not_allowed',
   'a JWT with no sub cannot create a workspace');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select lives_ok($$ insert into ids select 'X', public.create_workspace('X') $$,
   'the instance admin creates workspace X');
 select results_eq(
@@ -159,22 +160,22 @@ reset role;
 set local role authenticated;
 
 -- 22-28. Workspaces: members see theirs, nobody sees others'.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select name from public.workspaces $$, $$ values ('X') $$, 'owner A sees only X');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select name from public.workspaces $$, $$ values ('X') $$, 'client C sees only X');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select name from public.workspaces $$, $$ values ('Y') $$, 'owner B sees only Y');
 select is_empty($$ select 1 from public.workspaces where id = (select id from ids where name = 'X') $$,
   'B cannot read X by id');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.workspaces $$, 'outsider E sees no workspace');
 select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 select is_empty($$ select 1 from public.workspaces $$, 'a JWT with no sub sees no workspace');
 select is_empty($$ select 1 from public.workspace_members $$, 'a JWT with no sub sees no membership');
 
 -- 29-36. Workspaces: only the owner renames; nothing else is writable.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select results_eq(
   $$ update public.workspaces set name = 'X renamed' where id = (select id from ids where name = 'X') returning name $$,
   $$ values ('X renamed') $$, 'owner A renames X');
@@ -188,11 +189,11 @@ select throws_ok($$ update public.workspaces set storage_quota_bytes = 1e12 $$,
 select throws_ok($$ insert into public.workspaces (name, created_by) values ('direct', '00000000-0000-4000-a000-00000000000a') $$,
   '42501', null, 'workspaces cannot be inserted directly, even by the admin');
 select throws_ok($$ delete from public.workspaces $$, '42501', null, 'workspaces cannot be deleted');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 -- With no WHERE or RETURNING only the update policy decides which rows change; test 37 checks.
 select lives_ok($$ update public.workspaces set name = 'client was here' $$,
   'client C can run an update on workspaces with no WHERE clause');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select lives_ok($$ update public.workspaces set name = 'B was here' $$,
   'owner B can run an update on workspaces with no WHERE clause');
 reset role;
@@ -206,7 +207,7 @@ update public.workspaces set name = 'Y' where id = '00000000-0000-4000-c000-0000
 set local role authenticated;
 
 -- 38-48. Members: co-members see the membership list; nobody can add or change a membership.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select user_id, role from public.workspace_members order by role desc $$,
   $$ values ('00000000-0000-4000-a000-00000000000a'::uuid, 'owner'),
             ('00000000-0000-4000-a000-00000000000c'::uuid, 'client') $$,
@@ -217,17 +218,17 @@ select throws_ok(
   $$ insert into public.workspace_members (workspace_id, user_id, role)
      values ('00000000-0000-4000-c000-0000000000f2', '00000000-0000-4000-a000-00000000000c', 'owner') $$,
   '42501', null, 'client C cannot add themselves to Y (no insert grant)');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(
   $$ insert into public.workspace_members (workspace_id, user_id, role)
      select id, '00000000-0000-4000-a000-00000000000e', 'client' from ids where name = 'X' $$,
   '42501', null, 'outsider E cannot add themselves to X');
 select is_empty($$ select 1 from public.workspace_members $$, 'outsider E sees no memberships');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select is_empty(
   $$ delete from public.workspace_members where user_id = '00000000-0000-4000-a000-00000000000a' returning user_id $$,
   'client C cannot remove owner A');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select is_empty(
   $$ delete from public.workspace_members where user_id = '00000000-0000-4000-a000-00000000000a' returning user_id $$,
   'owner A cannot remove themselves (the workspace keeps its owner)');
@@ -236,7 +237,7 @@ select is_empty(
   'owner A cannot remove D, a client of Y');
 -- A filter or RETURNING also applies the select policy, which would hide a delete policy that let
 -- an owner delete any workspace's rows. With neither, only the delete policy decides.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select lives_ok($$ delete from public.workspace_members $$,
   'owner B can run a delete on memberships with no WHERE clause');
 reset role;
@@ -253,25 +254,25 @@ insert into public.workspace_members (workspace_id, user_id, role)
 set local role authenticated;
 
 -- 49-52. Profiles: co-members see each other; nobody else does.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select id, display_name from public.profiles order by id $$,
   $$ values ('00000000-0000-4000-a000-00000000000a'::uuid, 'Alice'),
             ('00000000-0000-4000-a000-00000000000c'::uuid, '') $$,
   'client C sees their own profile and owner A''s, not Y''s members''');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select id from public.profiles order by id $$,
   $$ values ('00000000-0000-4000-a000-00000000000b'::uuid), ('00000000-0000-4000-a000-00000000000d'::uuid) $$,
   'owner B sees only Y''s members'' profiles');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select id from public.profiles $$, $$ values ('00000000-0000-4000-a000-00000000000e'::uuid) $$,
   'outsider E sees only their own profile');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select is_empty(
   $$ update public.profiles set display_name = 'hacked' where id = '00000000-0000-4000-a000-00000000000a' returning id $$,
   'a co-member can read but not update another member''s profile');
 
 -- 53-69. Projects: the owner writes, members read, nobody crosses workspaces.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select lives_ok(
   $$ with p as (
        insert into public.projects (workspace_id, name) select id, 'X project' from ids where name = 'X'
@@ -302,7 +303,7 @@ select is_empty(
 select is_empty(
   $$ delete from public.projects where id = '00000000-0000-4000-d000-0000000000f2' returning id $$,
   'owner A cannot delete Y''s project');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select name from public.projects $$, $$ values ('X project 2') $$,
   'client C sees X''s project and not Y''s');
 select throws_ok(
@@ -315,10 +316,10 @@ select lives_ok($$ update public.projects set name = 'client blanket' $$,
   'client C can run an update on projects with no WHERE clause');
 select is_empty($$ delete from public.projects returning id $$, 'client C cannot delete any project');
 select lives_ok($$ delete from public.projects $$, 'client C can run a delete on projects with no WHERE clause');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.projects $$, 'outsider E sees no project');
 -- Owner B's unfiltered writes may touch only Y's project (see the memberships note above).
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select lives_ok($$ update public.projects set name = 'B blanket' $$,
   'owner B can run an update on projects with no WHERE clause');
 select lives_ok($$ delete from public.projects $$, 'owner B can run a delete on projects with no WHERE clause');
@@ -334,7 +335,7 @@ insert into public.projects (id, workspace_id, name) values
 set local role authenticated;
 
 -- 71-77. list_workspace_members: owners only, with emails.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select results_eq(
   $$ select user_id, role, display_name, email from public.list_workspace_members((select id from ids where name = 'X')) $$,
   $$ values ('00000000-0000-4000-a000-00000000000a'::uuid, 'owner', 'Alice', 'a@example.test'),
@@ -344,10 +345,10 @@ select throws_ok($$ select * from public.list_workspace_members('00000000-0000-4
   '42501', 'not_allowed', 'owner A cannot list Y''s members');
 select throws_ok($$ select * from public.list_workspace_members(null) $$, '42501', 'not_allowed',
   'a null workspace id is refused');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select * from public.list_workspace_members((select id from ids where name = 'X')) $$,
   '42501', 'not_allowed', 'client C cannot list members'' emails (decision D3)');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select * from public.list_workspace_members((select id from ids where name = 'X')) $$,
   '42501', 'not_allowed', 'outsider E cannot list X''s members');
 select throws_ok($$ select * from public.list_workspace_members(gen_random_uuid()) $$,
@@ -357,27 +358,27 @@ select throws_ok($$ select * from public.list_workspace_members((select id from 
   '42501', 'not_allowed', 'a JWT with no sub cannot list members');
 
 -- 78-83. A removed client loses access at once (T11); the profile view narrows with it.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select results_eq(
   $$ delete from public.workspace_members where user_id = '00000000-0000-4000-a000-00000000000c' returning user_id $$,
   $$ values ('00000000-0000-4000-a000-00000000000c'::uuid) $$, 'owner A removes client C');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.workspaces $$, 'removed client C sees no workspace');
 select is_empty($$ select 1 from public.projects $$, 'removed client C sees no project');
 select is_empty($$ select 1 from public.workspace_members $$, 'removed client C sees no membership');
 select results_eq($$ select id from public.profiles $$, $$ values ('00000000-0000-4000-a000-00000000000c'::uuid) $$,
   'removed client C sees only their own profile');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select id from public.profiles $$, $$ values ('00000000-0000-4000-a000-00000000000a'::uuid) $$,
   'owner A no longer sees removed client C''s profile');
 
 -- 84-87. A client can leave; a blanket delete by a client removes only their own membership.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000d","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000d","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ delete from public.workspace_members returning user_id $$,
   $$ values ('00000000-0000-4000-a000-00000000000d'::uuid) $$,
   'client D''s delete with no WHERE removes only D''s own membership (leaving Y)');
 select is_empty($$ select 1 from public.workspaces $$, 'after leaving, D sees no workspace');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select user_id from public.workspace_members $$,
   $$ values ('00000000-0000-4000-a000-00000000000b'::uuid) $$, 'owner B is still Y''s owner');
 select is_empty($$ delete from public.workspace_members returning user_id $$,

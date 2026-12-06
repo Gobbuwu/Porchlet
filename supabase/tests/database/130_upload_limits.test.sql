@@ -36,7 +36,7 @@ insert into public.projects (id, workspace_id, name, status) values
   ('00000000-0000-4000-d000-0000000001f4', '00000000-0000-4000-c000-0000000001f3', 'PZ', 'active');
 
 create function pg_temp.as_user(p_uid text) returns void language sql as $$
-  select set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+  select set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated', 'aal', 'aal2')::text, true);
 $$;
 grant execute on function pg_temp.as_user(text) to authenticated;
 

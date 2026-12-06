@@ -57,7 +57,7 @@ delete from private.invitation_sends;
 set local role authenticated;
 
 -- 8-15. create_invitation: owner only; token returned once, only its hash stored.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select lives_ok(
   $$ insert into tokens select 'C', i.invitation_id, i.token
        from public.create_invitation('00000000-0000-4000-c000-0000000000f1', '  C@Example.TEST ') i $$,
@@ -80,7 +80,7 @@ select is(
 select is((select count(*)::int from private.invitation_sends where user_id = '00000000-0000-4000-a000-00000000000a'), 1,
   'the invitation is counted in private.invitation_sends');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select lives_ok(
   $$ insert into tokens select 'C2', i.invitation_id, i.token
        from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'unused@example.test') i $$,
@@ -101,10 +101,10 @@ select throws_ok($$ select * from public.create_invitation('00000000-0000-4000-c
   'P0001', 'already_member', 'an address that is already a member is refused');
 select throws_ok($$ select * from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'c@example.test') $$,
   'P0001', 'invitation_pending', 'a second pending invitation to the same address is refused');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000d","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000d","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select * from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'x@example.test') $$,
   '42501', 'not_allowed', 'client D cannot invite');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select * from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'x@example.test') $$,
   '42501', 'not_allowed', 'outsider E cannot invite');
 select set_config('request.jwt.claims', '{"role":"authenticated"}', true);
@@ -112,7 +112,7 @@ select throws_ok($$ select * from public.create_invitation('00000000-0000-4000-c
   '42501', 'not_allowed', 'a JWT with no sub cannot invite');
 
 -- 25-35. Who sees and changes invitations.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select results_eq($$ select email from public.invitations order by email $$,
   $$ values ('c@example.test'), ('unused@example.test') $$, 'owner A sees X''s invitations');
 select throws_ok(
@@ -122,7 +122,7 @@ select throws_ok(
   '42501', null, 'invitations cannot be inserted directly, even by the owner');
 select throws_ok($$ update public.invitations set accepted_at = now() $$, '42501', null,
   'invitations cannot be updated directly');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000d","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000d","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.invitations $$, 'client D sees no invitations, not even X''s');
 select is_empty($$ delete from public.invitations returning id $$, 'client D cannot delete invitations');
 -- With no WHERE or RETURNING only the delete policy decides which rows go; the next test checks.
@@ -131,7 +131,7 @@ reset role;
 select is((select count(*)::int from public.invitations where workspace_id = '00000000-0000-4000-c000-0000000000f1'), 2,
   'client D''s blanket delete removed none of X''s invitations');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.invitations $$, 'owner B sees none of X''s invitations');
 select is_empty($$ delete from public.invitations returning id $$, 'owner B cannot delete X''s invitations');
 select lives_ok($$ delete from public.invitations $$, 'owner B can run a delete with no WHERE clause');
@@ -141,7 +141,7 @@ select is((select count(*)::int from public.invitations where workspace_id = '00
 set local role authenticated;
 
 -- 36-45. accept_invitation refusals.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(format('select public.accept_invitation(%L)', (select token from tokens where name = 'C')),
   'P0001', 'invitation_wrong_account', 'E cannot accept an invitation sent to c@example.test');
 select throws_ok($$ select public.accept_invitation('not-a-token') $$, 'P0001', 'invitation_invalid',
@@ -156,30 +156,30 @@ select throws_ok(format('select public.accept_invitation(%L)', (select token fro
   '42501', 'not_allowed', 'a JWT with no sub cannot accept');
 
 -- U has not confirmed their email.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 insert into tokens select 'U', i.invitation_id, i.token
   from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'u@example.test') i;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000000001","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000000001","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(format('select public.accept_invitation(%L)', (select token from tokens where name = 'U')),
   'P0001', 'email_not_confirmed', 'an account whose email is not confirmed cannot accept');
 
 -- F's invitation has expired.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 insert into tokens select 'F', i.invitation_id, i.token
   from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'f@example.test') i;
 reset role;
 update public.invitations set expires_at = now() - interval '1 second'
  where id = (select invitation_id from tokens where name = 'F');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000f","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000f","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(format('select public.accept_invitation(%L)', (select token from tokens where name = 'F')),
   'P0001', 'invitation_expired', 'an expired invitation cannot be accepted');
 select is_empty($$ select 1 from public.workspaces $$, 'after the refusals F is still in no workspace');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.workspaces $$, 'after the refusals E is still in no workspace');
 
 -- 46-52. accept_invitation: the right account joins as a client, once.
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000c","role":"authenticated","aal":"aal2"}', true);
 select is_empty($$ select 1 from public.workspaces $$, 'before accepting, C sees no workspace');
 select is(public.accept_invitation((select token from tokens where name = 'C')),
   '00000000-0000-4000-c000-0000000000f1'::uuid, 'C accepts and gets X''s id back');
@@ -188,7 +188,7 @@ select results_eq($$ select user_id, role from public.workspace_members where us
 select results_eq($$ select name from public.workspaces $$, $$ values ('X') $$, 'C now sees X');
 select throws_ok(format('select public.accept_invitation(%L)', (select token from tokens where name = 'C')),
   'P0001', 'invitation_used', 'the same invitation cannot be accepted twice');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select isnt((select accepted_at from public.invitations where id = (select invitation_id from tokens where name = 'C')),
   null, 'the invitation is marked accepted');
 
@@ -201,10 +201,10 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by)
 insert into public.workspace_members (workspace_id, user_id, role)
   values ('00000000-0000-4000-c000-0000000000f1', '00000000-0000-4000-a000-00000000000e', 'client');
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000e","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(format('select public.accept_invitation(%L)', repeat('ee', 32)), 'P0001', 'already_member',
   'accepting while already a member answers already_member');
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 
 -- 53-54. Revoking: the owner deletes a pending invitation and its link stops working.
 select results_eq(
@@ -214,7 +214,7 @@ reset role;
 insert into auth.users (id, email, email_confirmed_at)
   values ('00000000-0000-4000-a000-000000000002', 'unused@example.test', now());
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000000002","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-000000000002","role":"authenticated","aal":"aal2"}', true);
 select throws_ok(format('select public.accept_invitation(%L)', (select token from tokens where name = 'C2')),
   'P0001', 'invitation_invalid', 'a revoked invitation''s link no longer works');
 reset role;
@@ -225,7 +225,7 @@ insert into public.invitations (workspace_id, email, token_hash, invited_by)
          extensions.digest('pending' || g, 'sha256'), '00000000-0000-4000-a000-00000000000b'
     from generate_series(1, 20) g;
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000b","role":"authenticated","aal":"aal2"}', true);
 select throws_ok($$ select * from public.create_invitation('00000000-0000-4000-c000-0000000000f2', 'x@example.test') $$,
   'P0001', 'workspace_invitation_limit', 'a 21st pending invitation in one workspace is refused');
 reset role;
@@ -244,7 +244,7 @@ insert into private.invitation_sends (user_id, created_at)
 insert into private.invitation_sends (user_id, created_at)
   select '00000000-0000-4000-a000-00000000000a', now() - interval '61 minutes' from generate_series(1, 30);
 set local role authenticated;
-select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated"}', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a000-00000000000a","role":"authenticated","aal":"aal2"}', true);
 select lives_ok(
   $$ insert into tokens select 'H20', i.invitation_id, i.token
        from public.create_invitation('00000000-0000-4000-c000-0000000000f1', 'h20@example.test') i $$,

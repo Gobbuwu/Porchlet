@@ -1,5 +1,5 @@
-import { fileRows, openProject, PROJECT_URL, secretKey } from "./support/files";
-import { supabaseEnv } from "./support/users";
+import { secretClient } from "./support/clients";
+import { fileRows, openProject, PROJECT_URL } from "./support/files";
 import { expect, test } from "./support/test";
 import { createProject, createWorkspace, logInAsAdmin, rpc, uniqueName } from "./support/workspaces";
 
@@ -53,17 +53,12 @@ test.describe("hostile file names", () => {
     test(`saved and downloaded under its exact name: ${JSON.stringify(name)}`, async ({ page, context }) => {
       const body = Buffer.from("x\n");
       const add = await rpc(context, "add_file", { p_project_id: projectId, p_name: name, p_size_bytes: body.length, p_content_type: "text/plain" });
-      expect(add.status, await add.clone().text()).toBe(200);
-      const [{ file_id, object_path }] = (await add.json()) as { file_id: string; object_path: string }[];
-      const { url } = supabaseEnv();
-      const put = await fetch(`${url}/storage/v1/object/deliverables/${object_path}`, {
-        method: "POST",
-        headers: { apikey: secretKey(), authorization: `Bearer ${secretKey()}`, "content-type": "text/plain" },
-        body: new Blob([body], { type: "text/plain" }),
-      });
-      expect(put.status, await put.text()).toBe(200);
+      expect(add.status, JSON.stringify(add.error)).toBe(200);
+      const [{ file_id, object_path }] = add.data as { file_id: string; object_path: string }[];
+      const put = await secretClient().storage.from("deliverables").upload(object_path, body, { contentType: "text/plain" });
+      expect(put.error, "store the object").toBeNull();
       const fin = await rpc(context, "finish_upload", { p_file_id: file_id });
-      expect(fin.status, await fin.clone().text()).toBeLessThan(300);
+      expect(fin.status, JSON.stringify(fin.error)).toBeLessThan(300);
 
       expect((await fileRows(context, projectId)).map((r) => r.name)).toEqual([name]);
       const res = await page.request.get(`/files/${file_id}`);
@@ -81,7 +76,7 @@ test.describe("hostile file names", () => {
     test(`refused by the text rule, nothing stored: ${JSON.stringify(name)}`, async ({ context }) => {
       const add = await rpc(context, "add_file", { p_project_id: projectId, p_name: name, p_size_bytes: 2, p_content_type: "text/plain" });
       expect(add.status).toBe(400);
-      expect(await add.text()).toContain("files_name_text");
+      expect(JSON.stringify(add.error)).toContain("files_name_text");
       expect(await fileRows(context, projectId)).toEqual([]);
     });
   }

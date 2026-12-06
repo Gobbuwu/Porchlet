@@ -1,5 +1,6 @@
-import { fileItem, fileRows, objectExists, openProject, secretKey, upload } from "@e2e/support/files";
-import { alertIn, signUpAndConfirm, supabaseEnv } from "@e2e/support/users";
+import { secretClient } from "@e2e/support/clients";
+import { fileItem, fileRows, objectExists, openProject, upload } from "@e2e/support/files";
+import { alertIn, signUpAndConfirm } from "@e2e/support/users";
 import { expect, test } from "@e2e/support/test";
 import { createProject, createWorkspace, joinAsClient, logInAsAdmin, rpc, uniqueName } from "@e2e/support/workspaces";
 
@@ -12,13 +13,8 @@ const deleteButton = (page: import("@playwright/test").Page, name: string) =>
   fileItem(page, name).getByRole("button", { name: "Delete" });
 
 async function removeObjectBehindTheAppsBack(path: string) {
-  const { url } = supabaseEnv();
-  const key = secretKey();
-  const res = await fetch(`${url}/storage/v1/object/deliverables/${path}`, {
-    method: "DELETE",
-    headers: { apikey: key, authorization: `Bearer ${key}` },
-  });
-  expect(res.status, await res.clone().text()).toBe(200);
+  const { error } = await secretClient().storage.from("deliverables").remove([path]);
+  expect(error).toBeNull();
 }
 
 test("a client deletes their own file but not the owner's; the owner deletes any file", async ({ browser, page, context }) => {

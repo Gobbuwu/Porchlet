@@ -35,7 +35,7 @@ create temp table ids (name text primary key, id uuid, path text);
 grant select, insert on ids to authenticated;
 
 create function pg_temp.as_user(p_uid text) returns void language sql as $$
-  select set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated')::text, true);
+  select set_config('request.jwt.claims', json_build_object('sub', p_uid, 'role', 'authenticated', 'aal', 'aal2')::text, true);
 $$;
 grant execute on function pg_temp.as_user(text) to authenticated;
 
@@ -78,7 +78,7 @@ select results_eq(
   $$ select p.polname::text collate "default", p.polcmd::text collate "default", p.polpermissive,
             array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ',') collate "default",
             pg_get_expr(p.polqual, p.polrelid) collate "default"
-       from pg_policy p where p.polrelid = 'public.files'::regclass order by 1 $$,
+       from pg_policy p where p.polrelid = 'public.files'::regclass and p.polpermissive order by 1 $$,
   $$ values ('files_select_member'::text, 'r'::text, true, 'authenticated'::text,
              '(workspace_id IN ( SELECT private.member_workspace_ids() AS member_workspace_ids))'::text) $$,
   'files has one policy: members of the workspace select its files, set-based');
