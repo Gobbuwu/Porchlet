@@ -42,8 +42,13 @@ export async function checkMfaCode(
       await releaseLimits(supabase, slots);
       return { ok: false, error: TOO_MANY_ATTEMPTS };
     }
-    await releaseLimits(supabase, claimed.hits);
-    return { ok: false, error: challenge.error.status === 400 || challenge.error.status === 404 ? "mfa-code-wrong" : GENERIC_ERROR };
+    if (challenge.error.status === 400 || challenge.error.status === 404) {
+      await releaseLimits(supabase, claimed.hits);
+      return { ok: false, error: "mfa-code-wrong" };
+    }
+    // Any other failure (a 5xx, a network error) says nothing about a code: both slots go back.
+    await releaseLimits(supabase, slots);
+    return { ok: false, error: GENERIC_ERROR };
   }
   const { error } = await supabase.auth.mfa.verify({ factorId, challengeId: challenge.data.id, code });
   if (error) {
@@ -52,8 +57,9 @@ export async function checkMfaCode(
       await releaseLimits(supabase, slots);
       return { ok: false, error: TOO_MANY_ATTEMPTS };
     }
-    // A server fault says nothing about the code: give both slots back.
-    if (error.status !== undefined && error.status >= 500) {
+    // A server fault or a network failure (AuthRetryableFetchError, status 0 or none) says nothing
+    // about the code: give both slots back.
+    if (!error.status || error.status >= 500) {
       await releaseLimits(supabase, slots);
       return { ok: false, error: GENERIC_ERROR };
     }

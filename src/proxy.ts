@@ -1,5 +1,7 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { secondFactorStep } from "@/lib/auth/aal";
+import { flagMatchesSession, readPasswordChangeFlag } from "@/lib/auth/password-change-flag";
 import { startedFromEmailedLink } from "@/lib/auth/session";
 import { contentSecurityPolicy, DOWNLOAD_CSP, isDownloadPath, newNonce } from "@/lib/csp";
 import { isHttps } from "@/lib/http";
@@ -10,7 +12,6 @@ import {
   authCookieOptions,
   hardenCookie,
   isAuthCookie,
-  passwordChangeCookieName,
   supabaseEnv,
 } from "@/lib/supabase/config";
 
@@ -82,8 +83,9 @@ export async function proxy(request: NextRequest) {
     // a factor added on another device counts at once. This only gates pages; the database checks
     // AAL itself (ADR 0050 decision 1).
     if (signedIn && data?.claims?.aal === "aal1" && under(path, PROTECTED)) {
-      const token = (await supabase.auth.getSession()).data.session?.access_token;
-      needsSecondFactor = !!token && (await supabase.auth.mfa.getAuthenticatorAssuranceLevel(token)).data?.nextLevel === "aal2";
+      // An error or a missing answer sends the session to /mfa too (fail closed), where the page
+      // shows the error rather than bouncing back.
+      needsSecondFactor = (await secondFactorStep(supabase)) !== "none";
     }
   }
 
@@ -100,8 +102,7 @@ export async function proxy(request: NextRequest) {
   } else if (
     signedIn &&
     under(path, PROTECTED) &&
-    !!sessionId &&
-    request.cookies.get(passwordChangeCookieName(https))?.value === sessionId
+    flagMatchesSession(readPasswordChangeFlag(request.cookies, https), sessionId)
   ) {
     // A reset link's session is flagged until it saves a new password (ADR 0023); it didn't log in
     // with a password, so the login check's text would be wrong for it.
