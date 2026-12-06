@@ -8,7 +8,9 @@ import { mfaUrl, redirectToProtected, secondFactorStep } from "@/lib/auth/aal";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { flagMatchesSession, readPasswordChangeFlag, writePasswordChangeFlag } from "@/lib/auth/password-change-flag";
 import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
-import { MFA_BUCKET_IP, releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
+import { checkMfaCode } from "@/lib/auth/mfa-code";
+import { setPendingCookie } from "@/lib/auth/mfa-enrol";
+import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
 import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
 import { startedFromEmailedLink } from "@/lib/auth/session";
@@ -147,57 +149,8 @@ export async function verifyMfa(formData: FormData): Promise<void> {
   const supabase = await createClient();
   const claims = (await supabase.auth.getClaims()).data?.claims;
   if (!claims?.sub) redirect(`/login?${new URLSearchParams({ next: page })}`);
-  const taken = await takeLimits(supabase, MFA_BUCKET_IP, RULES.mfaFailures(claims.sub));
-  if (taken.status === "limited") return redirectWithAnswer(page, { error: TOO_MANY_ATTEMPTS });
-  if (taken.status === "unavailable") return redirectWithAnswer(page, { error: GENERIC_ERROR });
-  const factorId = field(formData, "factor");
-  const code = field(formData, "code").trim();
-  // A code that was already taken is wrong, whichever session sends it again; the failure slot stays
-  // counted, since to the visitor this is one more wrong code.
-  const claimed = await takeLimits(supabase, MFA_BUCKET_IP, RULES.mfaCodeUsed(factorId, code));
-  if (claimed.status === "limited") return redirectWithAnswer(page, { error: "mfa-code-wrong" });
-  if (claimed.status === "unavailable") {
-    await releaseLimits(supabase, taken.hits);
-    return redirectWithAnswer(page, { error: GENERIC_ERROR });
-  }
-  const slots = [...taken.hits, ...claimed.hits];
-  const challenge = await supabase.auth.mfa.challenge({ factorId });
-  if (challenge.error) {
-    logAuthError("mfa-challenge", challenge.error);
-    // Supabase refused before looking at a code, or the factor isn't the user's: no guess was made
-    // when it was a 429, and a factor that doesn't exist is as wrong as a wrong code.
-    if (challenge.error.status === 429) {
-      await releaseLimits(supabase, slots);
-      return redirectWithAnswer(page, { error: TOO_MANY_ATTEMPTS });
-    }
-    if (challenge.error.status === 400 || challenge.error.status === 404) {
-      await releaseLimits(supabase, claimed.hits);
-      return redirectWithAnswer(page, { error: "mfa-code-wrong" });
-    }
-    // Any other failure (a 5xx, a network error) says nothing about a code: both slots go back.
-    await releaseLimits(supabase, slots);
-    return redirectWithAnswer(page, { error: GENERIC_ERROR });
-  }
-  const { error } = await supabase.auth.mfa.verify({ factorId, challengeId: challenge.data.id, code });
-  if (error) {
-    logAuthError("mfa-verify", error);
-    if (error.status === 429) {
-      await releaseLimits(supabase, slots);
-      return redirectWithAnswer(page, { error: TOO_MANY_ATTEMPTS });
-    }
-    // A server fault or a network failure (AuthRetryableFetchError, status 0 or none) says nothing
-    // about the code: give both slots back.
-    if (!error.status || error.status >= 500) {
-      await releaseLimits(supabase, slots);
-      return redirectWithAnswer(page, { error: GENERIC_ERROR });
-    }
-    // Any other refusal is a wrong code (or a malformed one): it stays counted as a failure, and the
-    // code's claim goes back, so the same text can be sent again if it turns out right later.
-    await releaseLimits(supabase, claimed.hits);
-    return redirectWithAnswer(page, { error: "mfa-code-wrong" });
-  }
-  // Right: the failure slot goes back, the code's claim stays.
-  await releaseLimits(supabase, taken.hits);
+  const checked = await checkMfaCode(supabase, claims.sub, field(formData, "factor"), field(formData, "code").trim(), logAuthError);
+  if (!checked.ok) return redirectWithAnswer(page, { error: checked.error });
   // A redirect from a Server Action renders its target without the proxy, so a session that must
   // change its password first (a reset link's, U2, or ADR 0021's) is sent to /reset here.
   const now = (await supabase.auth.getClaims()).data?.claims;
@@ -239,6 +192,10 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
   );
   if (error) {
     logAuthError("reset-update", error);
+    // A password session of a user with a verified factor is below the AAL2 that Supabase Auth asks
+    // for a password change (401 insufficient_aal, measured): the session is fine, so it stays, and
+    // the answer points to the code page.
+    if (error.code === "insufficient_aal") return answer("/reset", { error: "password-needs-code" });
     // auth-js answers AuthSessionMissingError (400, no code) when Supabase Auth no longer knows the
     // session, for example after it was ended server-side while its access token was still valid
     // (measured, ADR 0023). That token would keep the visitor "signed in" here until it expires, so
@@ -349,6 +306,8 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
 
 export async function logOut(): Promise<void> {
   await endSession(await createClient());
+  // A set-up in progress on /settings holds a secret: it doesn't outlive the session.
+  await setPendingCookie(null);
   // The answer to the log-out form, which the login page doesn't show, so it shows at the top.
   redirectWithAnswer("/login", { notice: "signed-out" }, authForms.logOut);
 }
