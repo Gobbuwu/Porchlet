@@ -53,7 +53,11 @@ grant execute on function pg_temp.as_user(text) to authenticated;
 select has_table('public', 'approvals', 'public.approvals exists');
 select columns_are('public', 'approvals', array['file_id', 'client_id', 'decision', 'comment', 'updated_at'],
   'public.approvals has exactly the expected columns');
-select col_is_pk('public', 'approvals', array['file_id', 'client_id'], 'one row per client per file');
+-- Since #115 (ADR 0052) client_id is nullable, so the key is a unique constraint, not a primary key.
+select case when exists (select 1 from pg_constraint c where c.conrelid = 'public.approvals'::regclass and c.contype = 'p')
+            then col_is_pk('public', 'approvals', array['file_id', 'client_id'], 'one row per client per file')
+            else col_is_unique('public', 'approvals', array['file_id', 'client_id'], 'one row per client per file')
+       end;
 select is(
   (select pg_get_constraintdef(c.oid) from pg_constraint c
     where c.conrelid = 'public.approvals'::regclass and c.contype = 'f' and c.confrelid = 'public.files'::regclass),
