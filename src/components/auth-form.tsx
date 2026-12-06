@@ -2,6 +2,7 @@
 
 import { useActionState, useLayoutEffect, useState, type ReactNode } from "react";
 import type { FormAnswer } from "@/lib/form-answer";
+import { AnswerText } from "./answer-text";
 import { EmailField } from "./fields";
 
 type Props = {
@@ -50,7 +51,7 @@ function ActionForm({
       {children}
       {state.error ? (
         <p role="alert" className="error">
-          {state.error}
+          <AnswerText text={state.error} />
         </p>
       ) : null}
       {state.notice ? (

@@ -20,6 +20,9 @@ export const MESSAGES = {
   "same-password": "Choose a password that is different from your current one.",
   "current-password-required": "Enter your current password.",
   "current-password-wrong": "Your current password is wrong.",
+  // A password session of a user with a verified factor can't change the password (Supabase Auth's
+  // insufficient_aal, measured in M4.md section 6). The first words are a link to /mfa (answer-text.tsx).
+  "password-needs-code": "Enter a code from your authenticator app to change your password.",
   "invalid-email": "Enter a valid email address.",
   "link-used": "This link has expired or was already used. Ask for a new one.",
   "link-invalid": "This link is not valid. Ask for a new one.",
@@ -32,9 +35,17 @@ export const MESSAGES = {
   "reset-sent": "If an account uses that email, we sent it a link to choose a new password.",
   "password-changed": "Your password has been changed.",
   "signed-out": "You are signed out.",
+  // Two-factor sign-in (M4, ADR 0050): also what a reused code answers.
+  "mfa-code-wrong": "That code is wrong. Try again.",
+  // The settings page's two-factor forms (M4, issue #112).
+  "mfa-enabled": "Two-factor sign-in is on.",
+  "mfa-factor-removed": "Authenticator removed.",
+  "mfa-name-invalid": "Enter a name of 1 to 40 characters, without hidden or control characters.",
+  "mfa-name-taken": "You already have an authenticator with that name. Choose another name.",
+  "mfa-enrol-expired": "Setting up took too long, or was started elsewhere. Set up again.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
-  // ADR 0050. The link to /settings comes with the settings page (issue #112).
+  // ADR 0050. The words "Settings" in this text are a link to /settings (src/components/answer-text.tsx).
   "mfa-required": "Turn on two-factor sign-in in Settings to do this.",
   "workspace-name-invalid": "Enter a workspace name of 1 to 80 characters, without hidden or control characters.",
   "project-name-invalid": "Enter a project name of 1 to 120 characters, without hidden or control characters.",

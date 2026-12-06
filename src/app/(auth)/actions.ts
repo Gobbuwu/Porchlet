@@ -4,9 +4,12 @@ import { randomBytes } from "node:crypto";
 import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { mfaUrl, redirectToProtected, secondFactorStep } from "@/lib/auth/aal";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { flagMatchesSession, readPasswordChangeFlag, writePasswordChangeFlag } from "@/lib/auth/password-change-flag";
 import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
+import { checkMfaCode } from "@/lib/auth/mfa-code";
+import { setPendingCookie } from "@/lib/auth/mfa-enrol";
 import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
 import { visitorIp } from "@/lib/visitor-ip";
 import { safeNext } from "@/lib/auth/redirect";
@@ -120,14 +123,41 @@ export async function logIn(_state: FormAnswer, formData: FormData): Promise<For
     return answer(page, { error: authErrorCode(error), email });
   }
   await releaseLimits(supabase, taken.hits);
+  // A user with a verified factor goes to the code page first, ahead of any password change: a
+  // redirect from a Server Action renders its target without the proxy, and verifyMfa forwards a
+  // flagged session to /reset after the code. An unknown level counts as "required" (fail closed).
+  const step = await secondFactorStep(supabase, data.session?.access_token);
   // The new-password check runs again at every login (ADR 0021), only after the password proved
   // right. It catches passwords set by calling Supabase Auth directly, set before ADR 0019, or
   // breached since. A flagged session can't use the app until the password is changed.
   if (await loginNeedsPasswordChange(password)) {
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: GENERIC_ERROR, email });
+    if (step !== "none") redirect(mfaUrl(next));
     redirectWithAnswer("/reset", { error: "password-change-required" });
   }
   await requirePasswordChange(null);
+  redirect(step === "none" ? next : mfaUrl(next));
+}
+
+// The second step of sign-in (ADR 0050): challenge and verify the chosen factor with the user's own
+// session, which the right code raises to AAL2. Wrong codes are limited per account (RULES.mfaFailures):
+// the attempt takes its slot before Supabase checks the code and gives it back when the code is
+// right (ADR 0022), so over the limit even the right code is refused.
+export async function verifyMfa(formData: FormData): Promise<void> {
+  const next = safeNext(field(formData, "next"));
+  const page = `/mfa?${new URLSearchParams({ next })}`;
+  const supabase = await createClient();
+  const claims = (await supabase.auth.getClaims()).data?.claims;
+  if (!claims?.sub) redirect(`/login?${new URLSearchParams({ next: page })}`);
+  const checked = await checkMfaCode(supabase, claims.sub, field(formData, "factor"), field(formData, "code").trim(), logAuthError);
+  if (!checked.ok) return redirectWithAnswer(page, { error: checked.error });
+  // A redirect from a Server Action renders its target without the proxy, so a session that must
+  // change its password first (a reset link's, U2, or ADR 0021's) is sent to /reset here.
+  const now = (await supabase.auth.getClaims()).data?.claims;
+  const flag = readPasswordChangeFlag(await cookies(), isHttps(await headers()));
+  if (now && flagMatchesSession(flag, now.session_id)) {
+    redirectWithAnswer("/reset", { error: startedFromEmailedLink(now.amr) ? "new-password-required" : "password-change-required" });
+  }
   redirect(next);
 }
 
@@ -162,6 +192,10 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
   );
   if (error) {
     logAuthError("reset-update", error);
+    // A password session of a user with a verified factor is below the AAL2 that Supabase Auth asks
+    // for a password change (401 insufficient_aal, measured): the session is fine, so it stays, and
+    // the answer points to the code page.
+    if (error.code === "insufficient_aal") return answer("/reset", { error: "password-needs-code" });
     // auth-js answers AuthSessionMissingError (400, no code) when Supabase Auth no longer knows the
     // session, for example after it was ended server-side while its access token was still valid
     // (measured, ADR 0023). That token would keep the visitor "signed in" here until it expires, so
@@ -188,7 +222,7 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
   // LogoutAllExceptMe in its models/user.go). Their access tokens stay valid until they expire
   // (jwt_expiry, 1 hour) but can't be refreshed. E2E: "a password reset ends ... other sessions".
   await requirePasswordChange(null);
-  redirectWithAnswer("/w", { notice: "password-changed" });
+  return redirectToProtected(supabase, "/w", { notice: "password-changed" });
 }
 
 // Email links land on /auth/confirm, which shows a button that posts here. Verifying on POST
@@ -228,9 +262,9 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
     if (inviteToken) {
       const invitePage = `/invite?${new URLSearchParams({ token: inviteToken })}`;
       const signedIn = !!(await supabase.auth.getClaims()).data?.claims?.sub;
-      redirectWithAnswer(signedIn ? invitePage : `/login?${new URLSearchParams({ next: invitePage })}`, {
-        error: "invite-email-link-used",
-      });
+      const outcome = { error: "invite-email-link-used" } as const;
+      if (signedIn) return redirectToProtected(supabase, invitePage, outcome);
+      redirectWithAnswer(`/login?${new URLSearchParams({ next: invitePage })}`, outcome);
     }
     return answer(page, { error: "link-used" });
   }
@@ -272,6 +306,8 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
 
 export async function logOut(): Promise<void> {
   await endSession(await createClient());
+  // A set-up in progress on /settings holds a secret: it doesn't outlive the session.
+  await setPendingCookie(null);
   // The answer to the log-out form, which the login page doesn't show, so it shows at the top.
   redirectWithAnswer("/login", { notice: "signed-out" }, authForms.logOut);
 }
