@@ -76,6 +76,8 @@ test("settings shows the email and a link to change the password, and enrolling 
   // It is really on: a new login is asked for a code, and the secret shown gives it.
   await page.goto("/w");
   await page.getByRole("button", { name: "Log out" }).click();
+  // Wait for the logout to finish: a goto now would cancel its post and keep the session.
+  await expect(page).toHaveURL(/signed-out/);
   await logInToChallenge(page, user);
   await submitCode(page, phone.next());
   await expect(page).toHaveURL(/\/w$/);

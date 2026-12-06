@@ -47,6 +47,7 @@ export async function createProject(_state: FormAnswer, formData: FormData): Pro
     ids: { workspace_id: isUuid },
     page: ({ workspace_id }) => workspacePage(workspace_id),
     form: workspaceForms.createProject,
+    owner: ({ workspace_id }) => workspace_id,
     input: (fd) => {
       const name = field(fd, "name").trim();
       return nameProblem(name, 120) ? refuse("project-name-invalid") : name;
@@ -69,6 +70,7 @@ function updateProject(
     ids: { workspace_id: isUuid, project_id: isUuid },
     page: ({ workspace_id }) => workspacePage(workspace_id),
     form: ({ project_id }) => form(project_id),
+    owner: ({ workspace_id }) => workspace_id,
     input: change,
     call: ({ supabase, ids }, { values }) =>
       supabase
@@ -106,6 +108,7 @@ export async function removeMember(_state: FormAnswer, formData: FormData): Prom
     ids: { workspace_id: isUuid, user_id: isUuid },
     page: ({ workspace_id }) => workspacePage(workspace_id),
     form: ({ user_id }) => workspaceForms.member(user_id),
+    owner: ({ workspace_id }) => workspace_id,
     call: ({ supabase, ids }) =>
       supabase
         .from("workspace_members")
@@ -268,6 +271,7 @@ export async function revokeInvitation(_state: FormAnswer, formData: FormData): 
     ids: { workspace_id: isUuid, invitation_id: isUuid },
     page: ({ workspace_id }) => workspacePage(workspace_id),
     form: ({ invitation_id }) => workspaceForms.invitation(invitation_id),
+    owner: ({ workspace_id }) => workspace_id,
     call: ({ supabase, ids }) =>
       supabase
         .from("invitations")
