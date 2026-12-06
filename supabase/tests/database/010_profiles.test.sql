@@ -18,14 +18,17 @@ select ok((select relrowsecurity from pg_class where oid = 'public.profiles'::re
   'row level security is on for public.profiles');
 
 -- 5-6. Exactly the expected policies, nothing else. Co-member reads are tested in 040_workspaces.
-select policies_are('public', 'profiles',
+-- Permissive policies only: the restrictive profiles_mfa_ok (ADR 0050) is checked by 175_aal_catalog.test.sql.
+select is(
+  (select array_agg(p.polname::text order by p.polname) from pg_policy p
+    where p.polrelid = 'public.profiles'::regclass and p.polpermissive),
   array['profiles_select_co_member', 'profiles_select_own', 'profiles_update_own'],
   'public.profiles has only the select-own, select-co-member (M2) and update-own policies');
 select is(
   (select array_agg(p.polname || ':' || p.polcmd::text || ':' || p.polpermissive::text || ':'
                     || array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ',')
                     order by p.polname)
-     from pg_policy p where p.polrelid = 'public.profiles'::regclass),
+     from pg_policy p where p.polrelid = 'public.profiles'::regclass and p.polpermissive),
   array['profiles_select_co_member:r:true:authenticated', 'profiles_select_own:r:true:authenticated',
         'profiles_update_own:w:true:authenticated'],
   'all three policies are permissive, for authenticated only, on select and update');

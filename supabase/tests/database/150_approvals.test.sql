@@ -63,7 +63,7 @@ select ok((select relrowsecurity from pg_class where oid = 'public.approvals'::r
 select results_eq(
   $$ select p.polcmd::text collate "default", p.polpermissive,
             array_to_string(array(select r::regrole::text from unnest(p.polroles) r), ',') collate "default"
-       from pg_policy p where p.polrelid = 'public.approvals'::regclass $$,
+       from pg_policy p where p.polrelid = 'public.approvals'::regclass and p.polpermissive $$,
   $$ values ('r'::text, true, 'authenticated'::text) $$,
   'approvals has exactly one policy: a permissive select for authenticated');
 select results_eq(

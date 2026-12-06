@@ -50,6 +50,7 @@ select results_eq(
       where c.oid in ('public.workspaces'::regclass, 'public.workspace_members'::regclass,
                       'public.invitations'::regclass, 'public.projects'::regclass,
                       'public.profiles'::regclass)
+        and p.polpermissive -- the restrictive <table>_mfa_ok policies (ADR 0050) are checked by 175_aal_catalog.test.sql
       order by 1 $$,
   $$ values ('invitations.invitations_delete_owner:d:true:authenticated'),
             ('invitations.invitations_select_owner:r:true:authenticated'),
