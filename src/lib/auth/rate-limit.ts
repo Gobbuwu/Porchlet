@@ -20,12 +20,30 @@ export const RULES = {
     { scope: `login-fail:${emailKey(email)}`, limit: 5, windowSeconds: TEN_MINUTES },
     { scope: "login-fail", limit: 20, windowSeconds: TEN_MINUTES },
   ],
+  // Wrong two-factor codes (ADR 0050 decision 5): one bucket per account, whatever the visitor's
+  // address (MFA_BUCKET_IP), so a guesser can't spread the 100 over many addresses. Taken before
+  // each check and given back on a right code, as for logins.
+  mfaFailures: (userId: string): Rule[] => [
+    { scope: `mfa-fail:${createHash("sha256").update(userId).digest("hex").slice(0, 32)}`, limit: 100, windowSeconds: 86_400 },
+  ],
+  // A code is good once (ASVS 2.8.4). Supabase Auth accepts a TOTP code again in another session
+  // (measured on the local stack, ticket #111 U6), so the app keeps the codes it has taken for the
+  // 90 seconds in which a code can still be right (the step before, the current one and the next).
+  // The attempt claims its code before Supabase checks it, so two posts of one code can't both pass,
+  // and gives the claim back when Supabase refuses the code. The scope holds a hash, never the code.
+  mfaCodeUsed: (factorId: string, code: string): Rule[] => [
+    { scope: `mfa-used:${createHash("sha256").update(`${factorId}:${code}`).digest("hex").slice(0, 32)}`, limit: 1, windowSeconds: 90 },
+  ],
   // Every attempt counts, since each one can send an email or change state.
   signUp: [{ scope: "signup", limit: 10, windowSeconds: TEN_MINUTES }],
   reset: [{ scope: "reset", limit: 5, windowSeconds: TEN_MINUTES }],
   verify: [{ scope: "verify", limit: 20, windowSeconds: TEN_MINUTES }],
   newPassword: [{ scope: "new-password", limit: 10, windowSeconds: TEN_MINUTES }],
 } as const;
+
+// The address given to rate_limit_take for a bucket that belongs to an account, not a visitor: it
+// doesn't parse as an address, so the function files the hits under 'unknown'.
+export const MFA_BUCKET_IP = "account";
 
 // A hash, so the counters never hold an email address. Case-folded like Supabase Auth's lookup.
 function emailKey(email: string): string {

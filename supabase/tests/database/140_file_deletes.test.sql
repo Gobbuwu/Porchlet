@@ -4,7 +4,7 @@
 -- deleting row once no object is at its path, and checks no membership: it records a fact only the
 -- server can make true. Race cases are in supabase/tests/race/062_file_deletes.sh. Locked (ADR 0049): merged before the code, moved unchanged.
 begin;
-select plan(31);
+select plan(33);
 
 -- Users: A owns X, C and D are clients of X, R was a client of X and was removed, B owns Y, E
 -- belongs to nothing. X has an active project P and an archived project Q; Y has project PY.
@@ -182,6 +182,40 @@ set local role anon;
 select throws_ok($$ select public.finish_delete('00000000-0000-4000-f000-0000000002ff') $$,
   '42501', null, 'anon can''t call finish_delete');
 reset role;
+
+-- 32-33. A file whose uploader's account is gone (uploaded_by null, possible since #115, ADR 0052)
+-- belongs to no member: a client can't start its delete (an owner still can). Skipped while
+-- uploaded_by is NOT NULL (no such row can exist).
+create temp table orphan (id uuid);
+grant select on orphan to authenticated;
+do $do$
+declare v_id uuid;
+begin
+  if (select not a.attnotnull from pg_attribute a
+       where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by') then
+    insert into public.files (workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by)
+      values ('00000000-0000-4000-c000-0000000002f1', '00000000-0000-4000-d000-0000000002f1', 'upload',
+              'orphan', 'text/plain', 1, 'stored', null)
+      returning id into v_id;
+    insert into orphan values (v_id);
+  end if;
+end
+$do$;
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-4000-a000-00000000020c');
+select case when (select not a.attnotnull from pg_attribute a
+                   where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by')
+            then throws_ok($$ select public.start_delete((select id from orphan)) $$,
+                   '42501', 'not_allowed', 'a client can''t start the delete of a file with no uploader')
+            else skip('uploaded_by is NOT NULL: no file without an uploader can exist', 1)
+       end;
+reset role;
+select case when (select not a.attnotnull from pg_attribute a
+                   where a.attrelid = 'public.files'::regclass and a.attname = 'uploaded_by')
+            then is((select fi.state from public.files fi join orphan o on o.id = fi.id), 'stored',
+                   'the refused delete left the file stored')
+            else skip('uploaded_by is NOT NULL: no file without an uploader can exist', 1)
+       end;
 
 select * from finish();
 rollback;
