@@ -17,6 +17,8 @@
 -- accept in flight holds the invitation row, so the resend waits and then refuses with
 -- invitation_used; a withdrawal in flight deletes the row, so the resend waits and then refuses
 -- with not_allowed; removing the owner while the call runs waits for it.
+-- The hourly count is read under the advisory lock, so it needs a snapshot taken after the lock:
+-- read committed, which PostgREST uses; any other level raises, as create_invitation does.
 create function public.resend_invitation(p_invitation_id uuid) returns text
 language plpgsql
 security definer
@@ -43,6 +45,7 @@ begin
   if not private.aal2() then
     raise exception 'mfa_required' using errcode = 'P0001';
   end if;
+
   if current_setting('transaction_isolation') <> 'read committed' then
     raise exception 'resend_invitation needs read committed, not %', current_setting('transaction_isolation');
   end if;

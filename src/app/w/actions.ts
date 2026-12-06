@@ -212,7 +212,7 @@ export async function resendInvitation(_state: FormAnswer, formData: FormData): 
     input: () => {
       const origin = siteOrigin();
       if (!origin) {
-        console.warn("invite refused: SITE_URL is missing or not a bare http(s) origin");
+        console.warn("invite resend refused: SITE_URL is missing or not a bare http(s) origin");
         return refuse(GENERIC_ERROR);
       }
       return origin;
@@ -220,6 +220,7 @@ export async function resendInvitation(_state: FormAnswer, formData: FormData): 
     call: ({ supabase, ids }) => supabase.rpc("resend_invitation", { p_invitation_id: ids.invitation_id }),
     returns: "value",
     done: async (token, { supabase, ids }, origin) => {
+      // resend_invitation returns text; anything else is a bug, and refusing here is all that is left.
       if (typeof token !== "string") return refuse(GENERIC_ERROR);
       const { data: row } = await supabase
         .from("invitations")
