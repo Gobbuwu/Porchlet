@@ -1,7 +1,8 @@
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { randomIp } from "./test";
 import { totpCode } from "./totp";
-import { fillLogin, readSession, signUpAndConfirm, supabaseEnv } from "./users";
+import { readSession, supabaseEnv } from "./clients";
+import { fillLogin, signUpAndConfirm } from "./users";
 
 // Helpers for the tests of two-factor sign-in (ADR 0050) that need a user other than the E2E
 // admin (whose one factor globalSetup enrols, e2e/support/admin-mfa.ts). A user is made through
