@@ -9,7 +9,8 @@ Usage: python3 -I scripts/ci/test-lock/gate.py --base REV [--head REV] [--allow-
 
 Each changed path between the merge base of base and head, and head, is one of:
   test   supabase/tests/**, e2e/**, playwright*.config.ts, scripts/ci/db-race-check.sh,
-         scripts/ci/**/test*.py, scripts/ci/test-*.sh (locked tests are tests under a locked/ folder)
+         scripts/ci/**/test*.py, scripts/ci/**/test-*.sh, scripts/ci/locked/**/test*.sh
+         (locked tests are tests under a locked/ folder)
   docs   docs/**, *.md, LICENSE, .github/ISSUE_TEMPLATE/**, .github/pull_request_template.md
   code   anything else (app code, migrations, gate scripts, CI workflows, package files)
 
@@ -29,7 +30,8 @@ import subprocess
 import sys
 
 TEST_GLOBS = ("supabase/tests/*", "e2e/*", "playwright*.config.ts", "scripts/ci/db-race-check.sh",
-              "scripts/ci/*/test*.py", "scripts/ci/test-*.sh")
+              "scripts/ci/*/test*.py", "scripts/ci/test-*.sh", "scripts/ci/*/test-*.sh",
+              "scripts/ci/locked/*/test*.sh")
 DOC_GLOBS = ("docs/*", "*.md", "LICENSE", ".github/ISSUE_TEMPLATE/*", ".github/pull_request_template.md")
 
 
