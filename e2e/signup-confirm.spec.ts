@@ -1,30 +1,21 @@
 import { confirmLink, mailCount } from "./support/mail";
 import { expect, test } from "./support/test";
-import { alertIn, chooseFirstPassword, confirmFromEmail, fillLogin, newUser, signUp, supabaseEnv } from "./support/users";
+import { alertIn, chooseFirstPassword, confirmFromEmail, fillLogin, newUser, signUp } from "./support/users";
+import { publicClient } from "./support/clients";
 
 // A password stored before the address was proven never opens the confirmed account (ADR 0027).
 // "Someone else" signs up straight against Supabase Auth with a password of their own, as anyone
 // can with the publishable key; the address's owner then goes through Porchlet.
 
 async function signUpDirectly(email: string, password: string) {
-  const { url, key } = supabaseEnv();
-  const res = await fetch(`${url}/auth/v1/signup`, {
-    method: "POST",
-    headers: { apikey: key, "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  expect(res.status, "direct sign-up").toBe(200);
+  const { error } = await publicClient().auth.signUp({ email, password });
+  expect(error, "direct sign-up").toBeNull();
 }
 
 // Tried straight against Supabase Auth (past the app's login and its limits).
 async function passwordLogin(email: string, password: string) {
-  const { url, key } = supabaseEnv();
-  const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: { apikey: key, "content-type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  return { status: res.status, code: ((await res.json()) as { error_code?: string }).error_code };
+  const { error } = await publicClient().auth.signInWithPassword({ email, password });
+  return { status: error?.status ?? 200, code: error?.code };
 }
 
 const NO_LOGIN = { status: 400, code: "invalid_credentials" };

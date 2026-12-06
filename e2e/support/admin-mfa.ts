@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createServerClient } from "@supabase/ssr";
 import { expect, type BrowserContext } from "@playwright/test";
 import { totpCode } from "./totp";
-import { supabaseEnv } from "./users";
+import { supabaseEnv } from "./clients";
 
 // ADR 0050: owner actions need an AAL2 session, and the instance admin is the owner of every E2E
 // workspace. This file makes the admin's browser session AAL2.

@@ -18,7 +18,7 @@ test("an owner's 21st invitation in an hour is refused", async ({ page, context 
     const res = await rpc(context, "create_invitation", { p_workspace_id: ws, p_email: `cap-${sent}-${uniqueName("x").slice(2)}@example.test` });
     if (res.status !== 200) {
       expect(res.status).toBe(400);
-      expect((await res.json()).message).toBe("hourly_invitation_limit");
+      expect(res.error?.message).toBe("hourly_invitation_limit");
       break;
     }
     sent += 1;
