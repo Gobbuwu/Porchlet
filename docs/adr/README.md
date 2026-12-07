@@ -55,5 +55,8 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0053](0053-mfa-challenge-limits.md) | The two-factor page: a day-long limiter window and a one-use guard for codes | Accepted |
 | [0054](0054-settings-two-factor.md) | The settings page: a set-up in progress waits in a cookie, and owners are told to turn two-factor on | Accepted |
 | [0055](0055-delete-account-details.md) | Deleting an account: `is distinct from` for null uploaders, accept_invitation's lock order, approvals unique instead of primary key | Accepted |
+| [0056](0056-setup-wizard.md) | Setup wizard: a Supabase access token proves control; the server's key is hashed; claiming the admin locks setup | Accepted |
+| [0057](0057-orphan-objects-script.md) | Objects with no row: operator script, dry run by default | Accepted |
+| [0058](0058-unavailable-page-and-health.md) | 503 page when Supabase is unreachable; `/api/health` | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
