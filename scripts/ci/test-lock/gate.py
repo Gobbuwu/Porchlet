@@ -26,6 +26,7 @@ Output: PATH: KIND: DETAIL. Exit 0 clean, 1 findings, 2 a git error.
 """
 import argparse
 import fnmatch
+import os
 import subprocess
 import sys
 
@@ -36,7 +37,11 @@ DOC_GLOBS = ("docs/*", "*.md", "LICENSE", ".github/ISSUE_TEMPLATE/*", ".github/p
 
 
 def kind(path):
-    if any(fnmatch.fnmatch(path, g) for g in TEST_GLOBS):
+    # fnmatch's * also matches "/", so a scripts/ci glob alone would let a code file in a folder
+    # named test-* pass as a test: the file name itself must start with "test" there.
+    if any(fnmatch.fnmatch(path, g) for g in TEST_GLOBS) and (
+            not path.startswith("scripts/ci/") or path == "scripts/ci/db-race-check.sh"
+            or os.path.basename(path).startswith("test")):
         return "test"
     if any(fnmatch.fnmatch(path, g) for g in DOC_GLOBS):
         return "docs"
