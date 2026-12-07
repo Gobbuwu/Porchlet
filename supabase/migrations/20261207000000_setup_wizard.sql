@@ -9,8 +9,8 @@
 --    in one transaction, as scripts/dev/make-admin.sql does for the local stack.
 -- Both private functions are owned by postgres and executable by no API role: the wizard runs them
 -- through the Management API's query endpoint, which connects as postgres. Both take the instance
--- row's lock first (`for update`), so two claims, or a claim and a key store, run one after the
--- other and the second sees the lock.
+-- row's lock (`for update`), so two claims, or a claim and a key store, run one after the other and
+-- the second sees the lock. A missing instance row counts as locked (fail closed).
 
 create function public.setup_locked() returns boolean
 language sql
@@ -18,7 +18,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select coalesce((select i.setup_completed_at is not null from private.instance i), false);
+  select coalesce((select i.setup_completed_at is not null from private.instance i), true);
 $$;
 
 revoke all on function public.setup_locked() from public, anon, authenticated;
@@ -33,14 +33,14 @@ declare
   v_done timestamptz;
 begin
   select i.setup_completed_at into v_done from private.instance i for update;
-  if v_done is not null then
+  if not found or v_done is not null then
     raise exception 'setup-locked' using errcode = 'P0001';
   end if;
   if p_hash is null or octet_length(p_hash) <> 32 then
     raise exception 'invalid-key-hash' using errcode = 'P0001';
   end if;
-  delete from private.rate_limit_key;
-  insert into private.rate_limit_key (key_hash) values (p_hash);
+  insert into private.rate_limit_key (id, key_hash) values (true, p_hash)
+    on conflict (id) do update set key_hash = excluded.key_hash;
 end;
 $$;
 
@@ -49,37 +49,46 @@ revoke all on function private.setup_store_key_hash(bytea) from public, anon, au
 -- Refusals in this order: setup-locked, setup-incomplete (no key hash stored), account-not-found,
 -- account-ambiguous (two accounts whose emails differ only in case: Supabase's uniqueness covers
 -- the exact address), account-not-confirmed. A refusal rolls the call back, so nothing changes.
+-- Lock order: the matching account rows first, then the instance row, as public.delete_account
+-- takes them (the account, then private.instance for share), so the two can't deadlock. An account
+-- that is deleted or banned counts as not found: it could never sign in as the admin.
 create function private.setup_claim_admin(p_email text) returns uuid
 language plpgsql
 security definer
 set search_path = ''
 as $$
 declare
-  v_done timestamptz;
   v_email text := lower(btrim(coalesce(p_email, '')));
-  v_user uuid;
+  v_ids uuid[];
+  v_done timestamptz;
   v_confirmed timestamptz;
 begin
+  if coalesce((select i.setup_completed_at is not null from private.instance i), true) then -- nolock: an early refusal only; the instance row is locked and read again below
+    raise exception 'setup-locked' using errcode = 'P0001';
+  end if;
+  v_ids := array(
+    select u.id from auth.users u
+     where lower(u.email) = v_email and u.deleted_at is null and (u.banned_until is null or u.banned_until <= now())
+     order by u.id for update);
   select i.setup_completed_at into v_done from private.instance i for update;
-  if v_done is not null then
+  if not found or v_done is not null then
     raise exception 'setup-locked' using errcode = 'P0001';
   end if;
   if not exists (select 1 from private.rate_limit_key k for share) then
     raise exception 'setup-incomplete' using errcode = 'P0001';
   end if;
-  if (select count(*) from auth.users u where lower(u.email) = v_email) > 1 then -- nolock: refusal-only count; the claim holds the instance row, and a sign-up racing it changes nothing it may not do
-    raise exception 'account-ambiguous' using errcode = 'P0001';
-  end if;
-  select u.id, u.email_confirmed_at into v_user, v_confirmed
-    from auth.users u where lower(u.email) = v_email for update;
-  if v_user is null then
+  if cardinality(v_ids) = 0 then
     raise exception 'account-not-found' using errcode = 'P0001';
   end if;
+  if cardinality(v_ids) > 1 then
+    raise exception 'account-ambiguous' using errcode = 'P0001';
+  end if;
+  select u.email_confirmed_at into v_confirmed from auth.users u where u.id = v_ids[1] for update;
   if v_confirmed is null then
     raise exception 'account-not-confirmed' using errcode = 'P0001';
   end if;
-  update private.instance set admin_user_id = v_user, setup_completed_at = now();
-  return v_user;
+  update private.instance set admin_user_id = v_ids[1], setup_completed_at = now();
+  return v_ids[1];
 end;
 $$;
 
