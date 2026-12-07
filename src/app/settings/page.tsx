@@ -7,6 +7,7 @@ import { decodePending, enrolCookieName } from "@/lib/auth/mfa-enrol";
 import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { PasswordField } from "@/components/fields";
 import { cancelEnrol, confirmEnrol, deleteAccount, removeFactor, startEnrol } from "./actions";
 import { NAME_MAX, settingsForms } from "./forms";
@@ -20,13 +21,15 @@ const DEFAULT_NAME = "Authenticator";
 // works without JavaScript (ADR 0018); an answer comes back as a redirect carrying a message code.
 export default async function SettingsPage({ searchParams }: PageProps<"/settings">) {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
+  const { data, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("/settings claims", claimsError);
   // The proxy already sends signed-out visitors to /login; this is the second check.
   if (!data?.claims?.sub) redirect("/login?next=/settings");
   const email = typeof data.claims.email === "string" ? data.claims.email : "";
   const params = await searchParams;
 
   const listed = await supabase.auth.mfa.listFactors();
+  redirectIfUnavailable("/settings factors", listed.error);
   if (listed.error) console.warn(`factor list failed: status=${listed.error.status} code=${listed.error.code}`);
   const factors = listed.data?.totp ?? [];
   // The set-up in progress (the cookie), only while its factor is still the user's unconfirmed one:

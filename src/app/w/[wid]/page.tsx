@@ -8,6 +8,7 @@ import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import {
   createProject,
@@ -36,7 +37,8 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
   if (!isUuid(wid)) notFound();
   const page = workspacePage(wid);
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getClaims();
+  const { data: auth, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("workspace claims", claimsError);
   if (!auth?.claims?.sub) redirect(`/login?${new URLSearchParams({ next: page })}`);
   const uid = auth.claims.sub;
   const query = await searchParams;
@@ -46,6 +48,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
     supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
     supabase.from("projects").select("id, name, status").eq("workspace_id", wid).order("created_at").order("id"),
   ]);
+  for (const result of [workspace, membership, projects]) redirectIfUnavailable("workspace page", result.error, result.status);
   const loadError = workspace.error ?? membership.error ?? projects.error;
   if (loadError) throw new Error(`workspace page failed: code=${loadError.code}`);
   if (!workspace.data || !membership.data) notFound();

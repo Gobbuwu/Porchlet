@@ -7,6 +7,7 @@ import { contentSecurityPolicy, DOWNLOAD_CSP, isDownloadPath, newNonce } from "@
 import { isHttps } from "@/lib/http";
 import { answerUrl } from "@/lib/form-answer";
 import { isFormPage } from "@/lib/form-pages";
+import { isUnavailable, logUnavailable, UNAVAILABLE_PATH, unavailableResponse } from "@/lib/supabase/unavailable";
 import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
   authCookieOptions,
@@ -25,6 +26,8 @@ import {
 //    Before that, a session at AAL1 whose user has a verified second factor goes to /mfa (ADR 0050).
 //    This gates pages only: Server Actions can be posted to any path, so an action that works on
 //    users' data must not rely on it (RLS decides what a session can read or change).
+// 5. When Supabase can't be reached, answers with the unavailable page, status 503 and Retry-After
+//    (ADR 0058), instead of treating the visitor as signed out.
 
 const PROTECTED = ["/w", "/settings", "/invite", "/files"];
 const SIGNED_OUT_ONLY = ["/login", "/signup"];
@@ -48,6 +51,12 @@ export async function proxy(request: NextRequest) {
   const csp = isDownloadPath(path)
     ? DOWNLOAD_CSP
     : contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === "development", https });
+
+  // The fixed unavailable page, in place of the page asked for. Answered here, not by a Next.js
+  // page behind NextResponse.rewrite: measured on `next start --hostname 127.0.0.1`, a rewrite to
+  // this server's own URL was proxied as if external and failed ("Failed to proxy", socket hang up).
+  const unavailable = () => unavailableResponse(nonce, csp);
+  if (path === UNAVAILABLE_PATH) return unavailable();
 
   // Cookies and cache headers the Supabase client asks us to set (token refresh or sign-out).
   let pendingCookies: { name: string; value: string; options: CookieOptions }[] = [];
@@ -74,7 +83,12 @@ export async function proxy(request: NextRequest) {
       },
     });
     // getClaims() checks the JWT signature (against Supabase Auth's keys), unlike getSession().
-    const { data } = await supabase.auth.getClaims();
+    const { data, error } = await supabase.auth.getClaims();
+    // A visitor whose session can't be checked because Supabase is down isn't signed out.
+    if (isUnavailable(error)) {
+      logUnavailable("proxy getClaims", error);
+      return unavailable();
+    }
     signedIn = !!data?.claims?.sub;
     sessionId = typeof data?.claims?.session_id === "string" ? data.claims.session_id : "";
     emailedLinkSession = startedFromEmailedLink(data?.claims?.amr);
@@ -85,7 +99,9 @@ export async function proxy(request: NextRequest) {
     if (signedIn && data?.claims?.aal === "aal1" && under(path, PROTECTED)) {
       // An error or a missing answer sends the session to /mfa too (fail closed), where the page
       // shows the error rather than bouncing back.
-      needsSecondFactor = (await secondFactorStep(supabase)) !== "none";
+      const step = await secondFactorStep(supabase);
+      if (step === "unavailable") return unavailable();
+      needsSecondFactor = step !== "none";
     }
   }
 

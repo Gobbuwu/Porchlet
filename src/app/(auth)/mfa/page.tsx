@@ -6,6 +6,7 @@ import { PageAnswer } from "@/components/page-answer";
 import { safeNext } from "@/lib/auth/redirect";
 import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable, UNAVAILABLE_PATH } from "@/lib/supabase/unavailable";
 import { verifyMfa } from "../actions";
 
 export const metadata: Metadata = { title: "Two-factor sign-in · Porchlet" };
@@ -16,9 +17,11 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
   const params = await searchParams;
   const next = safeNext(params.next);
   const supabase = await createClient();
-  const { data: claims } = await supabase.auth.getClaims();
+  const { data: claims, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("/mfa claims", claimsError);
   if (!claims?.claims?.sub) redirect(`/login?${new URLSearchParams({ next: `/mfa?${new URLSearchParams({ next })}` })}`);
   const step = await secondFactorStep(supabase);
+  if (step === "unavailable") redirect(UNAVAILABLE_PATH);
   // Nothing to prove: no verified factor, or already AAL2.
   if (step === "none") redirect(next);
   const answers = pageAnswers(params, [ONLY_FORM]);
