@@ -35,7 +35,7 @@ node scripts/ops/orphan-objects.mjs --delete        # removes exactly what the d
 
 - A **candidate** is an object in `deliverables` created more than 24 hours ago whose name matches no `files.object_path`, whatever state the row is in. `--min-age-hours N` changes the 24 (N is at least 1). An object with a row, or a younger one, is never listed or removed.
 - **Dry run is the default.** Run it first and read the list. Stdout holds only the object names, one per line (those listed, or with `--delete` those removed); a summary goes to stderr. Run `--delete` right after the dry run and compare: a second `--delete` run prints nothing.
-- The script reads each candidate's `files` row through the REST API before it removes anything, and stops without removing anything if it can't read an answer (a wrong key, an unreachable project, a non-zero exit).
+- The script reads each candidate's `files` row through the REST API before it removes anything, and stops without removing anything if it can't read an answer (a wrong key, an unreachable project, a non-zero exit). Once removing has started, an object that fails to go is named on stderr, the rest are still tried, and the exit is non-zero; run the dry run again to see what is left. An object that is already gone is skipped.
 - Removal goes through the Storage API. A SQL `delete` on `storage.objects` is refused on the local stack (`Direct deletion from storage tables is not allowed. Use the Storage API instead.`, measured) and would not remove the bytes in any case.
 - The secret key bypasses row-level security. The script uses it only to list the bucket, read the `object_path` column of `files`, and delete the candidates. It sends the key only to an `https:` URL (or `http:` on localhost).
 

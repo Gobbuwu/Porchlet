@@ -10,11 +10,16 @@
 // - A candidate is an object in `deliverables` created more than N hours ago (default 24, at least 1)
 //   whose name equals no `files.object_path`, whatever the row's state. An object younger than the
 //   limit is never a candidate, nor is one with a row.
+// - Assumes the app is the only writer to the bucket, and that every object it writes has a `files`
+//   row at its name (ADR 0036): a feature that stores objects in `deliverables` another way must
+//   change this script first.
 // - Without --delete nothing is removed. With it, each candidate is removed through the Storage API
 //   (a SQL delete on storage.objects is refused, and would leave the bytes behind).
 // - Stdout holds only the object names, one per line (those listed, or those removed); notes and
-//   errors go to stderr. Exit 0 on success. Bad input, or any answer it can't read, exits non-zero
-//   before anything is removed: the candidate list is complete and checked against `files` first.
+//   errors go to stderr. Exit 0 on success. Bad input, or any answer it can't read while listing
+//   or looking up rows, exits non-zero before anything is removed: the candidate list is complete
+//   and checked against `files` first. Once removing starts, a failed removal is reported on
+//   stderr, the rest are still tried, and the exit is non-zero.
 // Needs Node 22 or later (global fetch).
 
 const BUCKET = "deliverables";
@@ -67,20 +72,32 @@ const { base, key } = readEnv();
 // goes in Authorization.
 const headers = { apikey: key, ...(key.startsWith("eyJ") ? { Authorization: `Bearer ${key}` } : {}) };
 
-async function call(method, path, body) {
-  let res;
+// One request. Returns { status, text }, or { error } when there was no answer.
+async function request(method, path, body) {
   try {
-    res = await fetch(base + path, {
+    const res = await fetch(base + path, {
       method,
       headers: { ...headers, ...(body ? { "Content-Type": "application/json" } : {}) },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(30_000),
     });
+    return { status: res.status, text: await res.text() };
   } catch (error) {
-    fail(`${method} ${path.split("?")[0]} failed: ${error.cause?.code ?? error.message}`);
+    return { error: error.cause?.code ?? error.message };
   }
-  if (!res.ok) fail(`${method} ${path.split("?")[0]} answered ${res.status}`);
-  return res.json();
+}
+
+// A read the run can't go on without: any failure, or an answer that isn't JSON, ends it.
+async function call(method, path, body) {
+  const where = `${method} ${path.split("?")[0]}`;
+  const res = await request(method, path, body);
+  if (res.error) fail(`${where} failed: ${res.error}`);
+  if (res.status < 200 || res.status > 299) fail(`${where} answered ${res.status}`);
+  try {
+    return JSON.parse(res.text);
+  } catch {
+    return fail(`${where} answered something that is not JSON`);
+  }
 }
 
 // Every object of the bucket, folders walked (the app writes <workspace>/<project>/<file id>).
@@ -101,6 +118,8 @@ async function listObjects() {
         const name = prefix + entry.name;
         // A folder has no id; an object does.
         if (entry.id === null || entry.id === undefined) folders.push(`${name}/`);
+        // The dashboard's placeholder for an empty folder: no row, and not the app's.
+        else if (entry.name === ".emptyFolderPlaceholder") continue;
         else objects.push({ name, createdAt: Date.parse(entry.created_at) });
       }
       if (page.length < PAGE) break;
@@ -123,7 +142,11 @@ async function namedByRows(names) {
 }
 
 const cutoff = Date.now() - opts.minAgeHours * 3_600_000;
-const old = (await listObjects()).filter((o) => Number.isFinite(o.createdAt) && o.createdAt < cutoff).map((o) => o.name);
+const listed = await listObjects();
+// An object whose age can't be read is never silently left out of the report.
+const unreadable = listed.filter((o) => !Number.isFinite(o.createdAt));
+if (unreadable.length > 0) fail(`${unreadable.length} object(s) have no readable created_at (first: ${unreadable[0].name}); nothing removed`);
+const old = listed.filter((o) => o.createdAt < cutoff).map((o) => o.name);
 const named = await namedByRows(old);
 const orphans = old.filter((name) => !named.has(name));
 
@@ -131,10 +154,22 @@ if (!opts.remove) {
   for (const name of orphans) console.log(name);
   console.error(`orphan-objects: ${orphans.length} object(s) with no row, older than ${opts.minAgeHours} h; nothing removed (add --delete)`);
 } else {
+  // From here on one failure doesn't stop the rest: each object is removed or reported. An object
+  // that is already gone (404) counts as removed by someone else, and isn't printed.
+  const failed = [];
+  let removed = 0;
   for (const name of orphans) {
     const path = name.split("/").map(encodeURIComponent).join("/");
-    await call("DELETE", `/storage/v1/object/${BUCKET}/${path}`);
+    const res = await request("DELETE", `/storage/v1/object/${BUCKET}/${path}`);
+    if (res.status === 404) continue;
+    if (res.error || res.status < 200 || res.status > 299) {
+      failed.push(name);
+      console.error(`orphan-objects: could not remove ${name}: ${res.error ?? `status ${res.status}`}`);
+      continue;
+    }
+    removed++;
     console.log(name);
   }
-  console.error(`orphan-objects: removed ${orphans.length} object(s)`);
+  console.error(`orphan-objects: removed ${removed} object(s), ${failed.length} failed`);
+  if (failed.length > 0) process.exit(1);
 }
