@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 // /api/health all ask it.
 
 export const UNAVAILABLE_PATH = "/unavailable";
+export const HEALTH_PATH = "/api/health";
 export const UNAVAILABLE_TEXT = "This service is unavailable right now. Try again in a few minutes.";
 export const RETRY_AFTER_SECONDS = "300";
 
@@ -34,7 +35,7 @@ export function unavailableResponse(nonce: string, csp: string): Response {
 }
 
 /** A response status that means Supabase didn't answer: no response at all (0) or a server error. */
-export function isUnavailableStatus(status: number): boolean {
+function isUnavailableStatus(status: number): boolean {
   return status === 0 || status >= 500;
 }
 

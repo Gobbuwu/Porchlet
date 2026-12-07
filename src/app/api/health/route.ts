@@ -1,6 +1,6 @@
 import { connection } from "next/server";
 import { supabaseEnv } from "@/lib/supabase/config";
-import { isUnavailableStatus, logUnavailable } from "@/lib/supabase/unavailable";
+import { logUnavailable } from "@/lib/supabase/unavailable";
 
 // Health check for hosts and uptime monitors (ADR 0058 decision 2, spec #147 D12, threat T11).
 // 200 `{"status":"ok"}` when the app reaches its database through Supabase, else 503
@@ -8,9 +8,10 @@ import { isUnavailableStatus, logUnavailable } from "@/lib/supabase/unavailable"
 // rate limit of Porchlet's own (the host's limits apply).
 //
 // One call to `public.setup_locked()` with the publishable key: it needs no session and returns one
-// boolean. Any answer from PostgREST below 500 counts as "reachable", even a refusal: the check is
-// whether the database answers, and PostgREST itself answers 503 when it can't reach Postgres. A
-// network error, a timeout or a 5xx is "unavailable" (the same rule as the pages, unavailable.ts).
+// boolean. "ok" is the function's own answer (200), or PostgREST's "no such function" (404,
+// PGRST202) while the migration that adds it is not applied yet: both prove PostgREST reached the
+// database's schema. Anything else is "unavailable": a network error, a timeout, a 5xx (PostgREST
+// answers 503 when it can't reach Postgres), and also a 4xx from anything that isn't PostgREST.
 const HEADERS = { "Cache-Control": "no-store" };
 const TIMEOUT_MS = 5000;
 
@@ -31,11 +32,20 @@ async function reachable(): Promise<boolean> {
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    await res.body?.cancel();
-    if (!isUnavailableStatus(res.status)) return true;
+    const text = await res.text();
+    if (res.status === 200 || (res.status === 404 && isNoSuchFunction(text))) return true;
     logUnavailable("health", { status: res.status });
   } catch (error) {
     logUnavailable("health", error);
   }
   return false;
+}
+
+// PostgREST's error body when the function isn't in the schema cache.
+function isNoSuchFunction(body: string): boolean {
+  try {
+    return (JSON.parse(body) as { code?: unknown }).code === "PGRST202";
+  } catch {
+    return false;
+  }
 }

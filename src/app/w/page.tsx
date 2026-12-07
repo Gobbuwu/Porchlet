@@ -32,6 +32,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
   ]);
   redirectIfUnavailable("/w workspaces", workspaces.error, workspaces.status);
   redirectIfUnavailable("/w memberships", memberships.error, memberships.status);
+  redirectIfUnavailable("/w admin check", admin.error, admin.status);
   const loadError = workspaces.error ?? memberships.error;
   if (loadError) console.warn(`workspaces list failed: code=${loadError.code}`);
   // Without an answer the create form is left out; the list doesn't depend on it.

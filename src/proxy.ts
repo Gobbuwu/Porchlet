@@ -7,7 +7,7 @@ import { contentSecurityPolicy, DOWNLOAD_CSP, isDownloadPath, newNonce } from "@
 import { isHttps } from "@/lib/http";
 import { answerUrl } from "@/lib/form-answer";
 import { isFormPage } from "@/lib/form-pages";
-import { isUnavailable, logUnavailable, UNAVAILABLE_PATH, unavailableResponse } from "@/lib/supabase/unavailable";
+import { HEALTH_PATH, isUnavailable, logUnavailable, UNAVAILABLE_PATH, unavailableResponse } from "@/lib/supabase/unavailable";
 import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
   authCookieOptions,
@@ -67,8 +67,10 @@ export async function proxy(request: NextRequest) {
   let needsSecondFactor = false;
 
   // Visitors without a session cookie have no session to refresh, so they cost no auth call.
+  // /api/health asks Supabase itself and never needs a session: a monitor that sends cookies must
+  // get its JSON answer, not the unavailable page.
   const hasSession = request.cookies.getAll().some((c) => isAuthCookie(c.name));
-  if (hasSession || under(path, PROTECTED)) {
+  if (path !== HEALTH_PATH && (hasSession || under(path, PROTECTED))) {
     const { url, key } = supabaseEnv();
     const supabase = createServerClient(url, key, {
       cookieOptions: authCookieOptions(https),
