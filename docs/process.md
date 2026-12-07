@@ -70,7 +70,9 @@ PR description lists each one and why. Claude sessions never add that label.
 
 ## What is a test, code or docs to the gate
 - Tests: `supabase/tests/**`, `e2e/**`, `playwright*.config.ts`, `scripts/ci/db-race-check.sh`,
-  `scripts/ci/**/test*.py`, `scripts/ci/test-*.sh`.
+  `scripts/ci/**/test*.py`, `scripts/ci/test-*.sh`, `scripts/ci/*/test-*.sh` (live shell tests, in a
+  tool's folder or deeper) and `scripts/ci/locked/**/test*.sh` (locked shell tests). Other shell scripts
+  under `scripts/` are code.
 - Docs: `docs/**`, `*.md`, `LICENSE`, issue and PR templates.
 - Code: everything else, CI workflows and gate scripts included.
 

@@ -76,7 +76,9 @@ select results_eq(
   $$ select p.proname::text collate "default" from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
       order by 1 $$,
-  $$ values ('rate_limit_release'), ('rate_limit_take'), ('setup_locked') $$,
+  -- setup_locked comes with the M5 setup migration (#148); 200_setup pins that it exists.
+  $$ select f from (values ('rate_limit_release'), ('rate_limit_take'), ('setup_locked')) v(f)
+      where f <> 'setup_locked' or to_regprocedure('public.setup_locked()') is not null order by 1 $$,
   'the exempt functions are exactly the definer functions anon can execute');
 select ok(has_function_privilege('authenticated', 'public.rate_limit_take(text,text,text[],integer[],integer[])', 'execute')
       and has_function_privilege('authenticated', 'public.rate_limit_release(text,bigint[])', 'execute'),
@@ -84,7 +86,8 @@ select ok(has_function_privilege('authenticated', 'public.rate_limit_take(text,t
 
 -- 8. Every exempt function is anon-callable (the justification above, checked).
 select is_empty(
-  $$ select n from unnest(array['rate_limit_take', 'rate_limit_release', 'setup_locked']) n
+  $$ select n from unnest(array['rate_limit_take', 'rate_limit_release']
+        || case when to_regprocedure('public.setup_locked()') is not null then array['setup_locked'] else '{}' end) n
       where not exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace
                          where s.nspname = 'public' and p.proname = n
                            and has_function_privilege('anon', p.oid, 'execute')) $$,
