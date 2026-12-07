@@ -318,11 +318,13 @@ jobs:
       - name: Cross-check commits scanned
         run: |
           scanned=$(grep -oE '[0-9]+ commits scanned' "$RUNNER_TEMP/gitleaks.log" | grep -oE '^[0-9]+')
-          # gitleaks scans added lines from git log -p, so it counts only commits that add at
-          # least one line: no merge commits (git shows them no patch) and no delete-only commits.
-          all=$(git log --no-merges --all --format='format:@@commit' --numstat |
-            awk '$0 == "@@commit" { if (n) c++; n = 0; next } $1 ~ /^[0-9]+$/ && $1 > 0 { n = 1 } END { if (n) c++; print c + 0 }')
-          echo "gitleaks scanned $scanned commits; git has $all non-merge commits that add lines"
+          # gitleaks 8.30.1 counts a commit whose patch has content in an added, modified or renamed
+          # file: lines added or deleted, or a binary change. It skips merge commits, whole-file
+          # deletions, pure renames and mode-only changes (measured 2026-12-06 on scratch repos,
+          # one case each, and on this repo: 167 = 167).
+          all=$(git log --no-merges --all --diff-filter=AMR --format='format:@@commit' --numstat |
+            awk '$0 == "@@commit" { if (n) c++; n = 0; next } $1 == "-" || ($1 ~ /^[0-9]+$/ && $1 > 0) || ($2 ~ /^[0-9]+$/ && $2 > 0) { n = 1 } END { if (n) c++; print c + 0 }')
+          echo "gitleaks scanned $scanned commits; git has $all non-merge commits that change lines"
           [ "$scanned" = "$all" ]
 
   deps:
