@@ -104,7 +104,7 @@ jobs:
           python3 -I scripts/ci/shell-gates/test_shell_gates.py
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
-        run: python3 -I scripts/ci/test-lock/test.py
+        run: for t in scripts/ci/test-lock/test*.py; do echo "== $t"; python3 -I "$t"; done
       - name: Locked script tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh scripts

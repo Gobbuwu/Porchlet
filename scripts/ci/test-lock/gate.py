@@ -9,7 +9,8 @@ Usage: python3 -I scripts/ci/test-lock/gate.py --base REV [--head REV] [--allow-
 
 Each changed path between the merge base of base and head, and head, is one of:
   test   supabase/tests/**, e2e/**, playwright*.config.ts, scripts/ci/db-race-check.sh,
-         scripts/ci/**/test*.py, scripts/ci/test-*.sh (locked tests are tests under a locked/ folder)
+         scripts/ci/**/test*.py, scripts/ci/**/test-*.sh, scripts/ci/locked/**/test*.sh
+         (locked tests are tests under a locked/ folder)
   docs   docs/**, *.md, LICENSE, .github/ISSUE_TEMPLATE/**, .github/pull_request_template.md
   code   anything else (app code, migrations, gate scripts, CI workflows, package files)
 
@@ -25,16 +26,22 @@ Output: PATH: KIND: DETAIL. Exit 0 clean, 1 findings, 2 a git error.
 """
 import argparse
 import fnmatch
+import os
 import subprocess
 import sys
 
 TEST_GLOBS = ("supabase/tests/*", "e2e/*", "playwright*.config.ts", "scripts/ci/db-race-check.sh",
-              "scripts/ci/*/test*.py", "scripts/ci/test-*.sh")
+              "scripts/ci/*/test*.py", "scripts/ci/test-*.sh", "scripts/ci/*/test-*.sh",
+              "scripts/ci/locked/*/test*.sh")
 DOC_GLOBS = ("docs/*", "*.md", "LICENSE", ".github/ISSUE_TEMPLATE/*", ".github/pull_request_template.md")
 
 
 def kind(path):
-    if any(fnmatch.fnmatch(path, g) for g in TEST_GLOBS):
+    # fnmatch's * also matches "/", so a scripts/ci glob alone would let a code file in a folder
+    # named test-* pass as a test: the file name itself must start with "test" there.
+    if any(fnmatch.fnmatch(path, g) for g in TEST_GLOBS) and (
+            not path.startswith("scripts/ci/") or path == "scripts/ci/db-race-check.sh"
+            or os.path.basename(path).startswith("test")):
         return "test"
     if any(fnmatch.fnmatch(path, g) for g in DOC_GLOBS):
         return "docs"
