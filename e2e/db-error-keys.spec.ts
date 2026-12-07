@@ -27,6 +27,14 @@ const INTERNAL = new Set([
 
 const KEY = /^[a-z][a-z0-9_]*$/;
 
+// The keys of the private setup functions (ADR 0056, issue #148, fixed by their locked pgTAP test):
+// hyphenated, raised only by supabase/migrations/20261207000000_setup_wizard.sql. No API role can
+// execute those functions, so PostgREST never carries them to a form; the setup wizard reads them
+// from the Management API's answer to its query and shows its own refusal texts
+// (src/lib/setup/answers.ts), so they have no entry in DB_ERROR_KEYS.
+const SETUP_FILE = "20261207000000_setup_wizard.sql";
+const SETUP_KEYS = new Set(["setup-locked", "setup-incomplete", "invalid-key-hash", "account-not-found", "account-ambiguous", "account-not-confirmed"]);
+
 type Raise = { file: string; key: string; errcode: string };
 
 // SQL with its comments removed, so a `raise` in a comment is neither read nor counted.
@@ -55,6 +63,11 @@ function raises(): { found: Raise[]; statements: number; words: number } {
       expect(literal, `${file}: a raise this spec can't read: ${statement}`).not.toBeNull();
       const text = literal![1];
       if (INTERNAL.has(text)) continue;
+      if (SETUP_KEYS.has(text)) {
+        expect(file, `${text} is a setup key: only ${SETUP_FILE} may raise it`).toBe(SETUP_FILE);
+        expect(/\berrcode\s*=\s*'P0001'/i.test(statement), `${file}: ${text} is raised with P0001`).toBe(true);
+        continue;
+      }
       expect(text, `${file}: a raise whose text is neither a key nor a listed internal check`).toMatch(KEY);
       // The SQLSTATE the app sees: P0001 unless the raise names one. A condition name
       // (errcode = 'insufficient_privilege') or any other spelling fails here, so a key is never
