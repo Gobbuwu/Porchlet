@@ -38,6 +38,9 @@ export const RULES = {
   signUp: [{ scope: "signup", limit: 10, windowSeconds: TEN_MINUTES }],
   reset: [{ scope: "reset", limit: 5, windowSeconds: TEN_MINUTES }],
   verify: [{ scope: "verify", limit: 20, windowSeconds: TEN_MINUTES }],
+  // Every post to the setup wizard, before it calls Supabase (ADR 0056 decision 7): the server is not a
+  // free relay for guessing tokens against the Management API.
+  setup: [{ scope: "setup", limit: 10, windowSeconds: TEN_MINUTES }],
   newPassword: [{ scope: "new-password", limit: 10, windowSeconds: TEN_MINUTES }],
 } as const;
 
@@ -51,7 +54,9 @@ function emailKey(email: string): string {
 }
 
 // "ok" carries the ids of the hits taken, so a login can give them back (releaseLimits).
-export type LimitResult = { status: "ok"; hits: number[] } | { status: "limited" } | { status: "unavailable" };
+// `keyRefused` marks an "unavailable" that came from the database answering that the key matches no
+// stored hash (none is stored yet on a fresh instance), as opposed to a missing IP or an RPC error.
+export type LimitResult = { status: "ok"; hits: number[] } | { status: "limited" } | { status: "unavailable"; keyRefused?: true };
 
 // Takes one attempt from every rule's bucket in one atomic step (public.rate_limit_take, ADR 0022):
 // either every bucket had room and the attempt is counted in all of them, or nothing is counted and
@@ -77,7 +82,7 @@ export async function takeLimits(supabase: SupabaseClient, ip: string | null, ru
   if (error || !Array.isArray(data) || !data.every((id) => typeof id === "number")) {
     // Never log the key or the IP.
     console.error(`rate limit unavailable: ${error ? `code=${error.code || "none (network?)"}` : "key refused"}`);
-    return { status: "unavailable" };
+    return error ? { status: "unavailable" } : { status: "unavailable", keyRefused: true };
   }
   return data.length ? { status: "ok", hits: data } : { status: "limited" };
 }
