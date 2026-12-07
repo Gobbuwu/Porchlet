@@ -24,8 +24,10 @@ select results_eq(
   $$ select p.oid::regprocedure::text
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute') order by 1 $$,
-  $$ values ('rate_limit_release(text,bigint[])'), ('rate_limit_take(text,text,text[],integer[],integer[])') $$,
-  'anon can execute only rate_limit_take() and rate_limit_release() in public (setup_status() is added in M5)');
+  -- setup_locked() comes with the M5 setup migration (#148); 200_setup pins that it exists.
+  $$ select f from (values ('rate_limit_release(text,bigint[])'), ('rate_limit_take(text,text,text[],integer[],integer[])'), ('setup_locked()')) v(f)
+      where f <> 'setup_locked()' or to_regprocedure('public.setup_locked()') is not null order by 1 $$,
+  'anon can execute only rate_limit_take(), rate_limit_release() and setup_locked() (ADR 0056) in public');
 
 -- 4-6. The private schema is closed to anon; authenticated reaches only the policy helpers and the text rule.
 select ok(not has_schema_privilege('anon', 'private', 'usage'), 'anon has no usage on schema private');
