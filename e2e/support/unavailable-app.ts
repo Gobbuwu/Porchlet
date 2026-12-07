@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,11 +15,12 @@ import { supabaseEnv } from "./clients";
 const DEAD_URL = "http://127.0.0.1:1";
 
 function replaceInTree(dir: string, from: string, to: string) {
-  for (const name of readdirSync(dir)) {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const { name } = entry;
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) {
+    if (entry.isDirectory()) {
       if (name !== "cache") replaceInTree(path, from, to);
-    } else if (/\.(?:js|json|html|rsc|body|txt|mjs|cjs|map)$/.test(name)) {
+    } else if (entry.isFile() && /\.(?:js|json|html|rsc|body|txt|mjs|cjs|map)$/.test(name)) {
       const text = readFileSync(path, "utf8");
       if (text.includes(from)) writeFileSync(path, text.replaceAll(from, to));
     }
