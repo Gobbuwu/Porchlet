@@ -18,7 +18,7 @@ holds[$rpc,row-delete]="select not has_table_privilege('anon', 'public.files', '
 
 rpc='public.finish_delete(uuid)'
 caller[$rpc]=$owner2
-expect[$rpc,member-removal]="n/a: the delete was authorized once, at start_delete; finish_delete records only that the object is gone and reads no membership (ADR 0036 decision 5; 140_file_deletes)"
+expect[$rpc,member-removal]="n/a: the delete was authorized once, at start_delete; finish_delete records only that the object is gone; its one owner read (is_owner, for the AAL2 check of ADR 0050) can only refuse, never allow (ADR 0036 decision 5; 140_file_deletes, 170_aal)"
 holds[$rpc,member-removal]="select position('workspace_members' in p.prosrc) = 0 and position('member_role' in p.prosrc) = 0
                               from pg_proc p where p.oid = 'public.finish_delete(uuid)'::regprocedure"
 expect[$rpc,archive]="n/a: as for member removal; archiving doesn't stop deletes"
