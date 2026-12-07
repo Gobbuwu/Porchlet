@@ -105,9 +105,14 @@ export async function configureSupabase(formData: FormData) {
   if (!(await patchAuthConfig(g.m, authPatchBody(g.siteUrl, g.smtp!)))) refuse("configure", "something-went-wrong");
   const stored = await runQuery(g.m, "key hash", "select private.setup_store_key_hash(decode($1, 'hex'))", [g.keyHash]);
   if ("error" in stored) {
-    refuse("configure", /ERROR:\s+(?:[0-9A-Z]{5}:\s+)?setup-locked(?:\s|$)/.test(stored.error) ? "setup-locked" : "something-went-wrong");
+    refuse("configure", dbKeys(stored.error).includes("setup-locked") ? "setup-locked" : "something-went-wrong");
   }
   succeed("configure", await report(g));
+}
+
+// The keys a database error names right after "ERROR: <SQLSTATE>:" (one fixed pattern, nothing built from input).
+function dbKeys(error: string): string[] {
+  return [...error.matchAll(/ERROR:\s+(?:[0-9A-Z]{5}:\s+)?([a-z][a-z0-9-]*)(?=\s|$)/g)].map((m) => m[1]);
 }
 
 const CLAIM_REFUSALS = ["setup-locked", "setup-incomplete", "account-not-found", "account-ambiguous", "account-not-confirmed"] as const;
@@ -122,7 +127,8 @@ export async function claimAdmin(formData: FormData) {
   if ("error" in claimed) {
     // The database's own error text starts "ERROR: <SQLSTATE>: <key>"; the key is not looked for anywhere
     // else in the message, which can quote the email that was sent.
-    const key = CLAIM_REFUSALS.find((k) => new RegExp(`ERROR:\\s+(?:[0-9A-Z]{5}:\\s+)?${k}(?:\\s|$)`).test(claimed.error));
+    const keys = dbKeys(claimed.error);
+    const key = CLAIM_REFUSALS.find((k) => keys.includes(k));
     refuse("claim", key ?? "something-went-wrong");
   }
   redirectWithAnswer("/login", { notice: "setup-complete" });
