@@ -12,7 +12,8 @@
 -- Exempt list (nothing else may be added without a new ADR):
 --   rate_limit_take, rate_limit_release: key-gated and called by anon before anyone has signed in
 --   (ADR 0022); the caller has no session, so there is no factor to check, and the key check is
---   their gate. Test 8 requires every exempt function to be executable by anon, so a function
+--   their gate. setup_locked: read by /setup before anyone has signed in (ADR 0056); returns one
+--   boolean and names no one. Test 8 requires every exempt function to be executable by anon, so a function
 --   that is only for signed-in users can't hide on this list.
 -- Everything else authenticated can call is checked, including is_instance_admin (the app calls it
 -- with the user's session) and clear_unconfirmed_signup, accept_invitation and the file and
@@ -37,12 +38,12 @@ create function pg_temp.tables_without_mfa_policy() returns setof text language 
 $$;
 
 -- Definer functions in public that authenticated can execute and that lack the check, apart from
--- the exempt two.
+-- the exempt three.
 create function pg_temp.functions_without_mfa_check() returns setof text language sql as $$
   select p.oid::regprocedure::text from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef
      and has_function_privilege('authenticated', p.oid, 'execute')
-     and p.proname not in ('rate_limit_take', 'rate_limit_release')
+     and p.proname not in ('rate_limit_take', 'rate_limit_release', 'setup_locked')
      and (p.prosrc not like '%private.mfa_ok()%' or p.prosrc not like '%mfa_required%')
    order by 1
 $$;
@@ -51,7 +52,7 @@ $$;
 select is_empty($$ select * from pg_temp.tables_without_mfa_policy() $$,
   'every table in public has a restrictive all-commands policy for authenticated that calls mfa_ok');
 select is_empty($$ select * from pg_temp.functions_without_mfa_check() $$,
-  'every definer function in public that authenticated can execute checks private.mfa_ok() and raises mfa_required (except the two exempt)');
+  'every definer function in public that authenticated can execute checks private.mfa_ok() and raises mfa_required (except the three exempt)');
 
 -- 3. The policy is one per table and named <table>_mfa_ok, so a reader finds it.
 select is_empty(
@@ -75,7 +76,7 @@ select results_eq(
   $$ select p.proname::text collate "default" from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and p.prosecdef and has_function_privilege('anon', p.oid, 'execute')
       order by 1 $$,
-  $$ values ('rate_limit_release'), ('rate_limit_take') $$,
+  $$ values ('rate_limit_release'), ('rate_limit_take'), ('setup_locked') $$,
   'the exempt functions are exactly the definer functions anon can execute');
 select ok(has_function_privilege('authenticated', 'public.rate_limit_take(text,text,text[],integer[],integer[])', 'execute')
       and has_function_privilege('authenticated', 'public.rate_limit_release(text,bigint[])', 'execute'),
@@ -83,7 +84,7 @@ select ok(has_function_privilege('authenticated', 'public.rate_limit_take(text,t
 
 -- 8. Every exempt function is anon-callable (the justification above, checked).
 select is_empty(
-  $$ select n from unnest(array['rate_limit_take', 'rate_limit_release']) n
+  $$ select n from unnest(array['rate_limit_take', 'rate_limit_release', 'setup_locked']) n
       where not exists (select 1 from pg_proc p join pg_namespace s on s.oid = p.pronamespace
                          where s.nspname = 'public' and p.proname = n
                            and has_function_privilege('anon', p.oid, 'execute')) $$,
