@@ -24,7 +24,7 @@ The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it
 
 Use this when you move an instance that has users to a newer Porchlet. Migrations on `main` never change once shipped ([ADR 0047](adr/0047-migration-gate.md)), so an upgrade is: back up, see what is pending, apply it, deploy. The setup wizard is not part of an upgrade: it is locked after the first setup and never runs again.
 
-1. **Back up the database first**, with the connection string of the project's `postgres` role (`$DATABASE_URL`):
+1. **Back up the database first**, with the connection string of the project's `postgres` role (`$DATABASE_URL`). Use the direct connection or the session pooler, not the transaction pooler (port 6543):
 
    ```sh
    pg_dump "$DATABASE_URL" --file=porchlet-before-upgrade.sql
@@ -37,15 +37,16 @@ Use this when you move an instance that has users to a newer Porchlet. Migration
    scripts/ops/pending-migrations.sh supabase/migrations "$DATABASE_URL"
    ```
 
-   It reads the ledger (`supabase_migrations.schema_migrations`) and writes nothing. It prints one line per migration the database has not applied, oldest first: `<version>`, or `<version> data-change` when the file carries the `-- data-change:` marker. No output means nothing is pending. An error (a non-zero exit) is not "nothing pending": fix the connection and run it again.
+   It reads the ledger (`supabase_migrations.schema_migrations`) and writes nothing. It prints one line per migration the database has not applied, oldest first: `<version>`, or `<version> data-change` when the file carries the `-- data-change:` marker. No output means nothing is pending. An error (a non-zero exit) is not "nothing pending": fix the connection and run it again. A database that has no migration ledger is an error too, so it is never mistaken for a new one; check you pointed at the right database.
 3. **Read every `data-change` line.** Such a migration changes rows that already exist (ADR 0047). Open the file, read the ADR it names, and check the backup from step 1 is in place before going on.
 4. **Apply them** with the Supabase CLI, which applies each pending migration once and in order, and records it in the ledger:
 
    ```sh
-   npx supabase db push --db-url "$DATABASE_URL"
+   npx supabase db push --dry-run --remote="$DATABASE_URL"   # lists what it would apply
+   npx supabase db push --remote="$DATABASE_URL"
    ```
 
-   (`--dry-run` lists what it would apply.) Run the script from step 2 again: it must print nothing.
+   (Written for the Supabase CLI this repository pins, 3.2.0, whose `db push --help` documents `--remote` with a project ref or a database URL; with a linked project, plain `--remote` works too. Not yet run against a hosted database: unverified.) If a pending version is older than the newest one already applied, the CLI refuses it unless you add `--include-all`.) Run the script from step 2 again: it must print nothing.
 5. **Deploy the new app version after the migrations**, so the app never runs on a partial schema.
 
 A free Supabase project that has been idle is paused and can't be reached: restore it in the Supabase dashboard before step 1.
