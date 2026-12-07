@@ -8,6 +8,7 @@ import { isHttps } from "@/lib/http";
 import { answerUrl } from "@/lib/form-answer";
 import { isFormPage } from "@/lib/form-pages";
 import { HEALTH_PATH, isUnavailable, logUnavailable, UNAVAILABLE_PATH, unavailableResponse } from "@/lib/supabase/unavailable";
+import { setupLockedAtEdge } from "@/lib/setup/locked-fetch";
 import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
   authCookieOptions,
@@ -21,6 +22,7 @@ import {
 // 2. Refreshes the Supabase session cookie when the access token has expired.
 // 3. Sends signed-out visitors from protected pages to /login, and signed-in ones away from
 //    /login and /signup. This is for convenience only: RLS is what protects data (ADR 0004).
+// 3b. Answers 404 for /setup once setup is locked (ADR 0056).
 // 4. Sends a session that logged in with a common or breached password (ADR 0021), or that a
 //    reset link started (ADR 0023), from protected pages to /reset until the password is changed.
 //    Before that, a session at AAL1 whose user has a verified second factor goes to /mfa (ADR 0050).
@@ -107,8 +109,26 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // /setup answers 404 to everyone once setup is locked, or when the lock can't be read (ADR 0056
+  // decision 1). The page and its actions check again; this gives the real status.
+  let setupClosed = false;
+  if (path === "/setup") {
+    const { url, key } = supabaseEnv();
+    setupClosed = await setupLockedAtEdge(url, key);
+  }
+
   let response: NextResponse;
-  if (!signedIn && under(path, PROTECTED)) {
+  if (setupClosed) {
+    // A path no page has, so Next.js answers with its ordinary not-found page and a 404. A post
+    // (a rewrite would answer 405) gets a bare 404.
+    const notFoundHeaders = new Headers(request.headers);
+    notFoundHeaders.set("content-security-policy", csp); // so the page's scripts get the nonce
+    notFoundHeaders.delete(VISITOR_IP_HEADER);
+    response =
+      request.method === "GET" || request.method === "HEAD"
+        ? NextResponse.rewrite(new URL("/not-found", request.url), { request: { headers: notFoundHeaders } })
+        : new NextResponse(null, { status: 404 });
+  } else if (!signedIn && under(path, PROTECTED)) {
     const login = new URL("/login", request.url);
     login.searchParams.set("next", path + request.nextUrl.search);
     response = NextResponse.redirect(login);

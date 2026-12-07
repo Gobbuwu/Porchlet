@@ -17,6 +17,9 @@ import { fillLogin, signUpAndConfirm } from "./users";
  * each once: three codes per authenticator per test, the first of which enrolment uses up.
  * Unverified until a run on the local stack: the skew of 1.
  */
+const STEP_MS = 30_000;
+const EDGE_MS = 8_000;
+
 export class Authenticator {
   private handedOut = 0;
   constructor(
@@ -29,6 +32,14 @@ export class Authenticator {
   next(): string {
     const offsets = [-30, 0, 30];
     if (this.handedOut >= offsets.length) throw new Error("an authenticator has three codes a test can use");
+    // The previous step's code stops working when the current step ends. Handed out in the last
+    // seconds of a step, it can expire before Supabase checks it (a Firefox run on PR #168 was
+    // refused that way), so wait for the next step to start first. The other two codes stay good
+    // for at least a whole step.
+    if (this.handedOut === 0) {
+      const left = STEP_MS - (Date.now() % STEP_MS);
+      if (left < EDGE_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, left + 50);
+    }
     return totpCode(this.secret, Math.floor(Date.now() / 1000) + offsets[this.handedOut++]);
   }
 
