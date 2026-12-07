@@ -4,6 +4,8 @@
 # or Playwright test passes, is skipped, or errors instead of failing, or if a locked file didn't
 # run at all.
 # Usage: scripts/ci/locked-must-fail.sh scripts  (gate self-tests in scripts/ci/locked/*/test*.py)
+#        scripts/ci/locked-must-fail.sh shell (locked shell tests in scripts/ci/locked/*/test*.sh; after
+#          `npx supabase start` with Storage, since they use the local database and Storage)
 #        scripts/ci/locked-must-fail.sh db    (after `npx supabase db start`)
 #        scripts/ci/locked-must-fail.sh e2e   (after the E2E stack and `npm run build`; CI sets
 #          PW_RUN=scripts/ci/in-playwright-image.sh to run Playwright in its image)
@@ -21,6 +23,18 @@ case "${1:-}" in
       # ends with a traceback and no such line, which is not a test failing.
       if [ "$rc" -eq 0 ]; then echo "FAIL: $t passes; a locked test must fail"; fail=1
       elif ! grep -qE '^FAILED \((failures|errors)=' <<<"$out"; then echo "FAIL: $t crashed instead of failing a test"; echo "$out" | tail -5; fail=1
+      else echo "ok   $t fails"; fi
+    done
+    ;;
+  shell)
+    tests=(scripts/ci/locked/*/test*.sh)
+    if [ "${#tests[@]}" -eq 0 ]; then echo "no locked shell tests"; exit 0; fi
+    for t in "${tests[@]}"; do
+      out=$(bash "$t" 2>&1) && rc=0 || rc=$?
+      # A locked shell test prints "FAIL <check>" for each check that fails (the convention of
+      # scripts/ci/*/test-*.sh); a crash (missing tool, syntax error) ends without such a line.
+      if [ "$rc" -eq 0 ]; then echo "FAIL: $t passes; a locked test must fail"; fail=1
+      elif ! grep -q '^FAIL ' <<<"$out"; then echo "FAIL: $t crashed instead of failing a check"; echo "$out" | tail -5; fail=1
       else echo "ok   $t fails"; fi
     done
     ;;
@@ -89,6 +103,6 @@ sys.exit(1 if bad else 0)
 PY
     rm -f "$json"
     ;;
-  *) echo "usage: $0 scripts|db|e2e" >&2; exit 2 ;;
+  *) echo "usage: $0 scripts|shell|db|e2e" >&2; exit 2 ;;
 esac
 exit "$fail"
