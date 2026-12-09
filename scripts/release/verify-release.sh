@@ -8,20 +8,25 @@
 #         file, and prints no "checksums ok". The attestation step does not start.
 # Step 2: prints "checksums ok", then `gh attestation verify <file> --repo Gobbuwu/porchlet` for every
 #         file in SHA256SUMS and for SHA256SUMS itself; each must have a build provenance attestation
-#         from this repository. Exit 0 only when every file passes; each failure names the file.
+#         from this repository's release workflow (`--signer-workflow`, added to the spec's command so a
+#         branch workflow cannot sign a release). Exit 0 only when every file passes; each failure names the file.
 set -uo pipefail
 
 repo=Gobbuwu/porchlet
+# Only attestations made by this repository's release workflow count, not any workflow of the repo.
+signer=Gobbuwu/porchlet/.github/workflows/release.yml
 
 [ "$#" -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <release dir>" >&2; exit 2; }
 cd "$1" || exit 2
+
+command -v sha256sum >/dev/null 2>&1 || { echo "FAILED: sha256sum is needed (coreutils)" >&2; exit 1; }
 
 if [ ! -f SHA256SUMS ]; then
   echo "FAILED: SHA256SUMS is missing from $1" >&2
   exit 1
 fi
 
-if ! sums=$(sha256sum -c SHA256SUMS 2>&1); then
+if ! sums=$(sha256sum -c --strict SHA256SUMS 2>&1); then
   echo "$sums" >&2
   echo "FAILED: checksums do not match (see the files named above); attestations not checked" >&2
   exit 1
@@ -35,7 +40,9 @@ echo "checksums ok"
 command -v gh >/dev/null 2>&1 || { echo "FAILED: the GitHub CLI (gh) is needed for the attestation step" >&2; exit 1; }
 
 # File names come from SHA256SUMS: keep to plain names so none can be read as an option or a path.
-mapfile -t files < <(sed -E 's/^[0-9a-fA-F]+ [ *]//' SHA256SUMS)
+files=()
+while IFS= read -r line; do files+=("$line"); done < <(sed -E 's/^[0-9a-fA-F]+ [ *]//' SHA256SUMS)
+[ "${#files[@]}" -gt 0 ] || { echo "FAILED: no file names read from SHA256SUMS" >&2; exit 1; }
 files+=(SHA256SUMS)
 failed=0
 for f in "${files[@]}"; do
@@ -44,7 +51,7 @@ for f in "${files[@]}"; do
     failed=1
     continue
   fi
-  if gh attestation verify "$f" --repo "$repo"; then
+  if gh attestation verify "$f" --repo "$repo" --signer-workflow "$signer"; then
     echo "attestation ok: $f"
   else
     echo "FAILED: attestation of $f" >&2

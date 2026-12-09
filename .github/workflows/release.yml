@@ -70,7 +70,7 @@ jobs:
           sbom-path: ${{ env.RELEASE_DIR }}/porchlet-${{ env.VERSION }}-sbom.cdx.json
       - name: Notes
         run: |
-          version=$VERSION
+          version=${VERSION%%-rc.*} # a release candidate carries the notes of the version it leads to
           {
             if [ -f CHANGELOG.md ]; then
               # The section "## [X.Y.Z]" (or "## X.Y.Z") up to the next "## ", if there is one.
@@ -93,4 +93,4 @@ jobs:
           flags=()
           # Major 0 (and any release candidate) is a pre-release.
           case "$TAG" in v0.* | *-rc.*) flags+=(--prerelease) ;; esac
-          gh release create "$TAG" "$RELEASE_DIR"/* --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" "${flags[@]}"
+          gh release create "$TAG" "$RELEASE_DIR"/* --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" ${flags[@]+"${flags[@]}"}
