@@ -93,11 +93,17 @@ test("five wrong passwords block deleting an account, even with the right one ne
   page,
 }) => {
   const client = await signUpAndConfirm(page, "delete-limit");
-  await page.goto("/settings");
+  // A fresh page for each try, as in rate-limit.spec.ts: every wrong try shows the same alert, so
+  // on one page the check could pass on the last try's alert while this one is still in flight,
+  // and the next fill could land before that answer re-renders the form.
   for (let i = 0; i < 5; i++) {
+    await page.goto("/settings");
+    await expect(alertIn(page)).toHaveCount(0);
     await tryDelete(page, "not-the-password");
     await expect(alertIn(page)).toHaveText("Your current password is wrong.");
   }
+  await page.goto("/settings");
+  await expect(alertIn(page)).toHaveCount(0);
   await tryDelete(page, client.password);
   await expect(alertIn(page)).toHaveText("Too many attempts, try again later.");
 

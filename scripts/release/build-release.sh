@@ -24,7 +24,6 @@ die() { echo "$1: $2" >&2; exit 1; }
 [ "$#" -eq 2 ] || { echo "usage: $0 <tag> <outdir>" >&2; exit 2; }
 tag=$1
 outdir=$(realpath -m "$2") # absolute, before the cd to the repository root below
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # 1. The tag's shape. Numbers have no leading zeros (semver 2.0.0).
 num='(0|[1-9][0-9]*)'
@@ -91,7 +90,7 @@ python3 -I "$src/scripts/ci/licences/check.py" --sbom "$stage/$name-sbom.cdx.jso
 # 8. Third-party notices from the SBOM and the packages' licence files.
 texts=${RELEASE_LICENCE_TEXTS:-none}
 case "$texts" in none | fetch) ;; *) die release-licence-texts "RELEASE_LICENCE_TEXTS must be none or fetch, not '$texts'" ;; esac
-python3 -I "$here/make-notices.py" --sbom "$stage/$name-sbom.cdx.json" --out "$stage/$name-third-party-notices.txt" --texts "$texts"
+python3 -I "$src/scripts/release/make-notices.py" --sbom "$stage/$name-sbom.cdx.json" --out "$stage/$name-third-party-notices.txt" --texts "$texts"
 
 # 9. Build inputs: what is needed to rebuild and compare.
 python3 -I - "$stage/$name-build-inputs.json" "$tag" "$commit" "$commit_epoch" "$src" "$texts" "$(node -v)" "$(npm -v)" <<'PY'
