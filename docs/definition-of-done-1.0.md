@@ -11,4 +11,4 @@ Porchlet 1.0 is done when all of these hold. Each item is checked and recorded i
 7. ADRs, milestone docs, the settings doc, SECURITY.md, the legal files and the privacy policy template are in place, and a lawyer has reviewed them.
 8. The release has an SBOM, checksums, a signature or build attestation, and archived build inputs.
 
-v0.1.0, the first public pre-release at the end of M6, must meet items 1-4 and 7, including the lawyer review.
+v0.1.0, the first public pre-release at the end of M6, must meet items 1-4 and 7, except the lawyer review, which is a named gap of v0.1.0 (Gobbu, 2026-12-09; ADR 0060) and stays required for 1.0.
