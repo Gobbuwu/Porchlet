@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Checks a downloaded release (spec #195 US3, D5, ADR 0059 decision 5).
+#
+# Usage: scripts/release/verify-release.sh <dir>
+#   <dir> holds the release files and SHA256SUMS. Needs sha256sum and, for the second step, the
+#   GitHub CLI (`gh`), signed in (`gh auth login`) or with GH_TOKEN set.
+# Step 1: `sha256sum -c SHA256SUMS` in <dir>. Any changed or missing file stops the run, names the
+#         file, and prints no "checksums ok". The attestation step does not start.
+# Step 2: prints "checksums ok", then `gh attestation verify <file> --repo Gobbuwu/porchlet` for every
+#         file in SHA256SUMS and for SHA256SUMS itself; each must have a build provenance attestation
+#         from this repository. Exit 0 only when every file passes; each failure names the file.
+set -uo pipefail
+
+repo=Gobbuwu/porchlet
+
+[ "$#" -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <release dir>" >&2; exit 2; }
+cd "$1" || exit 2
+
+if [ ! -f SHA256SUMS ]; then
+  echo "FAILED: SHA256SUMS is missing from $1" >&2
+  exit 1
+fi
+
+if ! sums=$(sha256sum -c SHA256SUMS 2>&1); then
+  echo "$sums" >&2
+  echo "FAILED: checksums do not match (see the files named above); attestations not checked" >&2
+  exit 1
+fi
+if [ -z "$sums" ]; then
+  echo "FAILED: SHA256SUMS lists no files" >&2
+  exit 1
+fi
+echo "checksums ok"
+
+command -v gh >/dev/null 2>&1 || { echo "FAILED: the GitHub CLI (gh) is needed for the attestation step" >&2; exit 1; }
+
+# File names come from SHA256SUMS: keep to plain names so none can be read as an option or a path.
+mapfile -t files < <(sed -E 's/^[0-9a-fA-F]+ [ *]//' SHA256SUMS)
+files+=(SHA256SUMS)
+failed=0
+for f in "${files[@]}"; do
+  if [[ ! "$f" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+    echo "FAILED: refusing the file name '$f' in SHA256SUMS" >&2
+    failed=1
+    continue
+  fi
+  if gh attestation verify "$f" --repo "$repo"; then
+    echo "attestation ok: $f"
+  else
+    echo "FAILED: attestation of $f" >&2
+    failed=1
+  fi
+done
+[ "$failed" -eq 0 ] || exit 1
+echo "all attestations ok"
