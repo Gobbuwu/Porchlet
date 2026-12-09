@@ -47,6 +47,8 @@ export const MESSAGES = {
   "account-deleted": "Your account has been deleted.",
   "owns-workspace": "You own a workspace, so you can't delete your account yet.",
   "is-instance-admin": "This is the instance admin's account, so it can't be deleted.",
+  // The setup wizard's last step (M5, ADR 0056): shown on the login page the claim redirects to.
+  "setup-complete": "Setup is complete. Log in with the admin account to create workspaces.",
   // Workspaces and projects (M2).
   "not-allowed": "You can't do that in this workspace.",
   // ADR 0050. The words "Settings" in this text are a link to /settings (src/components/answer-text.tsx).

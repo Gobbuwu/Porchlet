@@ -6,6 +6,7 @@ import { AuthForm } from "@/components/auth-form";
 import { PageAnswer } from "@/components/page-answer";
 import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { workspacePage } from "@/lib/workspaces";
 import { createWorkspace } from "./actions";
 import { workspacesForms } from "./forms";
@@ -14,7 +15,8 @@ export const metadata: Metadata = { title: "Workspaces · Porchlet" };
 
 export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) {
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
+  const { data, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("/w claims", claimsError);
   // The proxy already sends signed-out visitors to /login; this is the second check.
   if (!data?.claims?.sub) redirect("/login?next=/w");
   const uid = data.claims.sub;
@@ -28,6 +30,9 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
     supabase.from("workspace_members").select("workspace_id, role").eq("user_id", uid),
     supabase.rpc("is_instance_admin"),
   ]);
+  redirectIfUnavailable("/w workspaces", workspaces.error, workspaces.status);
+  redirectIfUnavailable("/w memberships", memberships.error, memberships.status);
+  redirectIfUnavailable("/w admin check", admin.error, admin.status);
   const loadError = workspaces.error ?? memberships.error;
   if (loadError) console.warn(`workspaces list failed: code=${loadError.code}`);
   // Without an answer the create form is left out; the list doesn't depend on it.

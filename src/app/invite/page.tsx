@@ -5,6 +5,7 @@ import { PageAnswer } from "@/components/page-answer";
 import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
 import { isInviteToken } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { acceptInvite } from "./actions";
 
 export const metadata: Metadata = { title: "Join a workspace · Porchlet" };
@@ -16,7 +17,8 @@ export default async function InvitePage({ searchParams }: PageProps<"/invite">)
   const params = await searchParams;
   const token = typeof params.token === "string" ? params.token : "";
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
+  const { data, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("/invite claims", claimsError);
   // The proxy already sends signed-out visitors to /login with this page as `next`.
   if (!data?.claims?.sub) redirect(`/login?${new URLSearchParams({ next: `/invite?${new URLSearchParams({ token })}` })}`);
   const email = typeof data.claims.email === "string" ? data.claims.email : "";

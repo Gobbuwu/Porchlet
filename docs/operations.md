@@ -40,3 +40,12 @@ node scripts/ops/orphan-objects.mjs --delete        # removes exactly what the d
 - The secret key bypasses row-level security. The script uses it only to list the bucket, read the `object_path` column of `files`, and delete the candidates. It sends the key only to an `https:` URL (or `http:` on localhost).
 
 The script is covered by `scripts/ci/orphan-objects/test-orphan-objects.sh`, which runs it on the local stack in CI.
+
+## When Supabase is paused or unreachable, and the health URL
+
+Supabase pauses a free-plan project after a period of inactivity (check the current rule in the Supabase docs; it is theirs to change). While the project is paused, or during any outage, the app can't reach it. A visitor then sees "This service is unavailable right now. Try again in a few minutes." with status 503 and `Retry-After: 300` instead of a generic error ([ADR 0058](adr/0058-unavailable-page-and-health.md)). The page says nothing about the cause; the cause is in the server log, as a line starting `supabase unavailable:` with the error's name and status.
+
+- **Restore a paused project** in the Supabase dashboard (Restore project). The app needs no change and no restart.
+- **Watch it** with any uptime monitor that can poll a URL: `GET https://<your site>/api/health` answers `200` with exactly `{"status":"ok"}` when the app reaches Supabase, and `503` with exactly `{"status":"unavailable"}` when it doesn't. The URL needs no login, sets no cookie, is never cached, and returns nothing else. Porchlet doesn't rate limit it (your host's limits apply).
+- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. What Supabase answers for a paused project is not yet recorded (spec #147 V4): until it is, treat a monitor alert as "unreachable or paused" and check the dashboard.
+- Keep-alive pings to stop the pause are out of scope.
