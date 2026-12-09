@@ -7,6 +7,7 @@ import { PageAnswer } from "@/components/page-answer";
 import { type FileState, fileStatus } from "@/lib/files";
 import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { fileDownload, isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import { deleteFile, setApproval, uploadFile } from "../../../actions";
 import { projectForms as forms } from "./forms";
@@ -48,7 +49,8 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   if (!isUuid(wid) || !isUuid(pid)) notFound();
   const page = projectPage(wid, pid);
   const supabase = await createClient();
-  const { data: auth } = await supabase.auth.getClaims();
+  const { data: auth, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("project claims", claimsError);
   if (!auth?.claims?.sub) redirect(`/login?${new URLSearchParams({ next: page })}`);
   const uid = auth.claims.sub;
   const query = await searchParams;
@@ -59,6 +61,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
     supabase.from("projects").select("id, name, status").eq("id", pid).eq("workspace_id", wid).maybeSingle(),
     loadFiles(supabase, wid, pid),
   ]);
+  for (const result of [workspace, membership, project]) redirectIfUnavailable("project page", result.error, result.status);
   const loadError = workspace.error ?? membership.error ?? project.error;
   if (loadError) throw new Error(`project page failed: code=${loadError.code}`);
   if (!workspace.data || !membership.data || !project.data) notFound();
