@@ -30,7 +30,9 @@ import os
 import re
 import sys
 import tarfile
-import urllib.request
+import http.client
+import ssl
+import urllib.parse
 
 NOT_FOUND = "licence text not found in package"
 TEXT_FILE = re.compile(r"^(licen[sc]e|copying|notice)([-._].*)?$", re.IGNORECASE)
@@ -60,15 +62,32 @@ def texts_from_dir(pkg_dir):
     return found
 
 
+REGISTRY_HOST = "registry.npmjs.org"
+
+
 def texts_from_tarball(component):
     url = next((r["url"] for r in component.get("externalReferences", []) if r.get("type") == "distribution"), None)
     sha512 = next((h["content"] for h in component.get("hashes", []) if h.get("alg") == "SHA-512"), None)
     if not url or not sha512:
         raise SystemExit("make-notices: %s has no distribution URL or SHA-512 in the SBOM" % component["name"])
-    if not url.startswith("https://"):
-        raise SystemExit("make-notices: refusing a non-https tarball URL: %s" % url)
-    with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 (https only, checked above)
+    parsed = urllib.parse.urlsplit(url)
+    if parsed.scheme != "https" or parsed.hostname != REGISTRY_HOST or parsed.port not in (None, 443):
+        raise SystemExit("make-notices: refusing a tarball URL outside https://%s: %s" % (REGISTRY_HOST, url))
+    proxy = urllib.parse.urlsplit(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "")
+    if proxy.hostname:  # CONNECT tunnel; TLS still verified against the registry host
+        conn = http.client.HTTPSConnection(proxy.hostname, proxy.port or 3128, timeout=60,
+                                           context=ssl.create_default_context())
+        conn.set_tunnel(REGISTRY_HOST, 443)
+    else:
+        conn = http.client.HTTPSConnection(REGISTRY_HOST, timeout=60, context=ssl.create_default_context())
+    try:
+        conn.request("GET", parsed.path)
+        r = conn.getresponse()
+        if r.status != 200:
+            raise SystemExit("make-notices: HTTP %d for %s" % (r.status, url))
         data = r.read()
+    finally:
+        conn.close()
     if hashlib.sha512(data).hexdigest() != sha512.lower():
         raise SystemExit("make-notices: tarball hash mismatch for %s (%s)" % (component["name"], url))
     found = []
