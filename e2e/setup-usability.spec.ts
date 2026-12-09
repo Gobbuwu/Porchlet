@@ -45,6 +45,17 @@ const API_CODE = "insufficient_privileges";
 let fake: FakeManagementApi;
 let app: RunningApp;
 let original: { admin_user_id: string | null; setup_completed_at: string | null };
+let storedKeyHash: string | null;
+
+// A successful Configure stores this app's key hash; put the stack's own back so later tests (and
+// later specs) see the key as it was (same pattern as e2e/setup-wizard.spec.ts).
+async function restoreKeyHash() {
+  await query(
+    storedKeyHash === null
+      ? "delete from private.rate_limit_key"
+      : `update private.rate_limit_key set key_hash = decode(${literal(storedKeyHash)}, 'hex')`,
+  );
+}
 
 test.beforeAll(async () => {
   fake = await new FakeManagementApi(TOKEN, REF).start();
@@ -53,6 +64,7 @@ test.beforeAll(async () => {
   original = (
     await query("select admin_user_id::text as admin_user_id, setup_completed_at::text as setup_completed_at from private.instance")
   ).rows[0] as typeof original;
+  storedKeyHash = ((await query("select encode(key_hash, 'hex') as h from private.rate_limit_key")).rows[0]?.h as string | undefined) ?? null;
 });
 
 test.afterAll(async () => {
@@ -63,11 +75,17 @@ test.afterAll(async () => {
       `update private.instance set admin_user_id = ${literal(original.admin_user_id)}::uuid, setup_completed_at = ${literal(original.setup_completed_at)}::timestamptz`,
     );
   }
+  if (storedKeyHash !== undefined) await restoreKeyHash();
 });
 
 test.beforeEach(async () => {
   fake.reset();
+  await restoreKeyHash();
   await query("update private.instance set setup_completed_at = null");
+});
+
+test.afterEach(async () => {
+  await restoreKeyHash();
 });
 
 async function visitor(browser: Browser): Promise<{ context: BrowserContext; page: Page }> {
@@ -157,9 +175,10 @@ test("a 403 on the database query is refused with token-permission, on Check as 
 test("a refusal is logged with its status and the API's error code, never the token (AC2)", async ({ browser }) => {
   const { context, page } = await visitor(browser);
   fake.deny("PATCH", "/config/auth", 403, denial);
+  const before = app.output().length; // earlier tests' lines carry the same code
   await openWizard(page);
   await expectRefusal(await configure(page), "token-permission");
-  const lines = app.output().split("\n");
+  const lines = app.output().slice(before).split("\n");
   const logged = lines.filter((l) => l.includes(API_CODE));
   expect(logged, "one line names the API's error code").toHaveLength(1);
   expect(logged[0], "the same line has the status").toContain("403");
