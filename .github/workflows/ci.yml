@@ -242,6 +242,11 @@ jobs:
       # tests log in as this one.
       - name: Make the E2E instance admin
         run: scripts/e2e/make-admin.sh
+      # The operator script that removes stored objects no file row points to (ADR 0057): needs the
+      # database and Storage of this stack; browser-independent.
+      - name: Self-test the orphan-objects script (issue #152)
+        if: matrix.browser == 'chromium'
+        run: scripts/ci/orphan-objects/test-orphan-objects.sh
       # Supabase Auth itself must honour the session limits (ADR 0020); browser-independent.
       - name: Session limits against the real Auth server
         if: matrix.browser == 'chromium'

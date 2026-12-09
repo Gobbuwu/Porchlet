@@ -20,6 +20,27 @@ Use this when a user has lost every device that holds their authenticator codes 
 
 The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it on the local stack in CI.
 
+## Find and remove stored objects that no file row points to
+
+Use this now and then (say, after an outage during uploads) to see whether bytes are left in the private `deliverables` bucket that nobody can read ([ADR 0057](adr/0057-orphan-objects-script.md), [ADR 0036](adr/0036-server-only-storage.md) invariant I4). Such an object can arise only when a store lands more than 15 minutes after the app wrote its `files` row, and the row was cleaned up in between. It costs storage and counts against no quota.
+
+The script runs from your own shell, never from the app. It needs Node 22 or later, the project URL and the project's **secret key** (Supabase dashboard, Project Settings, API Keys). Keep the key out of shell history and files: type it into the session, don't commit it.
+
+```sh
+export SUPABASE_URL=https://<project-ref>.supabase.co
+read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY   # paste the key, press Enter
+node scripts/ops/orphan-objects.mjs                 # dry run: lists, removes nothing
+node scripts/ops/orphan-objects.mjs --delete        # removes exactly what the dry run lists
+```
+
+- A **candidate** is an object in `deliverables` created more than 24 hours ago whose name matches no `files.object_path`, whatever state the row is in. `--min-age-hours N` changes the 24 (N is at least 1). An object with a row, or a younger one, is never listed or removed.
+- **Dry run is the default.** Run it first and read the list. Stdout holds only the object names, one per line (those listed, or with `--delete` those removed); a summary goes to stderr. Run `--delete` right after the dry run and compare: a second `--delete` run prints nothing.
+- The script reads each candidate's `files` row through the REST API before it removes anything, and stops without removing anything if it can't read an answer (a wrong key, an unreachable project, a non-zero exit). Once removing has started, an object that fails to go is named on stderr, the rest are still tried, and the exit is non-zero; run the dry run again to see what is left. An object that is already gone is skipped.
+- Removal goes through the Storage API. A SQL `delete` on `storage.objects` is refused on the local stack (`Direct deletion from storage tables is not allowed. Use the Storage API instead.`, measured) and would not remove the bytes in any case.
+- The secret key bypasses row-level security. The script uses it only to list the bucket, read the `object_path` column of `files`, and delete the candidates. It sends the key only to an `https:` URL (or `http:` on localhost).
+
+The script is covered by `scripts/ci/orphan-objects/test-orphan-objects.sh`, which runs it on the local stack in CI.
+
 ## When Supabase is paused or unreachable, and the health URL
 
 Supabase pauses a free-plan project after a period of inactivity (check the current rule in the Supabase docs; it is theirs to change). While the project is paused, or during any outage, the app can't reach it. A visitor then sees "This service is unavailable right now. Try again in a few minutes." with status 503 and `Retry-After: 300` instead of a generic error ([ADR 0058](adr/0058-unavailable-page-and-health.md)). The page says nothing about the cause; the cause is in the server log, as a line starting `supabase unavailable:` with the error's name and status.
