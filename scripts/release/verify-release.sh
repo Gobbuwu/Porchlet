@@ -6,15 +6,15 @@
 #   GitHub CLI (`gh`), signed in (`gh auth login`) or with GH_TOKEN set.
 # Step 1: `sha256sum -c SHA256SUMS` in <dir>. Any changed or missing file stops the run, names the
 #         file, and prints no "checksums ok". The attestation step does not start.
-# Step 2: prints "checksums ok", then `gh attestation verify <file> --repo Gobbuwu/porchlet` for every
+# Step 2: prints "checksums ok", then `gh attestation verify <file> --repo Gobbuwu/Porchlet` for every
 #         file in SHA256SUMS and for SHA256SUMS itself; each must have a build provenance attestation
 #         from this repository's release workflow (`--signer-workflow`, added to the spec's command so a
 #         branch workflow cannot sign a release). Exit 0 only when every file passes; each failure names the file.
 set -uo pipefail
 
-repo=Gobbuwu/porchlet
+repo=Gobbuwu/Porchlet
 # Only attestations made by this repository's release workflow count, not any workflow of the repo.
-signer=Gobbuwu/porchlet/.github/workflows/release.yml
+signer=Gobbuwu/Porchlet/.github/workflows/release.yml
 
 [ "$#" -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <release dir>" >&2; exit 2; }
 cd "$1" || exit 2
