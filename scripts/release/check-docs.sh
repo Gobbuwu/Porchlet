@@ -32,8 +32,9 @@ fi
 
 privacy=docs/legal/privacy-policy-template.md
 if [ -f "$root/$privacy" ]; then
-  # One line must hold both the words; -i makes the match case-insensitive.
-  grep -i 'invited email' "$root/$privacy" | grep -Eiq 'stays|remains' ||
+  # One line must hold both the words; -i makes the match case-insensitive. One grep, no pipe:
+  # under pipefail an early-exiting `grep -q` could SIGPIPE the first grep and fail a good file.
+  grep -Eiq 'invited email.*(stays|remains)|(stays|remains).*invited email' "$root/$privacy" ||
     problem "$privacy has no line with 'invited email' and 'stays' or 'remains'"
 fi
 
