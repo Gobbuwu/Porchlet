@@ -90,7 +90,7 @@ def main(argv):
 
     with open(args.sbom, encoding="utf-8") as f:
         components = json.load(f).get("components", [])
-    components.sort(key=lambda c: (c["name"], c["version"]))
+    components.sort(key=lambda c: (c.get("name", ""), c.get("version", "")))
 
     missing = []
     blocks = []
@@ -102,8 +102,8 @@ def main(argv):
         else:
             files = []
         if not files:
-            missing.append("%s@%s" % (c["name"], c["version"]))
-        lines = ["=" * 78, "%s %s" % (c["name"], c["version"]), "Licence: %s" % licence_label(c), "=" * 78, ""]
+            missing.append("%s@%s" % (c.get("name"), c.get("version")))
+        lines = ["=" * 78, "%s %s" % (c.get("name"), c.get("version")), "Licence: %s" % licence_label(c), "=" * 78, ""]
         if files:
             for fn, text in files:
                 lines += ["--- %s ---" % fn, text.rstrip("\n"), ""]

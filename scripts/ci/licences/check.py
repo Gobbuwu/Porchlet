@@ -46,7 +46,9 @@ def read_exceptions(path):
             if not line or line.startswith("#"):
                 continue
             parts = line.split(None, 1)
-            if len(parts) < 2 or not parts[1].strip():
+            if parts[0] in reasons:
+                bad.append(parts[0] + " (listed twice)")
+            elif len(parts) < 2 or not parts[1].strip():
                 bad.append(parts[0])
             else:
                 reasons[parts[0]] = parts[1].strip()
@@ -63,10 +65,12 @@ def main(argv):
         components = json.load(f).get("components", [])
     reasons, bad_lines = read_exceptions(args.exceptions)
 
-    problems = ["exception without a reason: %s" % name for name in bad_lines]
+    problems = ["exceptions line without a reason or listed twice: %s" % name for name in bad_lines]
     used = set()
     for c in components:
         name = c.get("name", "(unnamed)")
+        if c.get("group") and not name.startswith(c["group"] + "/"):
+            name = c["group"] + "/" + name  # npm writes scoped names whole; other tools split the scope
         ids = licence_ids(c)
         if name in reasons:
             used.add(name)
