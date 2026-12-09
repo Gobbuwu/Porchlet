@@ -50,7 +50,8 @@ Changed in step 2: the wizard hashes the server's `RATE_LIMIT_KEY` instead of ge
   checks that `/setup` is closed after it locks (R5: outsider and no login, `ffuf`).
 - **SiegeKit R5** on local and a preview, fresh throwaway project, set up only through the wizard.
 
-## M6: release 0.1.0
+## M6: release 0.1.0 (spec #195, docs/milestones/M6.md)
+Changed in step 2: the error-handling fix was done in M4 (#105 to #107, ADR 0042); the lost design doc's lists are rebuilt in the repo (ADR 0060).
 - **Release artifacts:** SBOM, checksums, signature or build attestation, archived build inputs
   (definition of done item 8).
 - **Documents:** setup guide, settings doc, SECURITY.md (7-day triage), legal files, privacy policy
