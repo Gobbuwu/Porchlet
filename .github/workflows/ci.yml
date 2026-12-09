@@ -111,6 +111,11 @@ jobs:
         run: |
           npm sbom --sbom-format cyclonedx --sbom-type application --omit dev --package-lock-only >"$RUNNER_TEMP/sbom.cdx.json"
           python3 -I scripts/ci/licences/check.py --sbom "$RUNNER_TEMP/sbom.cdx.json" --exceptions scripts/ci/licences/exceptions.txt
+      - name: Release build script (spec #195 D3, ADR 0059)
+        if: ${{ !cancelled() }}
+        # Builds a fixture repository's release twice and checks the files and the refusals; needs
+        # git, node, npm and python3, no network.
+        run: scripts/ci/release/test-build-release.sh
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: for t in scripts/ci/test-lock/test*.py; do echo "== $t"; python3 -I "$t"; done
