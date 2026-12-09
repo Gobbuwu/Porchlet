@@ -55,9 +55,10 @@ Within the portal, other members of a workspace can see what the workspace holds
 - **Account, profile, memberships:** until you delete your account or we remove it.
 - **Files and decisions:** until the file is deleted by the person who uploaded it or by us, or [YOUR RULE, e.g. "two years after the project ends"].
 - **Rate-limit records (IP address, hashed email):** about one day.
-- **Invitation records:** an invitation stays in our records after it is accepted or expires unless we remove it. [STATE HOW LONG YOU KEEP THEM.] If an invitation is withdrawn before it is accepted, the invitation and the account it created are removed.
+- **Invitation records:** an invitation that is not accepted is deleted automatically 30 days after it expires (the software's default window; change this sentence if you change the window). An accepted invitation stays in our records unless we remove it. [STATE HOW LONG YOU KEEP ACCEPTED INVITATIONS.] If an invitation is withdrawn before it is accepted, the invitation and the account it created are removed.
 - **If you were invited by email and later delete your account, the invited email address stays in our records unless we remove it.** To have it removed, ask us (section 8).
-- **When you delete your account:** your login, profile, memberships and sessions are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner cannot delete their account in this version.
+- **Invitation and upload counters:** the records that count how many invitations you sent and files you uploaded in the last hour are deleted when you delete your account.
+- **When you delete your account:** your login, profile, memberships, sessions and those counters are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner cannot delete their account in this version.
 - **Backups and provider logs:** [STATE THE BACKUP PERIOD OF YOUR SUPABASE PLAN AND YOUR HOST'S LOG PERIOD].
 
 ## 6. Cookies
