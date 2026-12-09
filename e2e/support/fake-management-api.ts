@@ -11,6 +11,9 @@ import { PgError, query, withParameters } from "./pg-wire";
 //   POST  /v1/projects/{ref}/database/query  body {query, parameters}: runs the SQL on the local
 //         database as postgres and answers 201 with the rows as a JSON array; an SQL error answers
 //         400 {"message": "Failed to run sql query: ERROR: <code>: <message>"}
+// Two switches for failure cases (M5 #190): setStaleReads(n) makes the n GETs of config/auth after a
+// PATCH answer the config as it was before it (read lag), and deny() answers one endpoint with a
+// refusal, as a token without that permission gets. Both are cleared by reset().
 // It accepts exactly one bearer token (else 401) and records every request for assertions.
 // Unverified against the real API: the 201 on the query endpoint, the error body's shape, and that
 // config/auth never returns smtp_pass. The app should accept any 2xx and look for an error key
@@ -28,6 +31,9 @@ export class FakeManagementApi {
   readonly requests: Recorded[] = [];
   private config: Record<string, unknown> = { site_url: "http://localhost:3000", mailer_autoconfirm: false };
   private foreign = false;
+  private staleReads = 0;
+  private stale: { config: Record<string, unknown>; left: number } | null = null;
+  private denials: { method: string; suffix: string; status: number; body: unknown }[] = [];
   private server: Server | null = null;
 
   constructor(
@@ -45,11 +51,27 @@ export class FakeManagementApi {
     this.foreign = foreign;
   }
 
+  /** After each PATCH of config/auth, the next `n` GETs of it answer the config from before the PATCH. */
+  setStaleReads(n: number) {
+    this.staleReads = n;
+  }
+
+  /**
+   * Answers every request of `method` whose path ends with `suffix` (for the right token and project)
+   * with `status` and `body`, without doing it. Use "" as the suffix for GET of the project itself.
+   */
+  deny(method: string, suffix: string, status: number, body: unknown) {
+    this.denials.push({ method, suffix, status, body });
+  }
+
   /** Forgets the recorded requests and the stored auth config. */
   reset() {
     this.requests.length = 0;
     this.config = { site_url: "http://localhost:3000", mailer_autoconfirm: false };
     this.foreign = false;
+    this.staleReads = 0;
+    this.stale = null;
+    this.denials = [];
   }
 
   /** The recorded requests with this method whose path ends with `suffix`. */
@@ -108,10 +130,22 @@ export class FakeManagementApi {
     const [, ref, rest = ""] = match;
     if (this.foreign || ref !== this.ref) return [403, { message: "Forbidden resource" }];
 
+    const denied = this.denials.find((d) => d.method === method && rest === d.suffix);
+    if (denied) return [denied.status, denied.body];
+
     if (rest === "" && method === "GET") return [200, { id: ref, ref, name: "porchlet-e2e", status: "ACTIVE_HEALTHY" }];
-    if (rest === "/config/auth" && method === "GET") return [200, this.publicConfig()];
+    if (rest === "/config/auth" && method === "GET") {
+      if (this.stale && this.stale.left > 0) {
+        this.stale.left--;
+        const { smtp_pass: _omitted, ...old } = this.stale.config;
+        void _omitted;
+        return [200, old];
+      }
+      return [200, this.publicConfig()];
+    }
     if (rest === "/config/auth" && method === "PATCH") {
       if (typeof body !== "object" || body === null || Array.isArray(body)) return [400, { message: "Bad body" }];
+      if (this.staleReads > 0) this.stale = { config: this.config, left: this.staleReads };
       this.config = { ...this.config, ...(body as Record<string, unknown>) };
       return [200, this.publicConfig()];
     }
