@@ -2,9 +2,9 @@
 
 Porchlet 1.0 is done when all of these hold. Each item is checked and recorded in a milestone doc.
 
-1. Every functional requirement in the design works on Vercel and Netlify, on Chromium, Firefox and WebKit.
+1. Every functional requirement in [requirements.md](requirements.md) works on Vercel and Netlify, on Chromium, Firefox and WebKit.
 2. Every RLS and storage policy has a passing pgTAP test, and the count cross-check (tables in `pg_tables` vs tables covered by tests) matches.
-3. Every threat in the design's security mapping has its check run with the expected result.
+3. Every threat in [security-mapping.md](security-mapping.md) has its check run with the expected result.
 4. A fresh deploy made only by following the setup guide passes CI and the full SiegeKit run.
 5. No open high or critical findings from code scanning, dependency scanning, Supabase's security advisor or SiegeKit, and every lower finding is triaged. The advisor is read at every milestone check and its triage recorded in that milestone's record.
 6. Every item marked unverified is verified or moved to a named, accepted gap.
