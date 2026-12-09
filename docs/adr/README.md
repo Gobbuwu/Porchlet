@@ -58,5 +58,7 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0056](0056-setup-wizard.md) | Setup wizard: a Supabase access token proves control; the server's key is hashed; claiming the admin locks setup | Accepted |
 | [0057](0057-orphan-objects-script.md) | Objects with no row: operator script, dry run by default | Accepted |
 | [0058](0058-unavailable-page-and-health.md) | 503 page when Supabase is unreachable; `/api/health` | Accepted |
+| [0059](0059-release-artifacts.md) | Release artifacts: one build script, CycloneDX SBOM, checksums, GitHub attestations | Accepted |
+| [0060](0060-release-documents.md) | Release documents: guide, settings, SECURITY.md, legal files, rebuilt requirements and security mapping | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
