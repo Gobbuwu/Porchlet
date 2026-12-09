@@ -15,6 +15,8 @@ export const FORM_PAGES: ReadonlySet<string> = new Set([
   "/auth/confirm",
   "/invite",
   "/w",
+  // The setup wizard (M5, ADR 0056): plain form posts, open until setup is locked.
+  "/setup",
 ]);
 
 /**

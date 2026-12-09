@@ -6,6 +6,7 @@ import { startedFromEmailedLink } from "@/lib/auth/session";
 import { PageAnswer } from "@/components/page-answer";
 import { ONLY_FORM, pageAnswers, readAnswer } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
+import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { logOut, setNewPassword } from "../actions";
 
 export const metadata: Metadata = { title: "Choose a new password · Porchlet" };
@@ -15,7 +16,8 @@ export const metadata: Metadata = { title: "Choose a new password · Porchlet" }
 export default async function ResetPage({ searchParams }: PageProps<"/reset">) {
   const params = await searchParams;
   const supabase = await createClient();
-  const { data } = await supabase.auth.getClaims();
+  const { data, error: claimsError } = await supabase.auth.getClaims();
+  redirectIfUnavailable("/reset claims", claimsError);
   if (!data?.claims?.sub) {
     // These codes come with a password session (the login check's redirect, or the form's answer
     // once the session ended); that visitor never had a reset link, so the reset-link text would be
