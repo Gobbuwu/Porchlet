@@ -26,6 +26,7 @@ Checks: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:db` 
 
 ## Docs
 
+- Set up your own instance: [docs/setup.md](docs/setup.md) (settings: [docs/settings.md](docs/settings.md))
 - Decisions: [docs/adr](docs/adr)
 - Milestones: [docs/milestones](docs/milestones)
 - Definition of done for 1.0: [docs/definition-of-done-1.0.md](docs/definition-of-done-1.0.md)
