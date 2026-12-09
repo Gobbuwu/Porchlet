@@ -16,7 +16,7 @@ repo=Gobbuwu/Porchlet
 # Only attestations made by this repository's release workflow count, not any workflow of the repo.
 signer=Gobbuwu/Porchlet/.github/workflows/release.yml
 
-[ "$#" -eq 1 ] && [ -d "$1" ] || { echo "usage: $0 <release dir>" >&2; exit 2; }
+if [ "$#" -ne 1 ] || [ ! -d "$1" ]; then echo "usage: $0 <release dir>" >&2; exit 2; fi
 cd "$1" || exit 2
 
 command -v sha256sum >/dev/null 2>&1 || { echo "FAILED: sha256sum is needed (coreutils)" >&2; exit 1; }
