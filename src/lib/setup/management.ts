@@ -13,8 +13,6 @@ const TIMEOUT_MS = 20_000;
 
 type Reply = { status: number; body: unknown };
 
-const loggedCodes = new Set<string>();
-
 // status 0: no answer (network error, timeout, or a redirect, which is never followed so the token
 // can't be sent on to another host).
 async function call(m: Management, step: string, method: string, path: string, body?: unknown): Promise<Reply> {
@@ -36,10 +34,8 @@ async function call(m: Management, step: string, method: string, path: string, b
       // The status and the API's error code (a short fixed-shape word), never its message.
       const code = (parsed as { code?: unknown } | undefined)?.code;
       const named = typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? ` code=${code}` : "";
-      // A refusal that names an API error code is a standing condition (the token lacks a
-      // permission), so each code is logged once per process; one without a code is logged every time.
-      if (named === "" || !loggedCodes.has(named)) console.warn(`setup: management api ${step} failed: status=${res.status}${named}`);
-      if (named !== "") loggedCodes.add(named);
+      // Every refusal is logged (step, status, code), so the operator can match a log line to a click.
+      console.warn(`setup: management api ${step} failed: status=${res.status}${named}`);
     }
     return { status: res.status, body: parsed };
   } catch {
