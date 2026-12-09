@@ -111,6 +111,9 @@ jobs:
       - name: Settings doc (every env var src/ reads is in docs/settings.md and .env.example, ADR 0060)
         if: ${{ !cancelled() }}
         run: python3 -I scripts/ci/settings-doc/check.py
+      - name: Release documents check self-test
+        if: ${{ !cancelled() }}
+        run: scripts/ci/release-docs/test-release-docs.sh
       - name: Locked script tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh scripts
