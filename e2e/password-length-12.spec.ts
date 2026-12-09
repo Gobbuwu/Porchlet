@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { publicClient } from "@e2e/support/clients";
 import { confirmFromEmail, alertIn, fillLogin, newUser, signUp, signUpAndConfirm } from "@e2e/support/users";
 import { expect, test } from "@e2e/support/test";
-import { fixedAuthSettings } from "../../src/lib/setup/auth-config";
+import { fixedAuthSettings } from "@/lib/setup/auth-config";
 
 // M6 #214, spec #195 US19, D21 (ASVS 4.0.3 2.1.1): the minimum password length is 12 characters,
 // in the app's own check, in the local Supabase Auth config and in the setup wizard's PATCH value.
