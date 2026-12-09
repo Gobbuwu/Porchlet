@@ -1,0 +1,49 @@
+# Verify a published release (spec #195 US3, D5, ADR 0059 decision 5): downloads the release's files
+# and runs scripts/release/verify-release.sh on them (SHA256SUMS, then each file's build provenance
+# attestation, signer pinned to release.yml). Called by release.yml after publishing, and runnable
+# by hand for an existing tag. Read-only; the tag reaches the shell through an environment variable
+# and is checked against the release tag shape first.
+name: Verify release
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.1.0-rc.1"
+        type: string
+        required: true
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  verify:
+    name: Download and verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read # check out the script, download the release files
+      attestations: read # gh attestation verify reads them through the API
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download and verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]] || { echo "not a release tag: $TAG"; exit 1; }
+          gh --version
+          gh release download "$TAG" --dir "$RUNNER_TEMP/downloaded"
+          scripts/release/verify-release.sh "$RUNNER_TEMP/downloaded"

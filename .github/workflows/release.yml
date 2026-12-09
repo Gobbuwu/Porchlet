@@ -94,3 +94,14 @@ jobs:
           # Major 0 (and any release candidate) is a pre-release.
           case "$TAG" in v0.* | *-rc.*) flags+=(--prerelease) ;; esac
           gh release create "$TAG" "$RELEASE_DIR"/* --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" ${flags[@]+"${flags[@]}"}
+
+  verify:
+    # Checks the published release as an operator would (spec #195 US3, D5); see verify-release.yml.
+    name: Verify the published release
+    needs: release
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/verify-release.yml
+    with:
+      tag: ${{ github.ref_name }}
