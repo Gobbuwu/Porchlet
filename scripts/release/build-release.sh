@@ -7,11 +7,15 @@
 #   outdir  receives porchlet-X.Y.Z-source.tar.gz, -sbom.cdx.json, -build-inputs.json,
 #           -third-party-notices.txt and SHA256SUMS
 # Environment:
-#   RELEASE_LICENCE_TEXTS  none (default) | fetch | node-modules: where the notices get licence texts
+#   RELEASE_LICENCE_TEXTS  none (default) | fetch: where the notices get licence texts
 #                          (scripts/release/make-notices.py --texts). The release workflow sets `fetch`.
+#                          (The installed-packages mode of make-notices.py is not offered here: the
+#                          working tree's node_modules may not match the tag's lockfile.)
+# origin/main must be current and complete (the workflow checks out with fetch-depth 0): the script
+# reads it and does not fetch.
 # Refusals (exit 1, the key on stderr, nothing written to outdir):
-#   release-tag-invalid  release-dirty-tree  release-tag-missing  release-tag-not-on-main
-#   release-env-file     release-licence-check
+#   release-not-a-repo   release-tag-invalid  release-dirty-tree  release-tag-missing  release-tag-not-on-main
+#   release-env-file     release-licence-check  release-licence-texts
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 
@@ -19,7 +23,7 @@ die() { echo "$1: $2" >&2; exit 1; }
 
 [ "$#" -eq 2 ] || { echo "usage: $0 <tag> <outdir>" >&2; exit 2; }
 tag=$1
-outdir=$2
+outdir=$(realpath -m "$2") # absolute, before the cd to the repository root below
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 
 # 1. The tag's shape. Numbers have no leading zeros (semver 2.0.0).
@@ -29,7 +33,7 @@ num='(0|[1-9][0-9]*)'
 version=${tag#v}
 name=porchlet-$version
 
-git rev-parse --show-toplevel >/dev/null 2>&1 || die release-dirty-tree "not inside a git repository"
+git rev-parse --show-toplevel >/dev/null 2>&1 || die release-not-a-repo "not inside a git repository"
 cd "$(git rev-parse --show-toplevel)"
 
 # 2. A clean tree: no tracked file differs from HEAD (untracked files are not in the archive).
@@ -60,6 +64,10 @@ git archive --format=tar --prefix="$name/" "$commit" | gzip -n >"$stage/$name-so
 tar -xzf "$stage/$name-source.tar.gz" -C "$src" --strip-components=1
 commit_epoch=$(git show -s --format=%ct "$commit")
 
+pkg_version=$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$src/package.json")
+[ "$pkg_version" = "${version%%-rc.*}" ] \
+  || echo "warning: package.json version $pkg_version differs from tag $tag; the release workflow refuses this" >&2
+
 # 6. SBOM: npm's CycloneDX output for the production lockfile packages. Three fields vary between
 # runs or machines, so they are fixed: serialNumber (random), metadata.timestamp (now), and
 # metadata.component.name (npm takes the directory's name). See ADR 0059 "As built".
@@ -82,9 +90,8 @@ python3 -I "$src/scripts/ci/licences/check.py" --sbom "$stage/$name-sbom.cdx.jso
 
 # 8. Third-party notices from the SBOM and the packages' licence files.
 texts=${RELEASE_LICENCE_TEXTS:-none}
-args=(--sbom "$stage/$name-sbom.cdx.json" --out "$stage/$name-third-party-notices.txt" --texts "$texts")
-[ "$texts" != node-modules ] || args+=(--node-modules "$PWD/node_modules")
-python3 -I "$here/make-notices.py" "${args[@]}"
+case "$texts" in none | fetch) ;; *) die release-licence-texts "RELEASE_LICENCE_TEXTS must be none or fetch, not '$texts'" ;; esac
+python3 -I "$here/make-notices.py" --sbom "$stage/$name-sbom.cdx.json" --out "$stage/$name-third-party-notices.txt" --texts "$texts"
 
 # 9. Build inputs: what is needed to rebuild and compare.
 python3 -I - "$stage/$name-build-inputs.json" "$tag" "$commit" "$commit_epoch" "$src" "$texts" "$(node -v)" "$(npm -v)" <<'PY'
