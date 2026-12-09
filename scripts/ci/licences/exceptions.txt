@@ -1,0 +1,16 @@
+# Production components whose licence is outside the allowlist (scripts/ci/licences/check.py).
+# Format: <package-name> <reason>. Each line needs a reason. Spec #195 D9, ADR 0059 decision 6.
+@img/sharp-libvips-darwin-arm64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-darwin-x64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linux-arm sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linux-arm64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linux-ppc64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linux-riscv64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linux-s390x sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linux-x64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linuxmusl-arm64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-libvips-linuxmusl-x64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-wasm32 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-win32-arm64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-win32-ia32 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL
+@img/sharp-win32-x64 sharp's libvips binaries (optional dependency of next), LGPL-3.0-or-later; see docs/legal/review-packet.md, question on LGPL

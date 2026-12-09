@@ -102,9 +102,39 @@ jobs:
         run: |
           for t in scripts/ci/test-*.sh; do echo "== $t"; "$t"; done
           python3 -I scripts/ci/shell-gates/test_shell_gates.py
+      - name: Licence check self-test (spec #195 D9, ADR 0059)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/licences/test.py
+      - name: Licence check (production dependencies, ADR 0059)
+        if: ${{ !cancelled() }}
+        # The same SBOM command the release script runs; reads package-lock.json only.
+        run: |
+          npm sbom --sbom-format cyclonedx --sbom-type application --omit dev --package-lock-only >"$RUNNER_TEMP/sbom.cdx.json"
+          python3 -I scripts/ci/licences/check.py --sbom "$RUNNER_TEMP/sbom.cdx.json" --exceptions scripts/ci/licences/exceptions.txt
+      - name: Release build script (spec #195 D3, ADR 0059)
+        if: ${{ !cancelled() }}
+        # Builds a fixture repository's release twice and checks the files and the refusals; needs
+        # git, node, npm and python3, no network.
+        run: scripts/ci/release/test-build-release.sh
+      - name: Release verify script (spec #195 D5, ADR 0059)
+        if: ${{ !cancelled() }}
+        # Checksum step against changed and missing files, with a fake gh; no network.
+        run: scripts/ci/release/test-verify-release.sh
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: for t in scripts/ci/test-lock/test*.py; do echo "== $t"; python3 -I "$t"; done
+      - name: Settings doc check self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/settings-doc/test.py
+      - name: Settings doc (every env var src/ reads is in docs/settings.md and .env.example, ADR 0060)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/settings-doc/check.py
+      - name: Release documents check self-test
+        if: ${{ !cancelled() }}
+        run: scripts/ci/release-docs/test-release-docs.sh
+      - name: Release documents (SECURITY.md, CHANGELOG, setup guide, settings, legal; ADR 0060)
+        if: ${{ !cancelled() }}
+        run: scripts/release/check-docs.sh .
       - name: Locked script tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh scripts
