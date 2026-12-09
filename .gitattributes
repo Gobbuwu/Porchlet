@@ -1,0 +1,3 @@
+# Every text file is checked out with LF line endings, also on Windows with core.autocrlf=true:
+# scripts/setup/generate.mjs, the migrations and the shell scripts read or run them as LF.
+* text=auto eol=lf
