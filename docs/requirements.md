@@ -37,7 +37,7 @@ Source: [M1.md](milestones/M1.md), Scope and Work and PRs.
 | M1-US7 | Every response carries the security headers and a per-request nonce CSP. | met | `e2e/headers.spec.ts`, `e2e/csp.spec.ts` |
 | M1-US8 | A user who hits a rate limit sees a clear "too many attempts" message. | met | `e2e/rate-limit.spec.ts`, `e2e/auth.spec.ts` (real 429) |
 | M1-US9 | Common and breached passwords are refused at sign-up, reset and login (ADR 0019, 0021). | met | `e2e/passwords.spec.ts` |
-| M1-US10 | A session ends after 24 hours, or after 2 hours idle (ADR 0020). | met | `supabase/tests/database/030_session_limits.test.sql`, `scripts/ci/session-limit-check.sh` |
+| M1-US10 | A session ends after 12 hours (24 until M6, ADR 0062), or after 2 hours idle (ADR 0020). | met | `supabase/tests/database/030_session_limits.test.sql`, `scripts/ci/session-limit-check.sh` |
 | M1-US11 | Wrong-password logins are limited per IP and per account (ADR 0015, 0022). | met | `e2e/rate-limit.spec.ts`, `supabase/tests/database/020_rate_limit.test.sql`; SiegeKit R1h and R1 |
 | M1-US12 | Changing a password needs the current one (ADR 0023). | met | `e2e/password-change.spec.ts` |
 | M1-US13 | The auth forms answer with a message even without JavaScript or before the page is ready (ADR 0018). | met | `e2e/form-messages.spec.ts` |

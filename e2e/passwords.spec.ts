@@ -46,11 +46,11 @@ async function passwordWorks(email: string, password: string) {
 
 test("a new account's first password can't be a common one", async ({ page }) => {
   const user = await newAccountChoosingPassword(page, "common");
-  // In the bundled list as "qwertyuiop"; the check ignores case.
-  await page.getByLabel(/^New password/).fill("QwertyUIOP");
+  // In the bundled list as "qwertyuiop[]"; the check ignores case.
+  await page.getByLabel(/^New password/).fill("QwertyUIOP[]");
   await page.getByRole("button", { name: "Save new password" }).click();
   await expect(alertIn(page)).toHaveText(COMMON_MESSAGE);
-  expect(await passwordWorks(user.email, "QwertyUIOP"), "the refused password was not set").toBe(false);
+  expect(await passwordWorks(user.email, "QwertyUIOP[]"), "the refused password was not set").toBe(false);
 });
 
 // The minimum counts characters (code points), in Porchlet and in Supabase Auth (measured with
@@ -61,7 +61,7 @@ test("a password of 5 emoji (20 bytes) is refused as too short", async ({ page }
   const user = await newAccountChoosingPassword(page, "short-multibyte");
   await page.getByLabel(/^New password/).fill("😀".repeat(5));
   await page.getByRole("button", { name: "Save new password" }).click();
-  await expect(alertIn(page)).toHaveText("Choose a longer password: at least 10 characters.");
+  await expect(alertIn(page)).toHaveText("Choose a longer password: at least 12 characters.");
   expect(await passwordWorks(user.email, "😀".repeat(5)), "the refused password was not set").toBe(false);
 });
 
@@ -213,12 +213,12 @@ test.describe("breach lookup", () => {
     expect(await newPasswordProblem("not-in-the-list-1", api(`${other}:0`))).toBeNull();
     expect(await newPasswordProblem("short", api(`${SUFFIX}:7`))).toBe("weak-password");
     // Length is counted in characters (code points), as Supabase Auth counts it (ADR 0021):
-    // 9 two-byte characters are too short, with no lookup; 10 are checked.
+    // 11 two-byte characters are too short, with no lookup; 12 are checked.
     calls.length = 0;
-    expect(await newPasswordProblem("é".repeat(9), api(""))).toBe("weak-password");
-    expect(calls, "9 characters (18 bytes) is short: no API call").toHaveLength(0);
-    await newPasswordProblem("é".repeat(10), api(""));
-    expect(calls, "10 characters is checked").toHaveLength(1);
+    expect(await newPasswordProblem("é".repeat(11), api(""))).toBe("weak-password");
+    expect(calls, "11 characters (22 bytes) is short: no API call").toHaveLength(0);
+    await newPasswordProblem("é".repeat(12), api(""));
+    expect(calls, "12 characters is checked").toHaveLength(1);
     // Over 72 bytes (Supabase's maximum) is refused before any lookup; 72 bytes is checked.
     calls.length = 0;
     expect(await newPasswordProblem("x".repeat(73), api(""))).toBe("password-too-long");
