@@ -43,7 +43,7 @@ The Porchlet project runs no instance and receives none of this data (see `revie
 
 | Name (`__Host-` prefix over HTTPS) | Set in | Holds | Lifetime |
 |---|---|---|---|
-| `porchlet-auth` (split as `.0`, `.1` if large; also a `-code-verifier` cookie from `@supabase/ssr`) | `src/proxy.ts`, `src/lib/supabase/server.ts` | Supabase session (tokens) | Up to 400 days as cookie (`@supabase/ssr`, per a comment in `password-change-flag.ts`); the server-side session ends sooner: 24 hours absolute, 2 hours idle (`20261124010000_session_limits.sql`) |
+| `porchlet-auth` (split as `.0`, `.1` if large; also a `-code-verifier` cookie from `@supabase/ssr`) | `src/proxy.ts`, `src/lib/supabase/server.ts` | Supabase session (tokens) | Up to 400 days as cookie (`@supabase/ssr`, per a comment in `password-change-flag.ts`); the server-side session ends sooner: 12 hours absolute, 2 hours idle (`20261124010000_session_limits.sql`, `20261209000000_session_lifetime_12h.sql`) |
 | `porchlet-password-change` | `src/lib/auth/password-change-flag.ts` | A session id | 400 days, cleared on password change or logout |
 | `porchlet-mfa-enrol` | `src/lib/auth/mfa-enrol.ts` | The pending two-factor secret and QR grid while setting up | 10 minutes |
 | `porchlet-new-invite` | `src/lib/invites.ts`, `src/app/w/actions.ts` | `<workspace id>.<invite token>` shown once to the owner | 5 minutes |
