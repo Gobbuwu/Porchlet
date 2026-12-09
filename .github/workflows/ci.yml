@@ -105,6 +105,15 @@ jobs:
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: for t in scripts/ci/test-lock/test*.py; do echo "== $t"; python3 -I "$t"; done
+      - name: Settings doc check self-test
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/settings-doc/test.py
+      - name: Settings doc (every env var src/ reads is in docs/settings.md and .env.example, ADR 0060)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/settings-doc/check.py
+      - name: Release documents check self-test
+        if: ${{ !cancelled() }}
+        run: scripts/ci/release-docs/test-release-docs.sh
       - name: Locked script tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh scripts
