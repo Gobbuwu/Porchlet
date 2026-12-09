@@ -1,0 +1,96 @@
+# Release (spec #195 D4, ADR 0059): a pushed tag v* is built by scripts/release/build-release.sh,
+# every file gets a build provenance attestation and the SBOM is bound to the source archive
+# (actions/attest, pinned by SHA), and the files go to a GitHub release. Lockdown as in ci.yml:
+# no permissions by default; the one job asks for what it needs. Runs on tag pushes only: no
+# pull_request_target, no input but the tag name, which reaches the shell through an environment
+# variable and is checked by the build script first.
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  release:
+    name: Build, attest, publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write # create the release and upload its files
+      id-token: write # sign the attestations with the workflow's OIDC identity (actions/attest)
+      attestations: write # store them
+      artifact-metadata: write # actions/attest README
+    env:
+      TAG: ${{ github.ref_name }}
+      RELEASE_DIR: ${{ github.workspace }}/release-files
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # every commit and tag: the build script asks whether the tag is on origin/main
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22.23.5 # exact: the same Node and npm go into the build inputs (ADR 0059 "As built")
+          package-manager-cache: false
+      - name: Tag matches package.json
+        run: |
+          # Shape is checked by the build script; here only the version the tag names.
+          want=${TAG#v}
+          want=${want%%-rc.*}
+          have=$(node -p "require('./package.json').version")
+          test "$want" = "$have" || { echo "release-version-mismatch: tag $TAG, package.json $have"; exit 1; }
+      - name: Build the release files
+        env:
+          RELEASE_LICENCE_TEXTS: fetch # texts from the lockfile's tarballs, checked by SHA-512
+        run: |
+          scripts/release/build-release.sh "$TAG" "$RELEASE_DIR"
+          echo "VERSION=${TAG#v}" >>"$GITHUB_ENV" # the SBOM attestation takes file paths, not globs
+          cd "$RELEASE_DIR"
+          sha256sum -c SHA256SUMS
+          ls -l
+      - name: Attest build provenance of every file
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.RELEASE_DIR }}/*
+      - name: Attest the SBOM for the source archive
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ env.RELEASE_DIR }}/porchlet-${{ env.VERSION }}-source.tar.gz
+          sbom-path: ${{ env.RELEASE_DIR }}/porchlet-${{ env.VERSION }}-sbom.cdx.json
+      - name: Notes
+        run: |
+          version=${VERSION%%-rc.*} # a release candidate carries the notes of the version it leads to
+          {
+            if [ -f CHANGELOG.md ]; then
+              # The section "## [X.Y.Z]" (or "## X.Y.Z") up to the next "## ", if there is one.
+              awk -v v="$version" '
+                /^## / { if (found) exit; if (index($0, "[" v "]") || $2 == v) found = 1; next }
+                found { print }
+              ' CHANGELOG.md
+            fi
+          } >"$RUNNER_TEMP/changelog-section.md"
+          {
+            if [ -s "$RUNNER_TEMP/changelog-section.md" ]; then cat "$RUNNER_TEMP/changelog-section.md"; else echo "Release $TAG."; fi
+            echo
+            echo "Check the files after downloading them into one folder: \`scripts/release/verify-release.sh <folder>\` (needs \`gh\`; checks \`SHA256SUMS\` and each file's build provenance attestation from this repository)."
+          } >"$RUNNER_TEMP/notes.md"
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          flags=()
+          # Major 0 (and any release candidate) is a pre-release.
+          case "$TAG" in v0.* | *-rc.*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" "$RELEASE_DIR"/* --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md" ${flags[@]+"${flags[@]}"}

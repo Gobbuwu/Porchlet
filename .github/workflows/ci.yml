@@ -116,6 +116,10 @@ jobs:
         # Builds a fixture repository's release twice and checks the files and the refusals; needs
         # git, node, npm and python3, no network.
         run: scripts/ci/release/test-build-release.sh
+      - name: Release verify script (spec #195 D5, ADR 0059)
+        if: ${{ !cancelled() }}
+        # Checksum step against changed and missing files, with a fake gh; no network.
+        run: scripts/ci/release/test-verify-release.sh
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: for t in scripts/ci/test-lock/test*.py; do echo "== $t"; python3 -I "$t"; done
