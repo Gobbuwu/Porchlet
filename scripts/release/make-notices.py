@@ -75,11 +75,12 @@ def texts_from_tarball(component):
         raise SystemExit("make-notices: refusing a tarball URL outside https://%s: %s" % (REGISTRY_HOST, url))
     proxy = urllib.parse.urlsplit(os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or "")
     if proxy.hostname:  # CONNECT tunnel; TLS still verified against the registry host
-        conn = http.client.HTTPSConnection(proxy.hostname, proxy.port or 3128, timeout=60,
-                                           context=ssl.create_default_context())
+        conn = http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+            proxy.hostname, proxy.port or 3128, timeout=60, context=ssl.create_default_context())  # certs verified (ADR 0012 triage)
         conn.set_tunnel(REGISTRY_HOST, 443)
     else:
-        conn = http.client.HTTPSConnection(REGISTRY_HOST, timeout=60, context=ssl.create_default_context())
+        conn = http.client.HTTPSConnection(  # nosemgrep: python.lang.security.audit.httpsconnection-detected.httpsconnection-detected
+            REGISTRY_HOST, timeout=60, context=ssl.create_default_context())  # certs verified (ADR 0012 triage)
     try:
         conn.request("GET", parsed.path)
         r = conn.getresponse()
