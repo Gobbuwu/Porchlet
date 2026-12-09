@@ -83,10 +83,6 @@ A free Supabase project that has been idle is paused and can't be reached: resto
 
 The script is covered by `scripts/ci/pending-migrations/test-pending-migrations.sh`, which runs it on the local stack in CI.
 
-## Set up a new instance with the setup wizard
+## Set up a new instance
 
-A new instance is set up once, at `/setup` ([ADR 0056](adr/0056-setup-wizard.md)): Check, Configure, then Claim. The wizard needs a Supabase **access token** that you paste into each form. It is used for that one request and never stored or logged.
-
-- **Create the token** at `supabase.com/dashboard/account/tokens`. A token scoped to this one project is best. A scoped token must have these permissions (Supabase's access-token documentation lists them for the "Update auth service config" endpoint, footnote 3): **Project Settings** read and write, **Auth Config** read and write, and **Database** read and write. A token that lacks one is accepted at first (Check can read the project) and then refused by Supabase with a 401 or 403. The page then says `token-permission` and tells you to create a token with these three permissions; the server log has one line with the status and the API's error code, never the token.
-- **SMTP must be a working server.** Configure asks for all six SMTP fields and Porchlet does not use Supabase's shared mailer. Sign-up sends a confirmation email through that server. If the host is unreachable (wrong host or port, or a firewall), Supabase Auth answers 500 on sign-up, and the visitor sees "Something went wrong". Check the host, port, user and password with your mail provider before you run Configure, and try a sign-up before you claim the admin account.
-- **Sign-up before Configure** shows a message that points you to `/setup`: until Configure has stored the rate-limit key's hash, sign-up cannot work.
+Moved to [setup.md](setup.md), the only setup guide: Supabase project, migrations, Vercel, the setup wizard (token permissions, SMTP, Claim) and the checks after.
