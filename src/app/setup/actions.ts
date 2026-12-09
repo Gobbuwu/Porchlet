@@ -9,7 +9,7 @@ import { authConfigMatches, authPatchBody, parseSmtp } from "@/lib/setup/auth-co
 import { answerQuery, type Answer, type Refusal, STEPS, type SetupForm, type Step } from "@/lib/setup/answers";
 import { BUNDLED_MIGRATIONS, managementBaseUrl, pendingMigrations, projectRef } from "@/lib/setup";
 import { anonClient, setupLocked } from "@/lib/setup/lock";
-import { checkToken, getAuthConfig, type Management, patchAuthConfig, runQuery } from "@/lib/setup/management";
+import { checkToken, getAuthConfig, isPermissionDenied, type Management, patchAuthConfig, runQuery } from "@/lib/setup/management";
 import { serverValues } from "@/lib/setup/server-values";
 import { visitorIp } from "@/lib/visitor-ip";
 
@@ -63,8 +63,8 @@ async function gate(form: SetupForm, formData: FormData, smtpFirst: boolean): Pr
 
   const ledger = await runQuery(m, "migrations", "select version from supabase_migrations.schema_migrations");
   if ("error" in ledger) {
-    console.warn("setup: could not read the migration ledger");
-    refuse(form, "something-went-wrong");
+    // The call itself logged its status and error code (management.ts).
+    refuse(form, isPermissionDenied(ledger.status) ? "token-permission" : "something-went-wrong");
   }
   const applied = ledger.rows.map((r) => r.version).filter((v): v is string => typeof v === "string");
   const pending = pendingMigrations(BUNDLED_MIGRATIONS, applied);
@@ -74,10 +74,24 @@ async function gate(form: SetupForm, formData: FormData, smtpFirst: boolean): Pr
   return { m, siteUrl: values.siteUrl, keyHash, smtp };
 }
 
+// After a PATCH the Management API can answer the config as it was for a moment (read lag, seen in
+// the hosted run of #157), so Configure reads again a few times, briefly, before it calls the
+// settings missing. Check reads once.
+const REREADS = 3;
+const REREAD_DELAY_MS = 400;
+
+async function authSettingsDone(g: Gate, afterPatch: boolean): Promise<boolean> {
+  for (let i = 0; ; i++) {
+    if (authConfigMatches(await getAuthConfig(g.m), g.siteUrl)) return true;
+    if (!afterPatch || i >= REREADS) return false;
+    await new Promise((resolve) => setTimeout(resolve, REREAD_DELAY_MS));
+  }
+}
+
 // What is done now, read back from Supabase and the database (US7): the same inputs give the same report.
-async function report(g: Gate): Promise<Step[]> {
+async function report(g: Gate, afterPatch = false): Promise<Step[]> {
   const done = new Set<Step>(["token", "migrations", "server-values"]);
-  if (authConfigMatches(await getAuthConfig(g.m), g.siteUrl)) done.add("auth-settings");
+  if (await authSettingsDone(g, afterPatch)) done.add("auth-settings");
   const state = await runQuery(
     g.m,
     "state",
@@ -102,12 +116,20 @@ export async function checkAccess(formData: FormData) {
 
 export async function configureSupabase(formData: FormData) {
   const g = await gate("configure", formData, true);
-  if (!(await patchAuthConfig(g.m, authPatchBody(g.siteUrl, g.smtp!)))) refuse("configure", "something-went-wrong");
+  const patched = await patchAuthConfig(g.m, authPatchBody(g.siteUrl, g.smtp!));
+  if (patched !== "ok") refuse("configure", patched === "denied" ? "token-permission" : "something-went-wrong");
   const stored = await runQuery(g.m, "key hash", "select private.setup_store_key_hash(decode($1, 'hex'))", [g.keyHash]);
   if ("error" in stored) {
-    refuse("configure", dbKeys(stored.error).includes("setup-locked") ? "setup-locked" : "something-went-wrong");
+    refuse(
+      "configure",
+      dbKeys(stored.error).includes("setup-locked")
+        ? "setup-locked"
+        : isPermissionDenied(stored.status)
+          ? "token-permission"
+          : "something-went-wrong",
+    );
   }
-  succeed("configure", await report(g));
+  succeed("configure", await report(g, true));
 }
 
 // The keys a database error names right after "ERROR: <SQLSTATE>:" (one fixed pattern, nothing built from input).
