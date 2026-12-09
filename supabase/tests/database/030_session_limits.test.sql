@@ -7,7 +7,7 @@ select plan(20);
 
 -- 1-4. The settings row exists with the shipped defaults.
 select is((select count(*)::int from private.session_limits), 1, 'private.session_limits has exactly one row');
-select is((select absolute_lifetime from private.session_limits), interval '24 hours', 'absolute lifetime defaults to 24 hours');
+select is((select absolute_lifetime from private.session_limits), interval '12 hours', 'absolute lifetime defaults to 12 hours');
 select is((select idle_timeout from private.session_limits), interval '2 hours', 'idle timeout defaults to 2 hours');
 select throws_ok($$ insert into private.session_limits (id, absolute_lifetime) values (false, '1 day') $$, '23514', null,
   'a second settings row is rejected');
@@ -36,30 +36,30 @@ insert into auth.users (id, instance_id, aud, role, email)
 values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000000',
         'authenticated', 'authenticated', 'session-limits@example.test');
 
--- 13. A new session: the idle limit (now + 2 h) comes before the absolute one (now + 24 h).
+-- 13. A new session: the idle limit (now + 2 h) comes before the absolute one (now + 12 h).
 insert into auth.sessions (id, user_id, created_at, updated_at)
 values ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', now(), now());
 select is((select not_after from auth.sessions where id = '00000000-0000-0000-0000-0000000000b1'),
   now() + interval '2 hours', 'a new session may refresh until 2 hours from now');
 
 -- 14. A refresh moves the idle limit forward. created_at is moved back first (an update that
--- doesn't set refreshed_at, so the trigger doesn't fire), as if the session were 10 hours old.
-update auth.sessions set created_at = now() - interval '10 hours' where id = '00000000-0000-0000-0000-0000000000b1';
+-- doesn't set refreshed_at, so the trigger doesn't fire), as if the session were 8 hours old.
+update auth.sessions set created_at = now() - interval '8 hours' where id = '00000000-0000-0000-0000-0000000000b1';
 update auth.sessions set refreshed_at = now() where id = '00000000-0000-0000-0000-0000000000b1';
 select is((select not_after from auth.sessions where id = '00000000-0000-0000-0000-0000000000b1'),
-  now() + interval '2 hours', 'a refresh at 10 hours gives 2 more hours');
+  now() + interval '2 hours', 'a refresh at 8 hours gives 2 more hours');
 
 -- 15. Near the end of the absolute lifetime, a refresh can't extend past it.
-update auth.sessions set created_at = now() - interval '23 hours' where id = '00000000-0000-0000-0000-0000000000b1';
+update auth.sessions set created_at = now() - interval '11 hours' where id = '00000000-0000-0000-0000-0000000000b1';
 update auth.sessions set refreshed_at = now() where id = '00000000-0000-0000-0000-0000000000b1';
 select is((select not_after from auth.sessions where id = '00000000-0000-0000-0000-0000000000b1'),
-  now() + interval '1 hour', 'a refresh at 23 hours ends at the 24-hour limit');
+  now() + interval '1 hour', 'a refresh at 11 hours ends at the 12-hour limit');
 
 -- 16. Past the absolute lifetime, not_after is already in the past.
-update auth.sessions set created_at = now() - interval '25 hours' where id = '00000000-0000-0000-0000-0000000000b1';
+update auth.sessions set created_at = now() - interval '13 hours' where id = '00000000-0000-0000-0000-0000000000b1';
 update auth.sessions set refreshed_at = now() where id = '00000000-0000-0000-0000-0000000000b1';
 select ok((select not_after < now() from auth.sessions where id = '00000000-0000-0000-0000-0000000000b1'),
-  'a session older than 24 hours is past its limit');
+  'a session older than 12 hours is past its limit');
 
 -- 17. Other updates (not a refresh) leave not_after alone.
 update auth.sessions set not_after = now() + interval '5 minutes', aal = 'aal2'
@@ -79,7 +79,7 @@ update private.session_limits set idle_timeout = null;
 insert into auth.sessions (id, user_id, created_at, updated_at)
 values ('00000000-0000-0000-0000-0000000000b3', '00000000-0000-0000-0000-0000000000a1', now(), now());
 select is((select not_after from auth.sessions where id = '00000000-0000-0000-0000-0000000000b3'),
-  now() + interval '24 hours', 'with no idle timeout, a session lasts 24 hours');
+  now() + interval '12 hours', 'with no idle timeout, a session lasts 12 hours');
 
 -- 20. Supabase Auth's role has no usage on private, so the trigger functions must be security
 -- definer to read the settings. (pgTAP runs as postgres, which can't SET ROLE supabase_auth_admin;

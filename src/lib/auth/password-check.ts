@@ -16,7 +16,7 @@ const HIBP_TIMEOUT_MS = 2000;
 // The minimum, in characters (code points). Porchlet enforces it itself rather than leaving it to
 // the Supabase project's own minimum_password_length, which can be lower on a hosted project; the
 // login check (ADR 0021) flags anything shorter, so setting a password must refuse it too.
-const MIN_LENGTH = 10;
+const MIN_LENGTH = 12;
 // Supabase Auth's maximum, in UTF-8 bytes (bcrypt's limit). Supabase refuses longer passwords with
 // validation_failed, the code it also uses for a bad email, so Porchlet checks this itself to give
 // the right message (ADR 0021). The field's maxlength doesn't count bytes, so it can't.

@@ -67,7 +67,7 @@ We use only cookies the service needs to work. We do not use analytics, advertis
 
 | Cookie | Purpose | Lifetime |
 |---|---|---|
-| `porchlet-auth` (shown as `__Host-porchlet-auth` on https, and possibly in numbered parts) | Keeps you signed in | Up to 400 days in your browser; your session on our server ends after 24 hours, or 2 hours without activity |
+| `porchlet-auth` (shown as `__Host-porchlet-auth` on https, and possibly in numbered parts) | Keeps you signed in | Up to 400 days in your browser; your session on our server ends after 12 hours, or 2 hours without activity |
 | `porchlet-password-change` | Reminds us to ask you to change a weak password after sign-in | Until you change it or sign out |
 | `porchlet-mfa-enrol` | Holds the secret while you set up two-factor sign-in | 10 minutes |
 | `porchlet-new-invite` | Lets an owner copy a new invitation link once | 5 minutes |
