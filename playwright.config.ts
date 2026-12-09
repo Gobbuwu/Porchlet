@@ -46,13 +46,13 @@ export default defineConfig({
     // e2e/setup-wizard.spec.ts (M5 #150) locks the instance and swaps its admin for a while, so it
     // runs alone: on Chromium only (plain forms; the engine doesn't matter), after `chromium` and
     // before `chromium-cap`, which therefore pulls it in with `--project=chromium-cap`.
-    { ...project, testIgnore: [/(invite-cap|store-failure|setup-wizard)\.spec\.ts/, "**/locked/**"] },
+    { ...project, testIgnore: [/(invite-cap|store-failure|setup-wizard|setup-usability)\.spec\.ts/, "**/locked/**"] },
     {
       ...project,
       name: `${project.name}-cap`,
       testMatch: /(invite-cap|store-failure)\.spec\.ts/,
       testIgnore: "**/locked/**",
-      dependencies: project.name === "chromium" ? [project.name, "chromium-setup"] : [project.name],
+      dependencies: project.name === "chromium" ? [project.name, "chromium-setup", "chromium-setup-usability"] : [project.name],
     },
   ]).concat([
     {
@@ -64,6 +64,18 @@ export default defineConfig({
       testMatch: /setup-wizard\.spec\.ts/,
       testIgnore: "**/locked/**",
       dependencies: ["chromium"],
+    },
+    // M5 #190: also changes instance-wide state (the lock, the rate-limit key's use), so it runs
+    // after chromium-setup, never beside it.
+    {
+      use: {
+        ...devices["Desktop Chrome"],
+        ...(chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {}),
+      },
+      name: "chromium-setup-usability",
+      testMatch: /setup-usability\.spec\.ts/,
+      testIgnore: "**/locked/**",
+      dependencies: ["chromium-setup"],
     },
   ]),
   webServer: {
