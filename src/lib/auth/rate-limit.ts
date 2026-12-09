@@ -58,6 +58,16 @@ function emailKey(email: string): string {
 // stored hash (none is stored yet on a fresh instance), as opposed to a missing IP or an RPC error.
 export type LimitResult = { status: "ok"; hits: number[] } | { status: "limited" } | { status: "unavailable"; keyRefused?: true };
 
+const KEY_REFUSED_LOGGED = Symbol.for("porchlet.rateLimitKeyRefusedLogged");
+
+// On globalThis, so the bundles of Server Actions and pages that each hold a copy of this module log it once between them.
+function logKeyRefusedOnce() {
+  const g = globalThis as Record<symbol, unknown>;
+  if (g[KEY_REFUSED_LOGGED]) return;
+  g[KEY_REFUSED_LOGGED] = true;
+  console.error("rate limit unavailable: key refused");
+}
+
 // Takes one attempt from every rule's bucket in one atomic step (public.rate_limit_take, ADR 0022):
 // either every bucket had room and the attempt is counted in all of them, or nothing is counted and
 // the answer is "limited". Fails closed: no signed visitor IP from the proxy, a missing key, a refused key
@@ -80,8 +90,10 @@ export async function takeLimits(supabase: SupabaseClient, ip: string | null, ru
     p_windows: rules.map((r) => r.windowSeconds),
   });
   if (error || !Array.isArray(data) || !data.every((id) => typeof id === "number")) {
-    // Never log the key or the IP.
-    console.error(`rate limit unavailable: ${error ? `code=${error.code || "none (network?)"}` : "key refused"}`);
+    // Never log the key or the IP. "key refused" is a standing condition (a fresh instance has no
+    // stored hash), so it is logged once per process, not on every request (M5 #190).
+    if (error) console.error(`rate limit unavailable: code=${error.code || "none (network?)"}`);
+    else logKeyRefusedOnce();
     return error ? { status: "unavailable" } : { status: "unavailable", keyRefused: true };
   }
   return data.length ? { status: "ok", hits: data } : { status: "limited" };

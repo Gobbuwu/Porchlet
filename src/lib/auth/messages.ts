@@ -29,6 +29,8 @@ export const MESSAGES = {
   "reset-expired": "Your reset link has expired. Ask for a new one.",
   "session-ended": "Your session has ended. Log in again.",
   "signup-disabled": "Sign-up is turned off on this site.",
+  // The words "/setup" are a link (src/components/answer-text.tsx). M5 #190.
+  "setup-not-complete": "This site isn't set up yet, so it can't take sign-ups. The person who runs it finishes setup at /setup first.",
   "signup-sent": "Check your email for a link to confirm your account.",
   "email-confirmed": "Your email is confirmed. Choose a password to continue.",
   "confirmed-use-forgot": "Your email is confirmed, but your session could not start. Use “Forgot your password?” to choose a password.",

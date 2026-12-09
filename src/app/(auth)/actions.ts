@@ -32,10 +32,19 @@ import { authForms } from "./forms";
 async function takeAttempt(
   supabase: Awaited<ReturnType<typeof createClient>>,
   rules: readonly Rule[],
+  { pointToSetup = false } = {},
 ): Promise<{ error: MessageCode } | { hits: number[] }> {
   const result = await takeLimits(supabase, await visitorIp(await headers()), rules);
   if (result.status === "limited") return { error: TOO_MANY_ATTEMPTS };
-  if (result.status === "unavailable") return { error: GENERIC_ERROR };
+  if (result.status === "unavailable") {
+    // A fresh instance has no stored rate-limit key yet, so every limiter call is refused until the
+    // operator has run /setup. Say so, rather than "Something went wrong" (M5 #190).
+    if (pointToSetup && result.keyRefused) {
+      const { data } = await supabase.rpc("setup_locked");
+      if (data === false) return { error: "setup-not-complete" };
+    }
+    return { error: GENERIC_ERROR };
+  }
   return { hits: result.hits };
 }
 
@@ -75,7 +84,7 @@ function logAuthError(action: string, error: { status?: number; code?: string })
 export async function signUp(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const email = field(formData, "email").trim();
   const supabase = await createClient();
-  const taken = await takeAttempt(supabase, RULES.signUp);
+  const taken = await takeAttempt(supabase, RULES.signUp, { pointToSetup: true });
   if ("error" in taken) return answer("/signup", { error: taken.error, email });
   // Sign-up asks only for the email (ADR 0027). Supabase Auth needs a password to create the
   // account, so it gets a random one that nobody knows; confirming the address drops it (migration

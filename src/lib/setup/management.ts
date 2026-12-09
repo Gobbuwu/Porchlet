@@ -4,7 +4,7 @@ import "server-only";
 // takes the operator's access token for the one request: it goes in the Authorization header and
 // nowhere else. It is never stored, logged or returned, and nothing logged here comes from a
 // response body or an error message either (the query endpoint's errors can quote a parameter, such
-// as an email): a failed call logs the step and the HTTP status, nothing more. Statements are fixed
+// as an email): a failed call logs the step, the HTTP status and the API's error code, nothing more. Statements are fixed
 // text with values passed as `parameters`; no SQL is built from input.
 
 export type Management = { base: string; ref: string; token: string };
@@ -30,7 +30,13 @@ async function call(m: Management, step: string, method: string, path: string, b
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const parsed: unknown = await res.json().catch(() => undefined);
-    if (res.status < 200 || res.status > 299) console.warn(`setup: management api ${step} failed: status=${res.status}`);
+    if (res.status < 200 || res.status > 299) {
+      // The status and the API's error code (a short fixed-shape word), never its message.
+      const code = (parsed as { code?: unknown } | undefined)?.code;
+      const named = typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code) ? ` code=${code}` : "";
+      // Every refusal is logged (step, status, code), so the operator can match a log line to a click.
+      console.warn(`setup: management api ${step} failed: status=${res.status}${named}`);
+    }
     return { status: res.status, body: parsed };
   } catch {
     console.warn(`setup: management api ${step} failed: no answer`);
@@ -45,7 +51,10 @@ export async function checkToken(m: Management): Promise<boolean> {
   return (await call(m, "project", "GET", "")).status === 200;
 }
 
-export type QueryResult = { rows: Record<string, unknown>[] } | { error: string };
+/** True for the statuses a token gets when it lacks the permission for the call (after it was accepted for the project). */
+export const isPermissionDenied = (status: number) => status === 401 || status === 403;
+
+export type QueryResult = { rows: Record<string, unknown>[] } | { error: string; status: number };
 
 /**
  * Runs one statement with parameters ($1, $2) as postgres (POST .../database/query). An error
@@ -56,7 +65,7 @@ export async function runQuery(m: Management, step: string, query: string, param
   const r = await call(m, step, "POST", "/database/query", { query, parameters });
   if (ok(r) && Array.isArray(r.body)) return { rows: r.body as Record<string, unknown>[] };
   const message = (r.body as { message?: unknown } | undefined)?.message;
-  return { error: ok(r) ? "unexpected-answer" : typeof message === "string" ? message : `status ${r.status}` };
+  return { error: ok(r) ? "unexpected-answer" : typeof message === "string" ? message : `status ${r.status}`, status: r.status };
 }
 
 /** The project's Auth settings, or null when they can't be read. */
@@ -65,7 +74,8 @@ export async function getAuthConfig(m: Management): Promise<unknown> {
   return ok(r) ? r.body : null;
 }
 
-/** Sends the settings in one PATCH; true on a 2xx. */
-export async function patchAuthConfig(m: Management, body: Record<string, unknown>): Promise<boolean> {
-  return ok(await call(m, "auth config update", "PATCH", "/config/auth", body));
+/** Sends the settings in one PATCH: "ok" on a 2xx, "denied" on a 401 or 403, else "failed". */
+export async function patchAuthConfig(m: Management, body: Record<string, unknown>): Promise<"ok" | "denied" | "failed"> {
+  const r = await call(m, "auth config update", "PATCH", "/config/auth", body);
+  return ok(r) ? "ok" : isPermissionDenied(r.status) ? "denied" : "failed";
 }

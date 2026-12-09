@@ -14,6 +14,8 @@ export const REFUSALS = {
     "This site doesn't know its Supabase project. Set SUPABASE_PROJECT_REF to the project's reference (the part of its dashboard URL after /project/), then restart the app.",
   "token-refused":
     "Supabase didn't accept this access token for this project. Create a token (a scoped one for this project only is best) at supabase.com/dashboard/account/tokens and paste it again.",
+  "token-permission":
+    "Supabase accepted this access token for this project but refused what Porchlet asked of it: the token lacks a permission it needs. Use a token with Project Settings read-write and Auth Config read-write (to change the Auth settings) and Database read-write (to run database queries), or an account-wide token, which has them all. Then try again.",
   "migrations-pending":
     "This project's database is missing migrations this version of Porchlet needs. Apply them from your machine with supabase db push, then check again.",
   "rate-limit-key-missing": "RATE_LIMIT_KEY is not set on the server, or is shorter than 32 characters. Set it (openssl rand -hex 32), then restart the app.",
