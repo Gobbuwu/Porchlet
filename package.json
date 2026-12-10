@@ -32,7 +32,7 @@
     "@types/react-dom": "19.3.0",
     "eslint": "10.16.0",
     "eslint-config-next": "16.4.6",
-    "supabase": "3.2.0",
+    "supabase": "3.5.0",
     "typescript": "6.0.3"
   }
 }
