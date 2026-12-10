@@ -42,7 +42,7 @@ npx supabase link --project-ref <reference>
 npx supabase db push --remote
 ```
 
-`link` asks for the database password from step 3. `db push --remote` (the CLI this repository pins, 3.2.0, pushes to the local stack unless you pass `--remote`) lists the migrations in `supabase/migrations` and asks you to confirm; answer `y`. The wizard does not apply migrations: it only checks that they are there.
+`link` asks for the database password from step 3. `db push --remote` (the CLI this repository pins, 3.5.0, pushes to the local stack unless you pass `--remote`) lists the migrations in `supabase/migrations` and asks you to confirm; answer `y`. The wizard does not apply migrations: it only checks that they are there.
 
 ## 5. Make the rate-limit key
 
@@ -122,7 +122,7 @@ Then open `https://<your site>/setup` again: it answers 404, and will for good. 
 Not run by the author of this guide; the R6 run (#206) follows it literally and records each deviation here.
 Unverified:
 - Supabase dashboard labels and navigation in steps 3 and 7 (Project Settings, API / API Keys, access-token page, scoped token permissions screen), and that the project ref is 20 lowercase letters.
-- Step 4 end to end: `npx supabase login`, `link --project-ref`, `db push --remote` against a hosted project (the flags exist in CLI 3.2.0 per `--help`; a prompt for the database password on link and a y/n on push are assumed from the CLI's behaviour).
+- Step 4 end to end: `npx supabase login`, `link --project-ref`, `db push --remote` against a hosted project (the flags exist in CLI 3.5.0 per `--help`; a prompt for the database password on link and a y/n on push are assumed from the CLI's behaviour).
 - Vercel UI labels (Add New, Project, Environment Variables, Redeploy), that Hobby accepts the import of a fork, and that the default address is `<project-name>.vercel.app`.
 - Brevo: the sender-menu name. Measured on porchlet-test 2026-12-09 (#205): host `smtp-relay.brevo.com`, port 587, login and key from SMTP & API > SMTP keys, sender must be verified, confirmation email delivered.
 - The sign-up and confirmation path through the wizard's SMTP on a hosted project (M5 #157 used Add user instead).

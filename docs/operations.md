@@ -76,7 +76,7 @@ Use this when you move an instance that has users to a newer Porchlet. Migration
    npx supabase db push --remote="$DATABASE_URL"
    ```
 
-   (Written for the Supabase CLI this repository pins, 3.2.0, whose `db push --help` documents `--remote` with a project ref or a database URL; with a linked project, plain `--remote` works too. Not yet run against a hosted database: unverified.) If a pending version is older than the newest one already applied, the CLI refuses it unless you add `--include-all`.) Run the script from step 2 again: it must print nothing.
+   (Written for the Supabase CLI this repository pins, 3.5.0, whose `db push --help` documents `--remote` for the linked project or `--remote=<ref|branch|url>`. Not yet run against a hosted database: unverified.) If a pending version is older than the newest one already applied, the CLI refuses it unless you add `--include-all`.) Run the script from step 2 again: it must print nothing.
 5. **Deploy the new app version after the migrations**, so the app never runs on a partial schema.
 
 A free Supabase project that has been idle is paused and can't be reached: restore it in the Supabase dashboard before step 1.
