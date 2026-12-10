@@ -48,7 +48,7 @@ Supabase Auth must hold these values. The setup wizard's Configure step writes t
 |---|---|---|---|
 | `site_url` | `auth.site_url` | your `SITE_URL` | Links in Auth emails point at your site |
 | `uri_allow_list` | `auth.additional_redirect_urls` | `<SITE_URL>/**` | Redirects only to your site |
-| `password_min_length` | `auth.minimum_password_length` | `10` | Password rule |
+| `password_min_length` | `auth.minimum_password_length` | `12` | Password rule |
 | `security_update_password_require_current_password` | `auth.email.require_current_password` | `true` | Changing a password needs the current one |
 | `rate_limit_token_refresh` | `auth.rate_limit.token_refresh` | `150` | Token refresh rate limit (Supabase Auth) |
 | `mailer_autoconfirm` | `auth.email.enable_confirmations` (inverse) | `false` (so confirmation is on) | Sign-up needs a confirmed email |

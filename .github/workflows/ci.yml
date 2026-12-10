@@ -116,6 +116,10 @@ jobs:
         # Builds a fixture repository's release twice and checks the files and the refusals; needs
         # git, node, npm and python3, no network.
         run: scripts/ci/release/test-build-release.sh
+      - name: Release verify script (spec #195 D5, ADR 0059)
+        if: ${{ !cancelled() }}
+        # Checksum step against changed and missing files, with a fake gh; no network.
+        run: scripts/ci/release/test-verify-release.sh
       - name: Test lock gate self-test
         if: ${{ !cancelled() }}
         run: for t in scripts/ci/test-lock/test*.py; do echo "== $t"; python3 -I "$t"; done
@@ -128,6 +132,9 @@ jobs:
       - name: Release documents check self-test
         if: ${{ !cancelled() }}
         run: scripts/ci/release-docs/test-release-docs.sh
+      - name: Release documents (SECURITY.md, CHANGELOG, setup guide, settings, legal; ADR 0060)
+        if: ${{ !cancelled() }}
+        run: scripts/release/check-docs.sh .
       - name: Locked script tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh scripts
@@ -415,12 +422,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4.39.3
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}
 

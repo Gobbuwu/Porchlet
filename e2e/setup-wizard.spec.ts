@@ -73,6 +73,14 @@ function envLocal(): Record<string, string> {
   );
 }
 
+// The wizard's password_min_length is the local config's minimum_password_length, whatever its value
+// (10 until M6 #214, 12 after): the value itself is pinned by e2e/locked/password-length-12.spec.ts.
+function configMinPasswordLength(): number {
+  const m = /^minimum_password_length = (\d+)$/m.exec(readFileSync("supabase/config.toml", "utf8"));
+  if (!m) throw new Error("minimum_password_length not found in supabase/config.toml");
+  return Number(m[1]);
+}
+
 // Spec #147 D4, field names of the Management API's auth config; texts from supabase/config.toml.
 function expectedPatch(): Record<string, unknown> {
   const site = envLocal().SITE_URL;
@@ -80,7 +88,7 @@ function expectedPatch(): Record<string, unknown> {
   return {
     site_url: site,
     uri_allow_list: `${site}/**`,
-    password_min_length: 10,
+    password_min_length: configMinPasswordLength(),
     security_update_password_require_current_password: true,
     rate_limit_token_refresh: 150,
     mailer_autoconfirm: false,

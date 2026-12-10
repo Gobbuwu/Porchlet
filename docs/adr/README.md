@@ -60,5 +60,7 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0058](0058-unavailable-page-and-health.md) | 503 page when Supabase is unreachable; `/api/health` | Accepted |
 | [0059](0059-release-artifacts.md) | Release artifacts: one build script, CycloneDX SBOM, checksums, GitHub attestations | Accepted |
 | [0060](0060-release-documents.md) | Release documents: guide, settings, SECURITY.md, legal files, rebuilt requirements and security mapping | Accepted |
+| [0061](0061-personal-data-retention.md) | Personal data retention: counters leave with the account, expired invitations after 30 days | Accepted |
+| [0062](0062-asvs-403-password-and-session-limits.md) | ASVS 4.0.3 L2 alignment: 12-character passwords, 12-hour absolute sessions, idle limit kept at 2 hours (deviation) | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

@@ -28,7 +28,7 @@ export function fixedAuthSettings(siteUrl: string): Record<string, string | numb
   return {
     site_url: siteUrl,
     uri_allow_list: `${siteUrl}/**`,
-    password_min_length: 10,
+    password_min_length: 12,
     security_update_password_require_current_password: true,
     rate_limit_token_refresh: 150,
     mailer_autoconfirm: false,

@@ -49,7 +49,7 @@ export default async function ResetPage({ searchParams }: PageProps<"/reset">) {
       <PageAnswer answer={answers.top} />
       <AuthForm action={setNewPassword} initialState={answers.form(ONLY_FORM)} submitLabel="Save new password">
         {askCurrent ? <PasswordField label="Current password" name="current_password" autoComplete="current-password" /> : null}
-        <PasswordField label="New password (at least 10 characters)" autoComplete="new-password" />
+        <PasswordField label="New password (at least 12 characters)" autoComplete="new-password" />
       </AuthForm>
       {/* A session that must change its password (ADR 0021, ADR 0023) can't reach /w, so it logs out here. */}
       <form action={logOut}>
