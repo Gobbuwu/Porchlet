@@ -26,3 +26,7 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    groups:
+      # init and analyze must be the same release: one alone failed both CodeQL jobs (PRs 182, 183).
+      codeql-action:
+        patterns: ["github/codeql-action*"]
