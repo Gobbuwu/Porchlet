@@ -1,0 +1,24 @@
+# Netlify serves build assets and the favicon from its CDN without running the app, so the
+# headers from next.config.ts never reach them there (measured on the #207 branch deploy,
+# 2026-12-27; M2.md section 16 "Gaps"). These rules give those paths the same values.
+# Keep them in sync with securityHeaders and frameOnlyCsp in next.config.ts:
+# e2e/hosted/public.hosted.ts checks them on every hosted run. Strict-Transport-Security is left to
+# Netlify, which replaces it with its own on netlify.app (ADR 0013, ADR 0029).
+
+[[headers]]
+  for = "/_next/static/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    Permissions-Policy = "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()"
+    Content-Security-Policy = "frame-ancestors 'none'"
+
+[[headers]]
+  for = "/favicon.ico"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "same-origin"
+    Permissions-Policy = "accelerometer=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()"
+    Content-Security-Policy = "frame-ancestors 'none'"
