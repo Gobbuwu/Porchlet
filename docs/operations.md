@@ -50,6 +50,16 @@ Supabase pauses a free-plan project after a period of inactivity (check the curr
 - **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. What Supabase answers for a paused project is not yet recorded (spec #147 V4): until it is, treat a monitor alert as "unreachable or paused" and check the dashboard.
 - Keep-alive pings to stop the pause are out of scope.
 
+## Design scale
+
+Porchlet is built for one freelancer and their clients: tens of people, not thousands. It keeps no
+state in the app process (sessions are cookies, limits and data are in Postgres, files in Supabase
+Storage), so more app instances need no change. The ceiling is the plan you host on: Supabase's
+connection and Auth limits and the Vercel plan's function limits. There is no cache, queue or worker
+by design, since pages are per-user and nothing is processed in the background. A local smoke test
+(`scripts/dev/load`, results in `docs/milestones/M6.md`) found no errors up to 500 virtual users on a
+4-core machine, with latency growing past 100. Run your own check if you expect more traffic.
+
 ## Upgrade
 
 Use this when you move an instance that has users to a newer Porchlet. Migrations on `main` never change once shipped ([ADR 0047](adr/0047-migration-gate.md)), so an upgrade is: back up, see what is pending, apply it, deploy. The setup wizard is not part of an upgrade: it is locked after the first setup and never runs again.
