@@ -246,7 +246,7 @@ test("[M2-US8] the owner sees members' emails; the client sees names only and no
   }
 });
 
-test("[M3-US1, M3-US2, M3-US3, M3-US4, M3-US5] owner and client upload and download, as attachments", async () => {
+test("[M3-US1, M3-US2, M3-US3, M3-US4, M3-US5] owner and client upload and download, as attachments", async ({ browserName }) => {
   await uploadIn(admin, BRIEF.name, BRIEF.bytes);
   await uploadIn(client, NOTES.name, NOTES.bytes);
   await expect(fileItem(client.page, NOTES.name)).toContainText("from a client");
@@ -254,7 +254,11 @@ test("[M3-US1, M3-US2, M3-US3, M3-US4, M3-US5] owner and client upload and downl
   await expect(fileItem(client.page, BRIEF.name)).toContainText(`${BRIEF.bytes.length} B`);
 
   const got = await download(client.page, BRIEF.name);
-  expect(got.filename).toBe(BRIEF.name);
+  // Playwright's WebKit on Windows suggests "_" for each non-ASCII character (measured on the #207
+  // Netlify run, 2026-12-27; Linux WebKit keeps the name), so there it can only be the ASCII form.
+  // The server's real filename is checked in the Content-Disposition assertion below.
+  const ascii = BRIEF.name.replace(/[^\x20-\x7e]/g, "_");
+  expect(browserName === "webkit" ? [BRIEF.name, ascii] : [BRIEF.name]).toContain(got.filename);
   expect(got.bytes.equals(BRIEF.bytes)).toBe(true);
   await admin.page.goto(projectPath);
   const back = await download(admin.page, NOTES.name);
