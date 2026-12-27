@@ -64,7 +64,12 @@ test("[M1-US7] pages get a fresh CSP nonce on all their scripts and run without 
   await page.addInitScript(() => {
     const w = window as unknown as { cspViolations: string[] };
     w.cspViolations = [];
-    document.addEventListener("securitypolicyviolation", (e) => w.cspViolations.push(`${e.violatedDirective} ${e.blockedURI}`));
+    // The source file names who added a blocked inline style or script: blockedURI is only
+    // "inline". #207 Vercel run 1 had six blocked inline styles on "/" with no source shown;
+    // the host's own (HOST_INJECTED, e.g. the vercel.live preview toolbar) are left out.
+    document.addEventListener("securitypolicyviolation", (e) =>
+      w.cspViolations.push(`${e.violatedDirective} ${e.blockedURI} ${e.sourceFile}`),
+    );
   });
   for (const path of ["/", "/login"]) {
     await page.goto(path);
