@@ -4,6 +4,7 @@ import { download, fileItem, openProject, upload } from "../support/files";
 import { HAS_ACCOUNT, memberItems, openInvitations } from "../support/invites";
 import { alertIn, fillLogin, isAuthCookie } from "../support/users";
 import { createProject, createWorkspace, projectItem, uniqueName } from "../support/workspaces";
+import { waitForHydration } from "../support/test";
 import {
   type Account,
   Codes,
@@ -285,6 +286,10 @@ test("[M3-US11, M4-US14] SVG, HTML and a file over 4 MB are refused with a messa
     await expect(alertIn(client.page), name).toContainText("This type of file can't be uploaded.");
   }
   await client.page.goto(projectPath);
+  // The size check runs in the field's change handler, so the field must be hydrated first, as in
+  // e2e/upload-limits.spec.ts. Without the wait WebKit set the file before hydration on the #207
+  // Netlify run 3 (2026-12-27) and no message appeared; a later "Upload file" click does show it.
+  await waitForHydration(client.page);
   await client.page.getByLabel("File", { exact: true }).setInputFiles({
     name: "big.txt",
     mimeType: "text/plain",
