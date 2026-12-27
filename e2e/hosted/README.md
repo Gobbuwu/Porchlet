@@ -7,7 +7,7 @@ A check of the features in [docs/requirements.md](../../docs/requirements.md) ag
 1. The deployment has the five variables of [docs/setup.md](../../docs/setup.md) step 6 (`SUPABASE_SECRET_KEY` included: invitations and files use it) **in the environment the preview reads**, and was built after they were set.
 2. The deployment can be opened without logging in to the host. For a protected Vercel preview, set `HOSTED_BYPASS` to the project's Protection Bypass for Automation secret.
 3. `porchlet-test` has every migration and the Auth settings of [docs/settings.md](../../docs/settings.md), and the deployment's `RATE_LIMIT_KEY` is the one whose hash the database holds (the end of `hosted-check-setup.sql` says how to store it).
-4. Run `hosted-check-setup.sql` in the SQL editor. **Before every run**: a run uses accounts up (one deletes itself) and invitations. The two SQL files and `creds.json` are kept outside the repository.
+4. Run `hosted-check-setup.sql` in the SQL editor. **Before every run**: a run uses accounts up (one deletes itself) and invitations. The two SQL files and `creds.json` are kept outside the repository (the maintainer holds them). The setup SQL makes confirmed accounts with bcrypt hashes, makes one the instance admin and locks setup; `creds.json` holds their passwords as `{"admin": {"email", "password"}, "browsers": {"chromium" | "firefox" | "webkit": {"client", "outsider", "leaver"}}}`, each of those three an `{"email", "password"}` too.
 5. Wait 10 minutes after a previous run from the same address: the run makes wrong logins and password changes on purpose, and the limits are per address.
 
 ## Run

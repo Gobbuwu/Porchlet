@@ -59,6 +59,14 @@ test.afterAll(async () => {
   // A run that failed halfway must not leave the next browser a factor whose secret is gone.
   if (factor) {
     try {
+      // The failed step may have left the admin signed out, or signed in without the code.
+      await admin.context.clearCookies();
+      await admin.page.goto("/login");
+      await fillLogin(admin.page, admin.email, admin.password);
+      await expect(admin.page).toHaveURL(/\/mfa/);
+      await admin.page.getByLabel("Code from your authenticator app").fill(await factor.next());
+      await admin.page.getByRole("button", { name: "Verify" }).click();
+      await expect(admin.page).toHaveURL(/\/w$/);
       await removeAuthenticator(admin.page, "Hosted check", factor);
       await expectNotice(admin.page, "Authenticator removed.");
     } catch {
@@ -181,6 +189,7 @@ test("[M1-US6, M1-US13] ?next= only goes to this site, and login works without J
   const page = await noJs.newPage();
   await logIn(page, client);
   await logOut(page);
+  await expectNotice(page, "You are signed out."); // the form's message, without JavaScript
   await noJs.close();
 
   // The session cookie is HttpOnly and, over HTTPS, __Host- prefixed and Secure.
@@ -351,10 +360,13 @@ test("[M3-US9, M3-US10] the client deletes their own file; the owner deletes any
   await expect(fileItem(admin.page, "no-js.txt")).toHaveCount(0);
 });
 
-test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes their account; the upload stays", async () => {
+test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes their account; the upload and the decision stay", async () => {
   await logIn(leaver.page, leaver);
   await join(leaver, await invite(leaver.email));
   await uploadIn(leaver, LEFT_BEHIND, Buffer.from("this stays\n"));
+  await leaver.page.goto(projectPath);
+  await fileItem(leaver.page, BRIEF.name).getByRole("button", { name: "Approve" }).click();
+  await expectNotice(leaver.page, "Decision saved.");
 
   const newPassword = `pw-${randomBytes(18).toString("base64url")}`;
   const change = async (current: string, next: string) => {
@@ -382,6 +394,9 @@ test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes t
 
   await admin.page.goto(projectPath);
   await expect(fileItem(admin.page, LEFT_BEHIND)).toContainText("from a former member");
+  await expect(fileItem(admin.page, BRIEF.name).getByRole("list", { name: "Decisions" })).toContainText(
+    "a former member: Approved",
+  );
   await fileItem(admin.page, LEFT_BEHIND).getByRole("button", { name: "Delete" }).click();
   await expect(fileItem(admin.page, LEFT_BEHIND)).toHaveCount(0);
 });
