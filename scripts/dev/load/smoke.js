@@ -19,7 +19,7 @@ export const options = {
   thresholds: { http_req_failed: ["rate<0.01"], http_req_duration: ["p(95)<1500"] },
 };
 
-export default function () {
+export default function smoke() {
   const headers = { Cookie: COOKIE };
   const pages = [["health", "/api/health", false], ["login", "/login", false], ["workspaces", "/w", true],
     ["workspace", `/w/${WID}`, true], ["project", `/w/${WID}/p/${PID}`, true]];
