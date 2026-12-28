@@ -13,6 +13,7 @@ import {
   uniqueName,
 } from "@e2e/support/workspaces";
 import type { BrowserContext, Page } from "@playwright/test";
+import { pressAndConfirm } from "@e2e/support/confirm";
 
 // Ticket #112 (spec #104: US5; ADR 0050 decision 3): an owner without two-factor who does an owner
 // action gets "Turn on two-factor sign-in in Settings to do this." with a link to /settings, on each
@@ -110,19 +111,16 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expectMfaRequired(page);
   await page.goto(workspace);
-  await page
-    .getByRole("list", { name: "Open invitations" })
-    .getByRole("listitem", { name: invitee })
-    .getByRole("button", { name: "Withdraw invitation" })
-    .click();
+  await pressAndConfirm(
+    page.getByRole("list", { name: "Open invitations" }).getByRole("listitem", { name: invitee }),
+    "Withdraw invitation",
+  );
   await expectMfaRequired(page);
   await page.goto(workspace);
-  await page
-    .getByRole("list", { name: "Members" })
-    .getByRole("listitem")
-    .filter({ hasText: client.email })
-    .getByRole("button", { name: "Remove from workspace" })
-    .click();
+  await pressAndConfirm(
+    page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: client.email }),
+    "Remove from workspace",
+  );
   await expectMfaRequired(page);
 
   // Upload a file to a project.
