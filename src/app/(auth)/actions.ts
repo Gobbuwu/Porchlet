@@ -21,7 +21,6 @@ import { tokenFromInviteLink } from "@/lib/invites";
 import { securityLog } from "@/lib/security-log";
 import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
-import { authForms } from "./forms";
 
 // Auth runs here, on the server, so the session cookie can be HttpOnly (ADR 0014).
 // Next.js checks that each Server Action POST comes from this site's Origin
@@ -335,6 +334,5 @@ export async function logOut(): Promise<void> {
   securityLog("sign-out", "success", { user });
   // A set-up in progress on /settings holds a secret: it doesn't outlive the session.
   await setPendingCookie(null);
-  // The answer to the log-out form, which the login page doesn't show, so it shows at the top.
-  redirectWithAnswer("/login", { notice: "signed-out" }, authForms.logOut);
+  redirect("/auth/signed-out");
 }
