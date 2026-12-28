@@ -2,13 +2,13 @@
 
 import { refresh } from "next/cache";
 import { cookies, headers } from "next/headers";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { GENERIC_ERROR, type MessageCode } from "@/lib/auth/messages";
 import { field, type FormAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, NEW_INVITE_MAX_AGE, newInviteCookieName, siteOrigin } from "@/lib/invites";
 import { hardenCookie } from "@/lib/supabase/config";
-import { removeFile, sendInviteEmail, storeFile } from "@/lib/supabase/admin";
+import { removeFiles, sendInviteEmail, storeFile } from "@/lib/supabase/admin";
 import { isUuid, nameProblem, projectPage, workspacePage } from "@/lib/workspaces";
 import { type Refusal, refuse, runWorkspaceAction, type Supabase } from "@/lib/workspace-action";
 import { workspaceForms } from "./[wid]/forms";
@@ -39,6 +39,86 @@ export async function createWorkspace(_state: FormAnswer, formData: FormData): P
     done: (id) =>
       typeof id === "string" ? { to: workspacePage(id), notice: "workspace-created" } : refuse(GENERIC_ERROR),
   });
+}
+
+export async function renameWorkspace(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "workspace rename",
+    ids: { workspace_id: isUuid },
+    page: ({ workspace_id }) => workspacePage(workspace_id),
+    form: workspaceForms.renameWorkspace,
+    owner: ({ workspace_id }) => workspace_id,
+    input: (fd) => {
+      const name = field(fd, "name").trim();
+      return nameProblem(name, 80) ? refuse("workspace-name-invalid") : name;
+    },
+    call: ({ supabase, ids }, name) =>
+      supabase.from("workspaces").update({ name }).eq("id", ids.workspace_id).select("id"),
+    returns: "rows",
+    done: () => ({ notice: "workspace-renamed" }),
+  });
+}
+
+// An owner deletes a workspace by typing its name (issue #267, ADR 0066). delete_workspace decides:
+// it answers workspace_has_files only to an owner at AAL2 who gave the right name, so only then are
+// the files deleted, and it is asked again. Stopped halfway, a second try goes on with what is left.
+export async function deleteWorkspace(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "workspace delete",
+    ids: { workspace_id: isUuid },
+    page: ({ workspace_id }) => workspacePage(workspace_id),
+    form: workspaceForms.deleteWorkspace,
+    input: (fd) => field(fd, "name").trim(),
+    call: async ({ supabase, ids }, name): Promise<{ data: { refused: MessageCode | null }; error: PostgrestError | null }> => {
+      const remove = () => supabase.rpc("delete_workspace", { p_workspace_id: ids.workspace_id, p_name: name });
+      const first = await remove();
+      if (first.error?.message !== "workspace_has_files") return { data: { refused: null }, error: first.error };
+      const refused = await deleteAllFiles(supabase, ids.workspace_id);
+      if (refused) return { data: { refused }, error: null };
+      return { data: { refused: null }, error: (await remove()).error };
+    },
+    returns: "value",
+    done: ({ refused }) => (refused ? refuse(refused) : { to: "/w", notice: "workspace-deleted" }),
+  });
+}
+
+/** Deletes a workspace's files, 20 at a time, as deleteFile does one. The message when one is left. */
+async function deleteAllFiles(supabase: Supabase, workspaceId: string): Promise<MessageCode | null> {
+  // An upload still running can't be deleted yet: say so before any other file is gone.
+  const running = await supabase
+    .from("files")
+    .select("id")
+    .eq("workspace_id", workspaceId)
+    .eq("state", "storing")
+    .gt("created_at", new Date(Date.now() - 15 * 60 * 1000).toISOString())
+    .limit(1);
+  if (running.data?.length) return "workspace-upload-in-progress";
+  for (;;) {
+    const { data: files, error } = await supabase
+      .from("files")
+      .select("id")
+      .eq("workspace_id", workspaceId)
+      .limit(20);
+    if (error) {
+      console.warn(`workspace delete file list failed: code=${error.code}`);
+      return "workspace-has-files";
+    }
+    if (files.length === 0) return null;
+    const started = await Promise.all(files.map((f) => supabase.rpc("start_delete", { p_file_id: f.id })));
+    const failed = started.find((r) => r.error)?.error;
+    if (failed) {
+      if (failed.message === "upload_in_progress") return "workspace-upload-in-progress";
+      console.warn(`workspace delete file start failed: code=${failed.code}`);
+      return "workspace-has-files";
+    }
+    if (!(await removeFiles(started.map((r) => r.data as string)))) return "workspace-has-files";
+    const finished = await Promise.all(files.map((f) => supabase.rpc("finish_delete", { p_file_id: f.id })));
+    const unfinished = finished.find((r) => r.error)?.error;
+    if (unfinished) {
+      console.warn(`workspace delete file finish failed: code=${unfinished.code}`);
+      return "workspace-has-files";
+    }
+  }
 }
 
 export async function createProject(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
@@ -365,7 +445,7 @@ export async function deleteFile(_state: FormAnswer, formData: FormData): Promis
         refresh();
         return refuse("file-delete-failed");
       };
-      if (typeof objectPath !== "string" || !(await removeFile(objectPath))) return failed();
+      if (typeof objectPath !== "string" || !(await removeFiles([objectPath]))) return failed();
       const { error } = await supabase.rpc("finish_delete", { p_file_id: ids.file_id });
       if (error) {
         console.warn(`file delete finish failed: code=${error.code} message=${error.message}`);

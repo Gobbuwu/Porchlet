@@ -5,6 +5,8 @@ export const workspaceForms = {
   createProject: "create-project",
   invite: "invite",
   leave: "leave",
+  renameWorkspace: "rename-workspace",
+  deleteWorkspace: "delete-workspace",
   rename: (projectId: string) => `rename-${projectId}`,
   status: (projectId: string) => `status-${projectId}`,
   member: (userId: string) => `member-${userId}`,

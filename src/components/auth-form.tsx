@@ -13,9 +13,10 @@ type Props = {
   /** Several submit buttons in place of the one (an approve / request changes form): each posts
    * its `name` and `value`, and works as a native post too. `submitLabel` is then unused. */
   choices?: { label: string; name: string; value: string }[];
-  /** For an action that can't be undone: the question, naming the item. The submit button then sits
-   * in a closed <details> below it, which works without JavaScript; closing it changes nothing. */
-  confirm?: string;
+  /** For an action that can't be undone: the question, naming the item, and any field it needs. It
+   * and the submit button then sit in a closed <details>, which works without JavaScript; closing it
+   * changes nothing. */
+  confirm?: ReactNode;
   /** Show the email field first, keeping what was typed after a failed attempt. */
   withEmail?: boolean;
   children?: ReactNode;
@@ -79,7 +80,7 @@ function ActionForm({
       ) : confirm ? (
         <details>
           <summary>{submitLabel}…</summary>
-          <p>{confirm}</p>
+          {typeof confirm === "string" ? <p>{confirm}</p> : <div className="stack">{confirm}</div>}
           {submit}
         </details>
       ) : (
