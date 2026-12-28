@@ -23,6 +23,9 @@ export function parseSmtp(read: (name: string) => string): SmtpSettings | null {
   return out;
 }
 
+/** Auth emails an hour that Configure sets; Check accepts this or more. */
+export const EMAILS_PER_HOUR = 30;
+
 /** The Auth settings that don't depend on the operator's SMTP server. */
 export function fixedAuthSettings(siteUrl: string): Record<string, string | number | boolean> {
   return {
@@ -31,6 +34,10 @@ export function fixedAuthSettings(siteUrl: string): Record<string, string | numb
     password_min_length: 12,
     security_update_password_require_current_password: true,
     rate_limit_token_refresh: 150,
+    // Custom SMTP set through the Management API keeps Supabase's built-in hourly email limit until
+    // this is set; the dashboard sets 30 (supabase.com/docs/guides/auth/auth-smtp; #244, measured on
+    // porchlet-r6). A minimum: Check accepts a higher value an operator chose.
+    rate_limit_email_sent: EMAILS_PER_HOUR,
     mailer_autoconfirm: false,
     external_email_enabled: true,
     mfa_totp_enroll_enabled: true,
@@ -60,6 +67,9 @@ export function authConfigMatches(config: unknown, siteUrl: string): boolean {
   // Compared as trimmed text, so a number read back as a string, or a template with another trailing
   // newline, still counts. Whether the real API returns each value as sent is V5 (unverified).
   const text = (v: unknown) => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v).trim() : null);
-  const same = Object.entries(fixedAuthSettings(siteUrl)).every(([k, v]) => text(have[k]) === text(v));
-  return same && typeof have.smtp_host === "string" && have.smtp_host !== "";
+  const same = Object.entries(fixedAuthSettings(siteUrl))
+    .filter(([k]) => k !== "rate_limit_email_sent")
+    .every(([k, v]) => text(have[k]) === text(v));
+  const emails = Number(text(have.rate_limit_email_sent) ?? NaN);
+  return same && emails >= EMAILS_PER_HOUR && typeof have.smtp_host === "string" && have.smtp_host !== "";
 }

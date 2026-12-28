@@ -91,6 +91,7 @@ function expectedPatch(): Record<string, unknown> {
     password_min_length: configMinPasswordLength(),
     security_update_password_require_current_password: true,
     rate_limit_token_refresh: 150,
+    rate_limit_email_sent: 30,
     mailer_autoconfirm: false,
     external_email_enabled: true,
     mfa_totp_enroll_enabled: true,

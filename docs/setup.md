@@ -104,7 +104,7 @@ Open `https://<your site>/setup`. You see three forms, Check, Configure and Clai
 | Sender email address | an address your provider has verified as a sender (Brevo: Senders, Domains & Dedicated IPs; an unverified sender gets no mail delivered, measured on porchlet-test 2026-12-09, #205) |
 | Sender name | for example `Porchlet` |
 
-Paste the token and choose "Configure Supabase". It sets Supabase Auth to Porchlet's values (the table in [settings.md](settings.md)) and stores the hash of `RATE_LIMIT_KEY`. You can run it again at any time. Run Check again: every line except "Instance admin claimed" should say `done`.
+Paste the token and choose "Configure Supabase". It sets Supabase Auth to Porchlet's values (the table in [settings.md](settings.md)) and stores the hash of `RATE_LIMIT_KEY`. One of them is the email limit, 30 Auth emails an hour across the instance (sign-up confirmations, password resets and invitations); raise it in the Supabase dashboard under Authentication, Rate Limits if you need more, and Check still passes. You can run it again at any time. Run Check again: every line except "Instance admin claimed" should say `done`.
 
 **Sign up.** Open `https://<your site>/signup`, enter the email address that should run this instance, and send the form. Porchlet emails a confirmation link through your SMTP server. Open it, choose a password, and sign in once. This proves the mail path works. If no email arrives within a few minutes, check the provider's logs and do not go on; fix the SMTP values and run Configure again. (A sign-up before Configure shows a message that points you back to `/setup`.)
 
