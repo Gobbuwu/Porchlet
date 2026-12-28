@@ -23,6 +23,7 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 
 - Setup wizard: Configure also sets, and Check also compares, seven more Supabase Auth values: links that live 10 minutes, email changes confirmed in both mailboxes, access tokens of one hour, refresh token rotation with its reuse interval, and anonymous sign-in and manual linking off (#263).
 - Workspaces and files: the project page shows who uploaded a file and when (#264); Porchlet's own error page with a retry button, page titles that name the workspace and project, and Log out on every signed-in page (#265).
+- Deleting a file, removing a member, withdrawing an invitation and leaving a workspace each ask first, also without JavaScript (#266).
 
 ### Known gaps
 
