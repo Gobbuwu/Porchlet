@@ -1,6 +1,6 @@
 # Privacy policy template for Porchlet operators
 
-> **This is a template, not legal advice.** Not yet reviewed by a lawyer. v0.1.0 ships with this review as a named gap; the review is required before 1.0. It is a starting point written by the Porchlet project (an MIT-licensed, self-hosted project that keeps no user data). You, the operator, run an instance and decide why and how personal data is used there, so you are normally the controller. Fill in every `[BRACKET]`, delete this box and the guidance notes in italics, check the result against the law that applies to you, and have it reviewed if you can. Facts about what Porchlet stores come from `data-inventory.md`; re-read it for your version.
+> **This is a template, not legal advice.** No lawyer has reviewed it, and the project does not plan a review while Porchlet is free and non-commercial. It is a starting point written by the Porchlet project (an MIT-licensed, self-hosted project that keeps no user data). You, the operator, run an instance and decide why and how personal data is used there, so you are normally the controller. Fill in every `[BRACKET]`, delete this box and the guidance notes in italics, check the result against the law that applies to you, and have it reviewed if you can. Facts about what Porchlet stores come from `data-inventory.md`; re-read it for your version.
 
 ---
 
@@ -17,7 +17,7 @@ Last updated: [DATE]
 ## 2. What we collect
 
 - **Account data:** your email address and a password (stored only as a hash by our authentication provider). If you set up two-factor sign-in, a secret for your authenticator app.
-- **Profile:** [a display name, if you or we set one; Porchlet does not ask for one by default. DELETE IF UNUSED].
+- **Profile:** a display name, if you set one in Settings.
 - **Workspace data:** workspace and project names, who belongs to which workspace and their role (owner or client).
 - **Files:** the files we or you upload, their names, type, size, who uploaded them and when. The contents may include personal data, depending on what is shared.
 - **Decisions:** your approval or request for changes on a file, and any comment you write.
@@ -58,7 +58,7 @@ Within the portal, other members of a workspace can see what the workspace holds
 - **Invitation records:** an invitation that is not accepted is deleted automatically 30 days after it expires (the software's default window; change this sentence if you change the window). An accepted invitation stays in our records unless we remove it. [STATE HOW LONG YOU KEEP ACCEPTED INVITATIONS.] If an invitation is withdrawn before it is accepted, the invitation and the account it created are removed.
 - **If you were invited by email and later delete your account, the invited email address stays in our records unless we remove it.** To have it removed, ask us (section 8).
 - **Invitation and upload counters:** the records that count how many invitations you sent and files you uploaded in the last hour are deleted when you delete your account.
-- **When you delete your account:** your login, profile, memberships, sessions and those counters are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner cannot delete their account in this version.
+- **When you delete your account:** your login, profile, memberships, sessions and those counters are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner must delete their workspaces first; that deletes everything in them, for everyone.
 - **Backups and provider logs:** [STATE THE BACKUP PERIOD OF YOUR SUPABASE PLAN, HOW LONG YOU KEEP BACKUPS YOU MAKE YOURSELF, AND YOUR HOST'S LOG PERIOD].
 
 ## 6. Cookies

@@ -106,6 +106,20 @@ function expectedPatch(): Record<string, unknown> {
   };
 }
 
+// The seven values e2e/locked/setup-auth-values.spec.ts pins (#263) are left out here, so this spec
+// passes before and after the wizard sends them; every other field still has to match exactly.
+const AUTH_VALUES = [
+  "mailer_secure_email_change_enabled",
+  "mailer_otp_exp",
+  "external_anonymous_users_enabled",
+  "security_manual_linking_enabled",
+  "jwt_exp",
+  "refresh_token_rotation_enabled",
+  "security_refresh_token_reuse_interval",
+];
+const withoutAuthValues = (body: unknown) =>
+  Object.fromEntries(Object.entries(body as Record<string, unknown>).filter(([k]) => !AUTH_VALUES.includes(k)));
+
 async function snapshot(): Promise<string> {
   const i = await query("select to_json(i) as j from private.instance i");
   const k = await query("select encode(key_hash, 'hex') as h from private.rate_limit_key");
@@ -359,7 +373,7 @@ async function runWizard(browser: Browser, js: boolean) {
   const patches = fake.where("PATCH", `/v1/projects/${REF}/config/auth`);
   expect(patches, "exactly one PATCH").toHaveLength(1);
   expect(patches[0].authorized).toBe(true);
-  expect(patches[0].body).toEqual(expectedPatch());
+  expect(withoutAuthValues(patches[0].body)).toEqual(expectedPatch());
   const hashAfter = (await query("select encode(key_hash, 'hex') as h from private.rate_limit_key")).rows[0].h;
   expect(hashAfter, "the stored hash is the SHA-256 of the server's key").toBe(sha256Hex(envLocal().RATE_LIMIT_KEY));
   const queries = fake.where("POST", "/database/query");

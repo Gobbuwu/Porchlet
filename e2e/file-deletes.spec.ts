@@ -3,14 +3,14 @@ import { fileItem, fileRows, objectExists, openProject, upload } from "@e2e/supp
 import { alertIn, signUpAndConfirm } from "@e2e/support/users";
 import { expect, test } from "@e2e/support/test";
 import { createProject, createWorkspace, joinAsClient, logInAsAdmin, rpc, uniqueName } from "@e2e/support/workspaces";
+import { anyButton, pressAndConfirm } from "@e2e/support/confirm";
 
 // Issue #62, ADR 0036 decision 5: deleting files. The uploader (while a member) or an owner starts
 // the delete, the server removes the object, then the row goes. A file whose object went missing
 // behind the app's back shows "file missing" and can still be deleted. The rules themselves are
 // pinned in supabase/tests/database/140_file_deletes.test.sql.
 
-const deleteButton = (page: import("@playwright/test").Page, name: string) =>
-  fileItem(page, name).getByRole("button", { name: "Delete" });
+const pressDelete = (page: import("@playwright/test").Page, name: string) => pressAndConfirm(fileItem(page, name), "Delete");
 
 async function removeObjectBehindTheAppsBack(path: string) {
   const { error } = await secretClient().storage.from("deliverables").remove([path]);
@@ -39,12 +39,12 @@ test("a client deletes their own file but not the owner's; the owner deletes any
   const before = await fileRows(context, projectId);
 
   // The client sees Delete on their own files only, and the database refuses the rest anyway.
-  await expect(deleteButton(page, "brief.pdf")).toHaveCount(0);
+  await expect(anyButton(fileItem(page, "brief.pdf"), "Delete")).toHaveCount(0);
   const brief = before.find((r) => r.name === "brief.pdf")!;
   const refused = await rpc(context, "start_delete", { p_file_id: brief.id });
   expect(refused.status).toBe(403);
 
-  await deleteButton(page, "mine.txt").click();
+  await pressDelete(page, "mine.txt");
   await expect(page.getByRole("status")).toHaveText("File deleted.");
   await expect(fileItem(page, "mine.txt")).toHaveCount(0);
   const mine = before.find((r) => r.name === "mine.txt")!;
@@ -52,9 +52,9 @@ test("a client deletes their own file but not the owner's; the owner deletes any
 
   // The owner deletes the client's other file and their own.
   await ownerPage.reload();
-  await deleteButton(ownerPage, "second.txt").click();
+  await pressDelete(ownerPage, "second.txt");
   await expect(fileItem(ownerPage, "second.txt")).toHaveCount(0);
-  await deleteButton(ownerPage, "brief.pdf").click();
+  await pressDelete(ownerPage, "brief.pdf");
   await expect(fileItem(ownerPage, "brief.pdf")).toHaveCount(0);
   await expect(ownerPage.getByText("No files yet.")).toBeVisible();
   expect(await fileRows(owner, projectId)).toEqual([]);
@@ -76,7 +76,7 @@ test("a file whose object went missing shows 'file missing' and can still be del
   expect(res.status()).toBe(410);
   expect(await res.text()).toBe("This file is missing.");
 
-  await deleteButton(page, "gone.txt").click();
+  await pressDelete(page, "gone.txt");
   await expect(page.getByRole("status")).toHaveText("File deleted.");
   await expect(page.getByText("No files yet.")).toBeVisible();
   expect(await fileRows(context, projectId)).toEqual([]);
@@ -102,7 +102,7 @@ test("a file still uploading can't be deleted yet", async ({ browser, page, cont
 
   await openProject(page, wid, "Busy");
   await expect(fileItem(page, "busy.zip")).toContainText("uploading");
-  await deleteButton(page, "busy.zip").click();
+  await pressDelete(page, "busy.zip");
   await expect(alertIn(page)).toHaveText(
     "This file is still uploading. It can be deleted 15 minutes after it was added.",
   );

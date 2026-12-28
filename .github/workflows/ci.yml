@@ -90,6 +90,12 @@ jobs:
         run: |
           test "$(git rev-list --parents -n 1 HEAD | wc -w)" = 3 || { echo "HEAD is not a merge commit"; exit 1; }
           python3 -I scripts/ci/migration-gate/gate.py --base HEAD^1
+      - name: Planted-case manifest self-tests (issue #262)
+        if: ${{ !cancelled() }}
+        run: for t in scripts/ci/planted/test*.py; do echo "== $t"; python3 -I "$t"; done
+      - name: Planted-case manifest (every plant sits in a definition no later migration replaces)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/planted/planted.py check --manifest scripts/ci/planted/manifest.json
       # shellcheck is on the ubuntu-24.04 runner image. Every script under scripts/ (bug class 11:
       # scripts that failed open); a disable needs a reason on the same line.
       - name: shellcheck (scripts/**/*.sh)
@@ -105,6 +111,9 @@ jobs:
       - name: Licence check self-test (spec #195 D9, ADR 0059)
         if: ${{ !cancelled() }}
         run: python3 -I scripts/ci/licences/test.py
+      - name: Release notices self-test (licence texts, ADR 0059)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/notices/test.py
       - name: Licence check (production dependencies, ADR 0059)
         if: ${{ !cancelled() }}
         # The same SBOM command the release script runs; reads package-lock.json only.

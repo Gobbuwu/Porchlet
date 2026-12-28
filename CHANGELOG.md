@@ -21,8 +21,10 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 
 - M6, hardening found during release checks: passwords of at least 12 characters and sessions of at most 12 hours (ASVS 4.0.3 L2, ADR 0062); account deletion also removes its counters, and long-expired invitations are deleted (ADR 0061); the setup wizard sets Supabase Auth's email limit to 30 an hour (#244); buttons have their own light and dark colours (#247); the stored-files script works on hosted Supabase projects (#250, ADR 0063).
 
+- Setup wizard: Configure also sets, and Check also compares, seven more Supabase Auth values: links that live 10 minutes, email changes confirmed in both mailboxes, access tokens of one hour, refresh token rotation with its reuse interval, and anonymous sign-in and manual linking off (#263).
+
 ### Known gaps
 
-- The legal documents in `docs/legal/` (privacy policy template, data inventory) have not yet been reviewed by a lawyer.
+- No lawyer has reviewed the legal documents in `docs/legal/` or the good-faith section of `SECURITY.md`, and none is required while Porchlet is free and non-commercial (ADR 0064).
 - When Supabase is unreachable (a paused project), a sign-in or other form shows a generic error instead of the service-unavailable page; `GET /api/health` answers 503 (ADR 0058).
 - See `docs/milestones/M6.md` for what was checked on Vercel and Netlify and by SiegeKit, and what was not.

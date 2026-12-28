@@ -51,7 +51,7 @@ The reach rule is needed because Postgres's own schemas hold rules (`pg_catalog.
 ## Consequences
 
 - A migration that adds a writable view without `security_invoker`, or any rule, fails test 29 with the view or rule named.
-- A simple view in `public` meant for reading still needs `security_invoker = true` (or `service_role`'s write privileges revoked), because of the default privileges.
+- A simple view in `public` meant for reading still needs `security_invoker = true` (or `service_role`'s write privileges revoked), because of the default privileges. (Since [ADR 0067](0067-service-role-default-privileges.md) `service_role` has none by default; the gate still counts any it is given.)
 - Gate B's rule-action handling stays (defence in depth, and its tests stay unchanged), though rules now fail the gate.
 
 ## Not covered

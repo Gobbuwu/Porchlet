@@ -7,7 +7,8 @@ import { PageAnswer } from "@/components/page-answer";
 import { ONLY_FORM, pageAnswers, readAnswer } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
-import { logOut, setNewPassword } from "../actions";
+import { LogOut } from "@/components/log-out";
+import { setNewPassword } from "../actions";
 
 export const metadata: Metadata = { title: "Choose a new password · Porchlet" };
 
@@ -52,9 +53,7 @@ export default async function ResetPage({ searchParams }: PageProps<"/reset">) {
         <PasswordField label="New password (at least 12 characters)" autoComplete="new-password" />
       </AuthForm>
       {/* A session that must change its password (ADR 0021, ADR 0023) can't reach /w, so it logs out here. */}
-      <form action={logOut}>
-        <button type="submit">Log out</button>
-      </form>
+      <LogOut />
     </main>
   );
 }

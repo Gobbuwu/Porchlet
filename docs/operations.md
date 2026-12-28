@@ -20,6 +20,41 @@ Use this when a user has lost every device that holds their authenticator codes 
 
 The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it on the local stack in CI.
 
+## Change a setting after Claim
+
+The setup wizard answers 404 once Claim has run ([ADR 0056](adr/0056-setup-wizard.md)), so Configure can't be run again. Change the value in the Supabase dashboard's Authentication settings instead (site URL, redirect URLs, SMTP server, email limit, templates), and keep the values in [settings.md](settings.md) for everything you don't mean to change. If you change `SITE_URL` on your host, change Auth's site URL and redirect URL to match (`<SITE_URL>` and `<SITE_URL>/**`), then redeploy.
+
+## Replace the rate-limit key
+
+Use this when `RATE_LIMIT_KEY` is lost or may have leaked, after Claim. The database holds only the key's SHA-256. From step 2 until the redeploy in step 3 is live, sign-in, sign-up and the other limited forms refuse every attempt; people already signed in are not signed out.
+
+1. Make a new key and its hash on your computer, and save the key in your password manager:
+
+   ```sh
+   key=$(openssl rand -base64 48 | tr -d '\n'); printf '%s\n' "$key"
+   printf '%s' "$key" | openssl dgst -sha256
+   ```
+
+2. In the Supabase dashboard's SQL editor, or with `psql` as `postgres`, store the hash (64 hex characters; never paste the key itself). It must report one row updated:
+
+   ```sql
+   update private.rate_limit_key set key_hash = decode('<the 64 hex characters>', 'hex');
+   ```
+
+3. Set `RATE_LIMIT_KEY` to the new key on your host and redeploy, then check that you can sign in.
+
+## If a secret leaks or an account is taken over
+
+Find and close the leak first, or the new secret leaks the same way. Then, for what leaked:
+
+- **The Supabase secret key** (`SUPABASE_SECRET_KEY`; it bypasses Row Level Security): create a new secret key in the dashboard, set it on your host, redeploy, check that an invitation and a file download work, then delete the old key. If someone is using the old key now, delete it first and accept the outage. Steps and warnings: [Supabase, Rotate a leaked or compromised API key](https://supabase.com/docs/guides/security/rotate-leaked-api-keys).
+- **The rate-limit key**: "Replace the rate-limit key" above.
+- **The SMTP password**: replace it at your provider, then in the dashboard ("Change a setting after Claim").
+- **A user's account or device**: end that user's sessions, as `postgres`, with `delete from auth.sessions where user_id = '<uuid>';`. For everyone at once: `delete from auth.sessions;`. An access token already issued stays valid until it expires, up to 1 hour. Then have the user set a new password at once through "Forgot your password?".
+  If their authenticator was taken, or someone added one of their own, follow "Turn off a user's two-factor sign-in" **first**, then end the sessions, then the new password: while a factor is on, the reset link also asks for its code, which the user can't give. They turn two-factor sign-in on again in `/settings` after that.
+
+Write down what happened and when, and keep the host's and Supabase's logs before they expire. If personal data may have been exposed, data-protection law can set a short deadline for telling people and the regulator; that is the operator's duty ([privacy policy template](legal/privacy-policy-template.md)). A weakness in Porchlet itself goes to the private channel in [SECURITY.md](../SECURITY.md).
+
 ## Find and remove stored objects that no file row points to
 
 Use this now and then (say, after an outage during uploads) to see whether bytes are left in the private `deliverables` bucket that nobody can read ([ADR 0057](adr/0057-orphan-objects-script.md), [ADR 0036](adr/0036-server-only-storage.md) invariant I4). Such an object can arise only when a store lands more than 15 minutes after the app wrote its `files` row, and the row was cleaned up in between. It costs storage and counts against no quota.
@@ -37,7 +72,7 @@ node scripts/ops/orphan-objects.mjs --delete        # removes exactly what the d
 - **Dry run is the default.** Run it first and read the list. Stdout holds only the object names, one per line (those listed, or with `--delete` those removed); a summary goes to stderr. Run `--delete` right after the dry run and compare: a second `--delete` run prints nothing.
 - The script reads each candidate's `files` row through the REST API before it removes anything, and stops without removing anything if it can't read an answer (a wrong key, an unreachable project, a non-zero exit). Once removing has started, an object that fails to go is named on stderr, the rest are still tried, and the exit is non-zero; run the dry run again to see what is left. An object that is already gone is skipped.
 - Removal goes through the Storage API. A SQL `delete` on `storage.objects` is refused on the local stack (`Direct deletion from storage tables is not allowed. Use the Storage API instead.`, measured) and would not remove the bytes in any case.
-- The secret key bypasses row-level security. The script uses it only to list the bucket, read the `object_path` column of `files`, and delete the candidates. `service_role` is granted that one column and nothing else on `files` ([ADR 0063](adr/0063-service-role-grants-explicit.md)); hosted projects give it no table reads by default. It sends the key only to an `https:` URL (or `http:` on localhost).
+- The secret key bypasses row-level security. The script uses it only to list the bucket, read the `object_path` column of `files`, and delete the candidates. `service_role` is granted that one column and nothing else on `files` ([ADR 0063](adr/0063-service-role-grants-explicit.md)); it has no other right on any Porchlet table ([ADR 0067](adr/0067-service-role-default-privileges.md)), so use SQL, not the secret key, to look at rows. It sends the key only to an `https:` URL (or `http:` on localhost).
 
 The script is covered by `scripts/ci/orphan-objects/test-orphan-objects.sh`, which runs it on the local stack in CI.
 
@@ -47,7 +82,7 @@ Supabase pauses a free-plan project after a period of inactivity (check the curr
 
 - **Restore a paused project** in the Supabase dashboard (Restore project). The app needs no change and no restart.
 - **Watch it** with any uptime monitor that can poll a URL: `GET https://<your site>/api/health` answers `200` with exactly `{"status":"ok"}` when the app reaches Supabase, and `503` with exactly `{"status":"unavailable"}` when it doesn't. The URL needs no login, sets no cookie, is never cached, and returns nothing else. Porchlet doesn't rate limit it (your host's limits apply).
-- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. What Supabase answers for a paused project is not yet recorded (spec #147 V4): until it is, treat a monitor alert as "unreachable or paused" and check the dashboard.
+- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. A paused hosted project's host name stops resolving, so every call is a network error (measured, [M6.md](milestones/M6.md), #206): the health URL answers `503`, pages that need the database show the message above, `/` and `/login` still open, and signing in says "Something went wrong. Try again.". An alert can't tell a pause from an outage, so check the dashboard.
 - Keep-alive pings to stop the pause are out of scope.
 
 ## Design scale

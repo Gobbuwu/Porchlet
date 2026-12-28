@@ -3,16 +3,23 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
 import { FileField } from "@/components/file-field";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { type FileState, fileStatus } from "@/lib/files";
 import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
+import { pageTitle, projectRow, workspaceRow } from "@/lib/workspace-rows";
 import { fileDownload, isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import { deleteFile, setApproval, uploadFile } from "../../../actions";
 import { projectForms as forms } from "./forms";
 
-export const metadata: Metadata = { title: "Project · Porchlet" };
+export async function generateMetadata({ params }: PageProps<"/w/[wid]/p/[pid]">): Promise<Metadata> {
+  const { wid, pid } = await params;
+  if (!isUuid(wid) || !isUuid(pid)) return { title: pageTitle(undefined) };
+  const [workspace, project] = await Promise.all([workspaceRow(wid), projectRow(wid, pid)]);
+  return { title: pageTitle(project.data?.name, workspace.data?.name) };
+}
 
 type FileRow = {
   id: string;
@@ -56,9 +63,9 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const query = await searchParams;
 
   const [workspace, membership, project, list] = await Promise.all([
-    supabase.from("workspaces").select("id, name").eq("id", wid).maybeSingle(),
+    workspaceRow(wid),
     supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
-    supabase.from("projects").select("id, name, status").eq("id", pid).eq("workspace_id", wid).maybeSingle(),
+    projectRow(wid, pid),
     loadFiles(supabase, wid, pid),
   ]);
   for (const result of [workspace, membership, project]) redirectIfUnavailable("project page", result.error, result.status);
@@ -70,13 +77,19 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   // A null uploader (a former member) is nobody's own file: only the owner can delete it.
   const deletable = list.filter((f) => owner || (f.uploaded_by !== null && f.uploaded_by === uid));
   const decidable = active && !owner ? list.filter((f) => f.kind === "deliverable" && f.state === "stored") : [];
-  const { byFile, names } = await loadDecisions(supabase, wid, owner, list.map((f) => f.id));
+  const { byFile, names } = await loadDecisions(supabase, wid, owner, list);
   // A message for a file that is gone (just deleted) shows at the top (ADR 0025).
   const answers = pageAnswers(query, [
     ...(active ? [forms.upload] : []),
     ...deletable.map((f) => forms.file(f.id)),
     ...decidable.map((f) => forms.approval(f.id)),
   ]);
+  // A null uploader is already shown as a former member. Names follow the decisions' rule: emails for
+  // an owner, display names for a client, and the role when there is no name.
+  const uploader = (f: FileRow) =>
+    f.uploaded_by === uid
+      ? "you"
+      : (f.uploaded_by !== null && names.get(f.uploaded_by)) || (f.kind === "deliverable" ? "an owner" : "a client");
   const canDelete = new Set(deletable.map((f) => f.id));
   const canDecide = new Set(decidable.map((f) => f.id));
 
@@ -96,14 +109,14 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           {list.map((f) => (
             <li key={f.id} aria-label={f.name}>
               <strong>{f.name}</strong> · {formatSize(f.size_bytes)} ·{" "}
-              {f.kind === "deliverable" ? "deliverable" : f.uploaded_by === null ? "from a former member" : "from a client"}
+              {f.kind === "deliverable" ? "deliverable" : f.uploaded_by === null ? "from a former member" : "from a client"} · uploaded{" "}
+              <time dateTime={f.created_at}>{formatTime(f.created_at)}</time> {f.uploaded_by === null ? null : <>by {uploader(f)} </>}
               {f.status === null ? (
                 <>
-                  {" "}
                   · <a href={fileDownload(f.id)}>Download</a>
                 </>
               ) : (
-                <> · {f.status}</>
+                <>· {f.status}</>
               )}
               {f.kind === "deliverable" ? (
                 <Decisions
@@ -132,7 +145,12 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
                 </AuthForm>
               ) : null}
               {canDelete.has(f.id) ? (
-                <AuthForm action={deleteFile} initialState={answers.form(forms.file(f.id))} submitLabel="Delete">
+                <AuthForm
+                  action={deleteFile}
+                  initialState={answers.form(forms.file(f.id))}
+                  submitLabel="Delete"
+                  confirm={`Delete ${f.name}${f.kind === "deliverable" ? " and the decisions on it" : ""}? This can't be undone.`}
+                >
                   <input type="hidden" name="workspace_id" value={wid} />
                   <input type="hidden" name="project_id" value={pid} />
                   <input type="hidden" name="file_id" value={f.id} />
@@ -157,6 +175,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
           </>
         ) : null}
       </section>
+      <LogOut />
     </main>
   );
 }
@@ -182,28 +201,28 @@ function Decisions({ rows, uid, names }: { rows: Decision[]; uid: string; names:
   );
 }
 
-// The current decisions on these files by file (RLS: members of the workspace), and who made them:
+// The current decisions on these files by file (RLS: members of the workspace), and the names of who
+// made them and who uploaded the files:
 // an owner gets emails (list_workspace_members is owner-only), a client the display names of
 // co-members. A name that can't be read shows as "A client"; the decisions themselves must load.
 async function loadDecisions(
   supabase: Awaited<ReturnType<typeof createClient>>,
   workspaceId: string,
   owner: boolean,
-  fileIds: string[],
+  files: FileRow[],
 ): Promise<{ byFile: Map<string, Decision[]>; names: Map<string, string> }> {
   const byFile = new Map<string, Decision[]>();
   const names = new Map<string, string>();
-  if (fileIds.length === 0) return { byFile, names };
+  if (files.length === 0) return { byFile, names };
   const { data, error } = await supabase
     .from("approvals")
     .select("file_id, client_id, decision, comment")
-    .in("file_id", fileIds)
+    .in("file_id", files.map((f) => f.id))
     .order("updated_at")
     .order("client_id");
   if (error) throw new Error(`project page failed: code=${error.code}`);
   const rows = data as Decision[];
   for (const d of rows) byFile.set(d.file_id, [...(byFile.get(d.file_id) ?? []), d]);
-  if (rows.length === 0) return { byFile, names };
   if (owner) {
     const members = await supabase.rpc("list_workspace_members", { p_workspace_id: workspaceId });
     if (members.error) console.warn(`member list failed: code=${members.error.code}`);
@@ -211,7 +230,8 @@ async function loadDecisions(
       names.set(m.user_id, m.email);
     }
   } else {
-    const ids = [...new Set(rows.flatMap((d) => (d.client_id === null ? [] : [d.client_id])))];
+    const people = [...rows.map((d) => d.client_id), ...files.map((f) => f.uploaded_by)];
+    const ids = [...new Set(people.filter((id) => id !== null))];
     const profiles = await supabase.from("profiles").select("id, display_name").in("id", ids);
     if (profiles.error) console.warn(`member profiles failed: code=${profiles.error.code}`);
     for (const p of (profiles.data ?? []) as { id: string; display_name: string | null }[]) {
@@ -238,6 +258,11 @@ async function loadFiles(
   if (error) throw new Error(`project page failed: code=${error.code}`);
   const now = Date.now();
   return (data as FileRow[]).map((f) => ({ ...f, status: fileStatus(f.state, f.created_at, now) }));
+}
+
+/** "2026-12-28 13:20 UTC". The server doesn't know the reader's time zone, so it names the one it uses. */
+function formatTime(timestamp: string): string {
+  return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 function formatSize(bytes: number): string {

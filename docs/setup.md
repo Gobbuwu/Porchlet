@@ -50,7 +50,7 @@ npx supabase db push --remote
 openssl rand -base64 48
 ```
 
-Copy the output (64 characters). This is `RATE_LIMIT_KEY`. Keep it in your password manager. The wizard stores only its hash in the database; if you lose the key you must make a new one, set it on Vercel and run Configure again.
+Copy the output (64 characters). This is `RATE_LIMIT_KEY`. Keep it in your password manager. The wizard stores only its hash in the database; if you lose it, make a new one: before Claim (step 7), set it on your host, redeploy and run Configure again; after Claim the wizard is gone, so follow [operations.md](operations.md), "Replace the rate-limit key".
 
 ## 6. Create the Vercel project and set the variables
 
@@ -81,7 +81,7 @@ Use this instead of step 6 to host on Netlify. Do steps 1 to 5 first, then come 
 4. A change to a variable takes effect only after a new build and deploy: on the Deploys page choose **Trigger deploy** ([Manage deploys](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/)). Do this after step 3, and again after any later change.
 5. A new project may be private (visible to your team only). Under Project configuration, General, Visitor access, Project visibility, make production **Public**; Deploy Previews have their own setting ([Project visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/)).
 
-Differences from Vercel, measured on a `netlify.app` address ([M2.md](milestones/M2.md) section 16): Netlify sends its own `Strict-Transport-Security` value, and files under `/_next/static/` are served without the app's security headers.
+Differences from Vercel, measured on a `netlify.app` address ([M2.md](milestones/M2.md) section 16): Netlify sends its own `Strict-Transport-Security` value. Netlify serves files under `/_next/static/` and the favicon without running the app, so `netlify.toml` gives those paths the app's security headers ([M6.md](milestones/M6.md), #207).
 
 In the steps below, where they name Vercel, use your Netlify project.
 
@@ -99,16 +99,16 @@ Open `https://<your site>/setup`. You see three forms, Check, Configure and Clai
 |---|---|
 | SMTP host | your provider's SMTP host (Brevo: `smtp-relay.brevo.com`) |
 | SMTP port | `587` (the usual STARTTLS port; ask your provider if unsure) |
-| SMTP user | your provider's SMTP login |
-| SMTP password | your provider's SMTP password or key |
-| Sender email address | an address your provider has verified as a sender (Brevo: Senders, Domains & Dedicated IPs; an unverified sender gets no mail delivered, measured on porchlet-test 2026-12-09, #205) |
+| SMTP user | the user name for SMTP, which some providers call the login. It is often not the address you sign in to the provider with (Brevo: "Login" on the SMTP & API page, an address ending in `@smtp-brevo.com`) |
+| SMTP password | your provider's SMTP password or key, not your account's password (Brevo: an SMTP key, made on the same page) |
+| Sender email address | the address people see the emails come from. Your provider must have verified it as a sender; it is not the SMTP user (Brevo: Senders, Domains & Dedicated IPs; an unverified sender gets no mail delivered, measured on porchlet-test 2026-12-09, #205) |
 | Sender name | for example `Porchlet` |
 
 Paste the token and choose "Configure Supabase". It sets Supabase Auth to Porchlet's values (the table in [settings.md](settings.md)) and stores the hash of `RATE_LIMIT_KEY`. One of them is the email limit, 30 Auth emails an hour across the instance (sign-up confirmations, password resets and invitations); raise it in the Supabase dashboard under Authentication, Rate Limits if you need more, and Check still passes. Configure sets it back to 30 each time it runs, so raise it again afterwards. You can run it again at any time. Run Check again: every line except "Instance admin claimed" should say `done`.
 
 **Sign up.** Open `https://<your site>/signup`, enter the email address that should run this instance, and send the form. Porchlet emails a confirmation link through your SMTP server. Open it, choose a password, and sign in once. This proves the mail path works. If no email arrives within a few minutes, check the provider's logs and do not go on; fix the SMTP values and run Configure again. (A sign-up before Configure shows a message that points you back to `/setup`.)
 
-**Claim.** Back at `/setup`, in Claim, enter the same email address, paste a token and choose "Make this account the admin". Claim refuses unless the account is confirmed and Configure's values are in place. On success you land on the sign-in page with a notice that setup is complete.
+**Claim.** Back at `/setup`, in Claim, enter the same email address, paste a token and choose "Make this account the admin". Claim refuses unless the account is confirmed and Configure's values are in place. On success you land on the sign-in page with a notice that setup is complete. If you are still signed in from the step before, you land on your workspaces instead, without the notice; `/setup` answering 404 (next) says the same.
 
 Then open `https://<your site>/setup` again: it answers 404, and will for good. (Setup never reopens from the app; [ADR 0056](adr/0056-setup-wizard.md) decision 8.)
 
@@ -127,8 +127,8 @@ Then open `https://<your site>/setup` again: it answers 404, and will for good. 
 ## If something goes wrong
 
 - **The build fails on Vercel.** Open the deployment's build log; the first error line says why.
-- **Sign-up shows "Something went wrong" or no email arrives.** The SMTP values are wrong or the provider refused the sender. Fix them with the provider, then run Configure again.
-- **Invite emails have no working link.** `SITE_URL` is not on the same host as Supabase Auth's site URL (Configure sets Auth's to `SITE_URL`). Correct `SITE_URL`, redeploy, run Configure again.
+- **Sign-up shows "Something went wrong" or no email arrives.** The SMTP values are wrong or the provider refused the sender. Fix them with the provider, then run Configure again; after Claim, change them in the Supabase dashboard instead ([operations.md](operations.md), "Change a setting after Claim").
+- **Invite emails have no working link.** `SITE_URL` is not on the same host as Supabase Auth's site URL (Configure sets Auth's to `SITE_URL`). Correct `SITE_URL`, redeploy, run Configure again; after Claim, see [operations.md](operations.md), "Change a setting after Claim".
 - **The site shows "This service is unavailable right now".** A free Supabase project that has been idle is paused; restore it in the Supabase dashboard (see [operations.md](operations.md)).
 - **Upgrading later:** [operations.md](operations.md), "Upgrade".
 

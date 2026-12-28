@@ -3,26 +3,33 @@ import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
+import { pageTitle, workspaceRow } from "@/lib/workspace-rows";
 import { isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import {
   createProject,
+  deleteWorkspace,
   inviteClient,
   leaveWorkspace,
   removeMember,
   renameProject,
+  renameWorkspace,
   resendInvitation,
   revokeInvitation,
   setProjectStatus,
 } from "../actions";
 import { workspaceForms as forms } from "./forms";
 
-export const metadata: Metadata = { title: "Workspace · Porchlet" };
+export async function generateMetadata({ params }: PageProps<"/w/[wid]">): Promise<Metadata> {
+  const { wid } = await params;
+  return { title: pageTitle(isUuid(wid) ? (await workspaceRow(wid)).data?.name : undefined) };
+}
 
 type Project = { id: string; name: string; status: "active" | "archived" };
 type Member = { userId: string; role: "owner" | "client"; name: string; email?: string };
@@ -44,7 +51,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
   const query = await searchParams;
 
   const [workspace, membership, projects] = await Promise.all([
-    supabase.from("workspaces").select("id, name").eq("id", wid).maybeSingle(),
+    workspaceRow(wid),
     supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
     supabase.from("projects").select("id, name, status").eq("workspace_id", wid).order("created_at").order("id"),
   ]);
@@ -76,6 +83,8 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
           ...archived.map((p) => forms.status(p.id)),
           ...(members ?? []).filter((m) => m.userId !== uid).map((m) => forms.member(m.userId)),
           forms.invite,
+          forms.renameWorkspace,
+          forms.deleteWorkspace,
           ...(invitations ?? []).flatMap((i) => [forms.invitation(i.id), forms.resend(i.id)]),
         ]
       : [forms.leave],
@@ -205,6 +214,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                     action={removeMember}
                     initialState={answers.form(forms.member(m.userId))}
                     submitLabel="Remove from workspace"
+                    confirm={`Remove ${m.email ?? (m.name || "this member")}? They lose access at once. This can't be undone; they would need a new invitation.`}
                   >
                     {hidden}
                     <input type="hidden" name="user_id" value={m.userId} />
@@ -255,6 +265,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                       action={revokeInvitation}
                       initialState={answers.form(forms.invitation(i.id))}
                       submitLabel="Withdraw invitation"
+                      confirm={`Withdraw the invitation for ${i.email}? Its link stops working. This can't be undone.`}
                     >
                       {hidden}
                       <input type="hidden" name="invitation_id" value={i.id} />
@@ -265,11 +276,53 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
             )}
           </>
         ) : (
-          <AuthForm action={leaveWorkspace} initialState={answers.form(forms.leave)} submitLabel="Leave workspace">
+          <AuthForm
+            action={leaveWorkspace}
+            initialState={answers.form(forms.leave)}
+            submitLabel="Leave workspace"
+            confirm={`Leave ${workspace.data.name}? You lose access at once. This can't be undone; you would need a new invitation.`}
+          >
             {hidden}
           </AuthForm>
         )}
       </section>
+
+      {owner ? (
+        <section aria-labelledby="workspace-settings">
+          <h2 id="workspace-settings">Workspace settings</h2>
+          <AuthForm
+            action={renameWorkspace}
+            initialState={answers.form(forms.renameWorkspace)}
+            submitLabel="Rename workspace"
+          >
+            {hidden}
+            <label>
+              Workspace name
+              <input name="name" required defaultValue={workspace.data.name} autoComplete="off" />
+            </label>
+          </AuthForm>
+          <AuthForm
+            action={deleteWorkspace}
+            initialState={answers.form(forms.deleteWorkspace)}
+            submitLabel="Delete workspace"
+            confirm={
+              <>
+                <p>
+                  Delete {workspace.data.name}, with all its projects, files, decisions, members and invitations? This
+                  can&apos;t be undone.
+                </p>
+                <label>
+                  Type the workspace name to delete it
+                  <input name="name" required autoComplete="off" />
+                </label>
+              </>
+            }
+          >
+            {hidden}
+          </AuthForm>
+        </section>
+      ) : null}
+      <LogOut />
     </main>
   );
 }

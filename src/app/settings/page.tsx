@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { decodePending, enrolCookieName } from "@/lib/auth/mfa-enrol";
 import { pageAnswers } from "@/lib/form-answer";
@@ -9,7 +10,7 @@ import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { PasswordField } from "@/components/fields";
-import { cancelEnrol, confirmEnrol, deleteAccount, removeFactor, startEnrol } from "./actions";
+import { cancelEnrol, confirmEnrol, deleteAccount, removeFactor, saveDisplayName, startEnrol } from "./actions";
 import { NAME_MAX, settingsForms } from "./forms";
 
 export const metadata: Metadata = { title: "Settings · Porchlet" };
@@ -31,6 +32,9 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const listed = await supabase.auth.mfa.listFactors();
   redirectIfUnavailable("/settings factors", listed.error);
   if (listed.error) console.warn(`factor list failed: status=${listed.error.status} code=${listed.error.code}`);
+  const profile = await supabase.from("profiles").select("display_name").eq("id", data.claims.sub).maybeSingle();
+  redirectIfUnavailable("/settings profile", profile.error, profile.status);
+  if (profile.error) console.warn(`profile read failed: code=${profile.error.code}`);
   const factors = listed.data?.totp ?? [];
   // The set-up in progress (the cookie), only while its factor is still the user's unconfirmed one:
   // a cookie left by someone else, or for a factor already confirmed or removed, is ignored.
@@ -41,6 +45,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const answers = pageAnswers(params, [
     pending ? settingsForms.confirm : settingsForms.setup,
     ...factors.map((f) => settingsForms.factor(f.id)),
+    settingsForms.displayName,
     settingsForms.deleteAccount,
   ]);
 
@@ -57,6 +62,26 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <p>
         <Link href="/w">Back to workspaces</Link>
       </p>
+      <LogOut />
+
+      <section aria-labelledby="display-name">
+        <h2 id="display-name">Display name</h2>
+        <p>People in your workspaces see this name. Clients never see each other&apos;s email addresses.</p>
+        {profile.error ? (
+          <p role="alert" className="error">
+            Your display name could not be loaded. Reload the page to try again.
+          </p>
+        ) : (
+          <form action={saveDisplayName} className="stack">
+            <label>
+              Display name
+              <input name="display_name" defaultValue={profile.data?.display_name ?? ""} autoComplete="name" />
+            </label>
+            <PageAnswer answer={answers.form(settingsForms.displayName)} />
+            <button type="submit">Save display name</button>
+          </form>
+        )}
+      </section>
 
       <section aria-labelledby="two-factor">
         <h2 id="two-factor">Two-factor sign-in</h2>
@@ -129,8 +154,8 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
         <h2 id="delete-account">Delete account</h2>
         <p>
           Deleting your account ends all your sessions and removes you from every workspace, and can&apos;t be undone. Files
-          you uploaded and decisions you made stay in the workspaces, shown as from a former member. A workspace
-          owner can&apos;t delete their account yet.
+          you uploaded and decisions you made stay in the workspaces, shown as from a former member. If you own a
+          workspace, delete it first.
         </p>
         <form action={deleteAccount} className="stack">
           <PasswordField label="Current password" name="current_password" autoComplete="current-password" />

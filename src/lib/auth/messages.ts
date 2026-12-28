@@ -45,6 +45,8 @@ export const MESSAGES = {
   "mfa-name-invalid": "Enter a name of 1 to 40 characters, without hidden or control characters.",
   "mfa-name-taken": "You already have an authenticator with that name. Choose another name.",
   "mfa-enrol-expired": "Setting up took too long, or was started elsewhere. Set up again.",
+  "display-name-saved": "Display name saved.",
+  "display-name-invalid": "A display name can be up to 80 characters, without hidden or control characters.",
   // Deleting an account (M4, issue #115, ADR 0052). The two refusals are delete_account's.
   "account-deleted": "Your account has been deleted.",
   "owns-workspace": "You own a workspace, so you can't delete your account yet.",
@@ -58,6 +60,12 @@ export const MESSAGES = {
   "workspace-name-invalid": "Enter a workspace name of 1 to 80 characters, without hidden or control characters.",
   "project-name-invalid": "Enter a project name of 1 to 120 characters, without hidden or control characters.",
   "workspace-created": "Workspace created.",
+  "workspace-renamed": "Workspace renamed.",
+  // Deleting a workspace (issue #267, ADR 0066).
+  "workspace-deleted": "Workspace deleted.",
+  "workspace-name-mismatch": "That isn't this workspace's name, so nothing was deleted.",
+  "workspace-has-files": "Some files couldn't be deleted, so the workspace is still here. Try again.",
+  "workspace-upload-in-progress": "A file is still uploading. Try again 15 minutes after it was added.",
   "project-created": "Project created.",
   "project-renamed": "Project renamed.",
   "project-archived": "Project archived.",

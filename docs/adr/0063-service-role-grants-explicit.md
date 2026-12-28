@@ -1,6 +1,6 @@
 # 0063. service_role gets explicit grants for secret-key REST reads
 
-- Status: Accepted (2026-12-28, M6 #250, found by R6 #206 AC3; DoD 1.0 item 1).
+- Status: Accepted (2026-12-28, M6 #250, found by R6 #206 AC3; DoD 1.0 item 1). [ADR 0067](0067-service-role-default-privileges.md) does the option left for later here.
 
 ## Context
 
