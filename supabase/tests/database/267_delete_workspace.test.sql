@@ -7,11 +7,12 @@
 --     about its files is said: the app deletes the files only after workspace_has_files.
 --   * A workspace with any file row gets workspace_has_files (P0001). A refusal deletes nothing.
 --   * With no file left it goes, with its members, invitations and projects; WB is untouched.
+--   * A page shows a run of spaces, or a no-break space, as one space, so that is how the name is typed.
 --   * AC4: an owner of nothing any more can delete their account.
 -- Locked (ADR 0049): the code PR moves it to supabase/tests/database/ unchanged. The races are in
 -- supabase/tests/locked/race/267_delete_workspace.sh.
 begin;
-select plan(19);
+select plan(20);
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-4000-a000-000000002671', 'o267@example.test', now()),
@@ -19,7 +20,7 @@ insert into auth.users (id, email, email_confirmed_at) values
   ('00000000-0000-4000-a000-000000002673', 's267@example.test', now());
 insert into public.workspaces (id, name, created_by) values
   ('00000000-0000-4000-c000-000000002671', 'Acme site', '00000000-0000-4000-a000-000000002671'),
-  ('00000000-0000-4000-c000-000000002672', 'Other', '00000000-0000-4000-a000-000000002671');
+  ('00000000-0000-4000-c000-000000002672', U&'Other  big\00A0one', '00000000-0000-4000-a000-000000002671');
 insert into public.workspace_members (workspace_id, user_id, role) values
   ('00000000-0000-4000-c000-000000002671', '00000000-0000-4000-a000-000000002671', 'owner'),
   ('00000000-0000-4000-c000-000000002671', '00000000-0000-4000-a000-000000002672', 'client'),
@@ -92,7 +93,7 @@ select results_eq(
 -- AC4
 set local role authenticated;
 select throws_ok($$ select public.delete_account() $$, 'P0001', 'owns_workspace', 'while they own another workspace, the owner can''t delete their account');
-select public.delete_workspace('00000000-0000-4000-c000-000000002672', 'Other');
+select lives_ok($$ select public.delete_workspace('00000000-0000-4000-c000-000000002672', 'Other big one') $$, 'a name typed as a page shows it, runs of spaces as one, is the right name');
 select lives_ok($$ select public.delete_account() $$, 'after the last one, they can');
 reset role;
 select is_empty($$ select 1 from auth.users where id = '00000000-0000-4000-a000-000000002671' $$, 'and the account is gone');

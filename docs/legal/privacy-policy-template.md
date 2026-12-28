@@ -1,6 +1,6 @@
 # Privacy policy template for Porchlet operators
 
-> **This is a template, not legal advice.** Not yet reviewed by a lawyer. v0.1.0 ships with this review as a named gap; the review is required before 1.0. It is a starting point written by the Porchlet project (an MIT-licensed, self-hosted project that keeps no user data). You, the operator, run an instance and decide why and how personal data is used there, so you are normally the controller. Fill in every `[BRACKET]`, delete this box and the guidance notes in italics, check the result against the law that applies to you, and have it reviewed if you can. Facts about what Porchlet stores come from `data-inventory.md`; re-read it for your version.
+> **This is a template, not legal advice.** No lawyer has reviewed it, and the project does not plan a review while Porchlet is free and non-commercial. It is a starting point written by the Porchlet project (an MIT-licensed, self-hosted project that keeps no user data). You, the operator, run an instance and decide why and how personal data is used there, so you are normally the controller. Fill in every `[BRACKET]`, delete this box and the guidance notes in italics, check the result against the law that applies to you, and have it reviewed if you can. Facts about what Porchlet stores come from `data-inventory.md`; re-read it for your version.
 
 ---
 
@@ -59,7 +59,7 @@ Within the portal, other members of a workspace can see what the workspace holds
 - **If you were invited by email and later delete your account, the invited email address stays in our records unless we remove it.** To have it removed, ask us (section 8).
 - **Invitation and upload counters:** the records that count how many invitations you sent and files you uploaded in the last hour are deleted when you delete your account.
 - **When you delete your account:** your login, profile, memberships, sessions and those counters are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner must delete their workspaces first; that deletes everything in them, for everyone.
-- **Backups and provider logs:** [STATE THE BACKUP PERIOD OF YOUR SUPABASE PLAN AND YOUR HOST'S LOG PERIOD].
+- **Backups and provider logs:** [STATE THE BACKUP PERIOD OF YOUR SUPABASE PLAN, HOW LONG YOU KEEP BACKUPS YOU MAKE YOURSELF, AND YOUR HOST'S LOG PERIOD].
 
 ## 6. Cookies
 
