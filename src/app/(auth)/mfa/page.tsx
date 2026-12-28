@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { secondFactorStep } from "@/lib/auth/aal";
 import { GENERIC_ERROR, MESSAGES } from "@/lib/auth/messages";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { safeNext } from "@/lib/auth/redirect";
 import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
@@ -36,6 +37,7 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
         <p role="alert" className="error">
           {MESSAGES[GENERIC_ERROR]}
         </p>
+        <LogOut />
       </main>
     );
   }
@@ -73,6 +75,7 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
         ) : null}
         <button type="submit">Verify</button>
       </form>
+      <LogOut />
     </main>
   );
 }
