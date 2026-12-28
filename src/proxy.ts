@@ -104,6 +104,11 @@ export async function proxy(request: NextRequest) {
         return unavailable();
       }
       if (isAuthSessionMissingError(ended)) signedIn = false;
+      // A deleted account answers differently, and only the case above drops the cookies by itself.
+      if (ended?.code === "user_not_found") {
+        await supabase.auth.signOut({ scope: "local" });
+        signedIn = false;
+      }
     }
     sessionId = typeof data?.claims?.session_id === "string" ? data.claims.session_id : "";
     emailedLinkSession = startedFromEmailedLink(data?.claims?.amr);
