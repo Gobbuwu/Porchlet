@@ -26,6 +26,7 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 - Deleting a file, removing a member, withdrawing an invitation and leaving a workspace each ask first, also without JavaScript (#266).
 - An owner can rename a workspace, and delete it with its files by typing its name; after that they can delete their account too. Every member can set a display name on the settings page (#267, ADR 0066).
 - Supabase's secret key reads and writes no Porchlet table except where a migration grants it, the same on a local stack and a hosted project (#269, ADR 0067).
+- Backup and restore for operators: `scripts/ops/backup.sh` and `scripts/ops/restore.sh` copy the rows and the stored files (#268, ADR 0068, [docs/operations.md](docs/operations.md)).
 
 ### Known gaps
 
