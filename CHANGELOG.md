@@ -4,7 +4,9 @@ All notable changes to Porchlet are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-Milestones M0 to M6 make up the first release, 0.1.0. Each milestone's record is in [docs/milestones](docs/milestones).
+## [0.1.0] - 2026-12-28
+
+The first release, a pre-release: milestones M0 to M6. Each milestone's record is in [docs/milestones](docs/milestones).
 
 ### Added
 
@@ -15,7 +17,12 @@ Milestones M0 to M6 make up the first release, 0.1.0. Each milestone's record is
 - M4, accounts and two-factor sign-in: TOTP two-factor sign-in, resending an invitation, deleting your own account, and the settings page for two-factor.
 - M5, setup wizard and operations: a one-time `/setup` wizard that configures Supabase Auth and claims the first admin, a service-unavailable page, `GET /api/health`, a script that lists stored files with no database row, and a script that lists pending migrations for upgrades.
 - M6, release: `docs/settings.md` and a CI check that every environment variable the code reads is documented, `SECURITY.md`, this changelog, and `docs/setup.md`, a setup guide from an empty account to a running instance.
+- M6, release files: a source archive, a CycloneDX SBOM, a record of the build inputs, third-party notices and `SHA256SUMS`, each with a build provenance attestation; `scripts/release/verify-release.sh` checks them.
+
+- M6, hardening found during release checks: passwords of at least 12 characters and sessions of at most 12 hours (ASVS 4.0.3 L2, ADR 0062); account deletion also removes its counters, and long-expired invitations are deleted (ADR 0061); the setup wizard sets Supabase Auth's email limit to 30 an hour (#244); buttons have their own light and dark colours (#247); the stored-files script works on hosted Supabase projects (#250, ADR 0063).
 
 ### Known gaps
 
-- The legal documents in `docs/legal/` (privacy policy template, data inventory) have not yet been reviewed by a lawyer.
+- No lawyer has reviewed the legal documents in `docs/legal/` or the good-faith section of `SECURITY.md`, and none is required while Porchlet is free and non-commercial (ADR 0064).
+- When Supabase is unreachable (a paused project), a sign-in or other form shows a generic error instead of the service-unavailable page; `GET /api/health` answers 503 (ADR 0058).
+- See `docs/milestones/M6.md` for what was checked on Vercel and Netlify and by SiegeKit, and what was not.
