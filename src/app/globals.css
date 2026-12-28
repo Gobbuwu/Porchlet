@@ -1,6 +1,11 @@
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
+  /* Porchlet's own button colours (#247): a browser's default button style can be unreadable
+     in dark mode (Opera GX: white on light grey). Text 4.5:1 or more, border 3:1 against the page. */
+  --button-text: #111111;
+  --button-bg: #f0f0f0;
+  --button-border: #767676;
 }
 
 body {
@@ -31,6 +36,20 @@ button {
   padding: 0.5rem;
 }
 
+button {
+  color: var(--button-text);
+  background-color: var(--button-bg);
+  border: 1px solid var(--button-border);
+  border-radius: 0.25rem;
+}
+
+/* The explicit colours above hide the browser's greyed-out disabled style; keep a visible
+   "busy" state (inactive controls are exempt from SC 1.4.3). */
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .error {
   color: #b00020;
 }
@@ -40,6 +59,11 @@ button {
 }
 
 @media (prefers-color-scheme: dark) {
+  :root {
+    --button-text: #ffffff;
+    --button-bg: #3a3a3a;
+    --button-border: #8f8f8f;
+  }
   .error {
     color: #ff8a80;
   }
