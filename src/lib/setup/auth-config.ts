@@ -42,6 +42,16 @@ export function fixedAuthSettings(siteUrl: string): Record<string, string | numb
     external_email_enabled: true,
     mfa_totp_enroll_enabled: true,
     mfa_totp_verify_enabled: true,
+    // The local stack's values, so that a hosted project doesn't run on Supabase's defaults (#263):
+    // both addresses confirm an email change, emailed links live 10 minutes, no anonymous users, no
+    // manual identity linking, and the token lifetimes that ADR 0020's session limits build on.
+    mailer_secure_email_change_enabled: true,
+    mailer_otp_exp: 600,
+    external_anonymous_users_enabled: false,
+    security_manual_linking_enabled: false,
+    jwt_exp: 3600,
+    refresh_token_rotation_enabled: true,
+    security_refresh_token_reuse_interval: 10,
     mailer_subjects_confirmation: AUTH_TEMPLATES.confirmation.subject,
     mailer_templates_confirmation_content: AUTH_TEMPLATES.confirmation.content,
     mailer_subjects_recovery: AUTH_TEMPLATES.recovery.subject,
