@@ -78,11 +78,11 @@ Source: spec issue #48 user stories; status from [M3.md section 30](milestones/M
 | M3-US10 | An owner deletes any file in their workspace. | met | `e2e/file-deletes.spec.ts`; `140_file_deletes.test.sql`; `e2e/confirm-steps.spec.ts` (asked first) |
 | M3-US11 | A member gets a clear message when a file is over 4 MB, of a refused type, over the workspace quota or over the upload rate. | met | `e2e/upload-limits.spec.ts`; `supabase/tests/database/130_upload_limits.test.sql` |
 | M3-US12 | The upload form works without JavaScript. | met | `e2e/upload-limits.spec.ts` (refusal, JavaScript off) at M3 close; the successful upload was a named gap, closed in M4 (M4-US13) by `e2e/upload-no-js.spec.ts` |
-| M3-US13 | A file whose upload or delete was cut off shows "file missing" or "upload failed" and can be deleted. | met | `e2e/file-deletes.spec.ts`, `e2e/store-failure.spec.ts`; `e2e/confirm-steps.spec.ts` (asked first) |
+| M3-US13 | A file whose upload or delete was cut off shows "file missing" or "upload failed" and can be deleted. | met | `e2e/file-deletes.spec.ts`, `e2e/store-failure.spec.ts` |
 | M3-US14 | An owner's workspace is limited to 200 MB of files. | changed | 200,000,000 bytes, per workspace (M3.md section 21); `e2e/upload-limits.spec.ts`, `130_upload_limits.test.sql` |
 | M3-US15 | Each member is limited to 30 uploads an hour. | changed | Per account, not per membership (M3.md section 21); `130_upload_limits.test.sql` |
 | M3-US16 | An outsider cannot list, download, upload, approve or delete in a workspace they are not in, through the app or by calling Supabase directly. | met | `e2e/files.spec.ts` (404s); `supabase/tests/database/120_files.test.sql`, `005_policy_matrix.test.sql` |
-| M3-US17 | A client cannot approve a client upload, approve for someone else, or delete the owner's or another client's files. | met | `150_approvals.test.sql`, `140_file_deletes.test.sql`; `e2e/file-deletes.spec.ts`; `e2e/confirm-steps.spec.ts` (asked first) |
+| M3-US17 | A client cannot approve a client upload, approve for someone else, or delete the owner's or another client's files. | met | `150_approvals.test.sql`, `140_file_deletes.test.sql`; `e2e/file-deletes.spec.ts` |
 | M3-US18 | A removed member loses all file access at once. | met | `120_files.test.sql`, `140_file_deletes.test.sql`; race rows for removal |
 | M3-US19 | An archived project keeps its files readable but takes no new uploads or approvals. | met | `120_files.test.sql`, `150_approvals.test.sql` (`project_archived`) |
 | M3-US20 | Nobody can read, write, copy, move or sign anything in Storage directly. | met | `120_files.test.sql` (no `storage.objects` policy for `anon`, `authenticated`, `public`); SiegeKit R3 `storage-write` |
