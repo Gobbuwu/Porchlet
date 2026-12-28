@@ -2,7 +2,7 @@
 
 Each Level 1 and Level 2 requirement of the [OWASP Application Security Verification Standard 5.0.0](https://github.com/OWASP/ASVS/tree/v5.0.0/5.0), and how Porchlet stands on it ([ADR 0071](adr/0071-asvs-5-level-2-list.md)). The standard's own text isn't repeated here; the numbers lead to it.
 
-**253 requirements: 178 met, 67 not applicable, 8 accepted deviations** (2026-12-28, by Claude, from the code, the tests and measurements on the local stack; no outside assessor has checked it).
+**253 requirements: 176 met, 67 not applicable, 10 accepted deviations** (2026-12-28, by Claude, from the code, the tests and measurements on the local stack; no outside assessor has checked it).
 
 - **Met** names the check, or the part that does it. Where that is Supabase, Vercel or Netlify, it rests on their documentation and defaults, not on a test here.
 - **Not applicable** says what Porchlet doesn't have.
@@ -170,8 +170,8 @@ A change that adds a sign-in method, a kind of input, a stored secret or an outs
 | 7.4.3 | 2 | Session Termination | Met | A password change ends the others; after an authenticator change `/settings` offers it (`e2e/account-sessions.spec.ts`) |
 | 7.4.4 | 2 | Session Termination | Met | `e2e/error-pages.spec.ts` |
 | 7.4.5 | 2 | Session Termination | Met | operations.md, "End sessions" |
-| 7.5.1 | 2 | Defenses Against Session Abuse | Met | ADR 0069; `e2e/account-sessions.spec.ts` |
-| 7.5.2 | 2 | Defenses Against Session Abuse | Met | ADR 0069; `e2e/account-sessions.spec.ts` |
+| 7.5.1 | 2 | Defenses Against Session Abuse | Deviation | Partly met: the settings page asks for the current password first (ADR 0069, ADR 0071; `e2e/account-sessions.spec.ts`) |
+| 7.5.2 | 2 | Defenses Against Session Abuse | Deviation | Partly met: the settings page lists the sessions and asks for the current password before ending others (ADR 0069, ADR 0071; `e2e/account-sessions.spec.ts`) |
 | 7.6.1 | 2 | Federated Re-authentication | Not applicable | No federated sign-in |
 | 7.6.2 | 2 | Federated Re-authentication | Met | A session starts only from a form post |
 
