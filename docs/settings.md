@@ -55,6 +55,12 @@ Supabase Auth must hold these values. The setup wizard's Configure step writes t
 | `mailer_autoconfirm` | `auth.email.enable_confirmations` (inverse) | `false` (so confirmation is on) | Sign-up needs a confirmed email |
 | `external_email_enabled` | `auth.email.enabled` | `true` | Email sign-in on |
 | `mfa_totp_enroll_enabled`, `mfa_totp_verify_enabled` | `auth.mfa.totp.enroll_enabled`, `auth.mfa.totp.verify_enabled` | `true`, `true` | Authenticator-app two-factor ([ADR 0050](adr/0050-totp-and-aal-rules.md)) |
+| `mailer_secure_email_change_enabled` | `auth.email.double_confirm_changes` | `true` | An email change needs a click in both mailboxes |
+| `mailer_otp_exp` | `auth.email.otp_expiry` | `600` | Confirmation, reset and invite links from Supabase Auth live 10 minutes |
+| `external_anonymous_users_enabled` | `auth.enable_anonymous_sign_ins` | `false` | No accounts without an email |
+| `security_manual_linking_enabled` | `auth.enable_manual_linking` | `false` | Porchlet has one way to sign in |
+| `jwt_exp` | `auth.jwt_expiry` | `3600` | An access token lives 1 hour; the session limits build on it ([ADR 0020](adr/0020-session-limits-in-the-database.md)) |
+| `refresh_token_rotation_enabled`, `security_refresh_token_reuse_interval` | `auth.enable_refresh_token_rotation`, `auth.refresh_token_reuse_interval` | `true`, `10` | A refresh token works once, with 10 seconds for parallel requests |
 | `mailer_subjects_confirmation`, `mailer_templates_confirmation_content` | `auth.email.template.confirmation` | subject and body of `supabase/templates/confirmation.html` | Links go to `/auth/confirm` on your site |
 | `mailer_subjects_recovery`, `mailer_templates_recovery_content` | `auth.email.template.recovery` | subject and body of `supabase/templates/recovery.html` | Same |
 | `mailer_subjects_invite`, `mailer_templates_invite_content` | `auth.email.template.invite` | subject and body of `supabase/templates/invite.html` | Same |
