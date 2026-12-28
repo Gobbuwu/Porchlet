@@ -1,4 +1,5 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import { isAuthSessionMissingError } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { secondFactorStep } from "@/lib/auth/aal";
 import { flagMatchesSession, readPasswordChangeFlag } from "@/lib/auth/password-change-flag";
@@ -94,6 +95,21 @@ export async function proxy(request: NextRequest) {
       return unavailable();
     }
     signedIn = !!data?.claims?.sub;
+    // A token outlives its session by up to an hour, so Supabase Auth is asked whether the session
+    // still exists (ADR 0069). The client then drops the cookies, or /login would send the visitor back.
+    if (signedIn && under(path, PROTECTED)) {
+      const { error: ended } = await supabase.auth.getUser();
+      if (isUnavailable(ended)) {
+        logUnavailable("proxy getUser", ended);
+        return unavailable();
+      }
+      if (isAuthSessionMissingError(ended)) signedIn = false;
+      // A deleted account answers differently, and only the case above drops the cookies by itself.
+      if (ended?.code === "user_not_found") {
+        await supabase.auth.signOut({ scope: "local" });
+        signedIn = false;
+      }
+    }
     sessionId = typeof data?.claims?.session_id === "string" ? data.claims.session_id : "";
     emailedLinkSession = startedFromEmailedLink(data?.claims?.amr);
     // Supabase Auth's `nextLevel` is aal2 when the user has a verified factor. It is asked of the

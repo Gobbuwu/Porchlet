@@ -1,21 +1,18 @@
 "use server";
 
-import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { passwordProblem } from "@/lib/auth/confirm-password";
 import { endSession } from "@/lib/auth/end-session";
-import { authErrorCode, GENERIC_ERROR, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
+import { authErrorCode, GENERIC_ERROR } from "@/lib/auth/messages";
 import { checkMfaCode } from "@/lib/auth/mfa-code";
 import { decodePending, encodePending, enrolCookieName, setPendingCookie } from "@/lib/auth/mfa-enrol";
-import { releaseLimits, RULES, takeLimits } from "@/lib/auth/rate-limit";
 import { dbErrorCode } from "@/lib/db-errors";
 import { field, redirectWithAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
-import { supabaseEnv } from "@/lib/supabase/config";
 import { createClient } from "@/lib/supabase/server";
-import { visitorIp } from "@/lib/visitor-ip";
 import { isUuid, nameProblem } from "@/lib/workspaces";
-import { NAME_MAX, settingsForms } from "./forms";
+import { ALL_SESSIONS, NAME_MAX, settingsForms } from "./forms";
 
 // The two-factor forms of /settings (ADR 0050 decisions 4 and 6, ADR 0054), as Server Actions on
 // plain forms, so they work without JavaScript (ADR 0018): each one answers with a redirect to the
@@ -86,6 +83,8 @@ export async function startEnrol(formData: FormData): Promise<void> {
   if (nameProblem(name, NAME_MAX) || HIDDEN.test(name)) {
     return redirectWithAnswer(PAGE, { error: "mfa-name-invalid" }, settingsForms.setup);
   }
+  const problem = await passwordProblem(supabase, field(formData, "current_password"), logAuthError);
+  if (problem) return redirectWithAnswer(PAGE, { error: problem }, settingsForms.setup);
   // An unconfirmed factor left in the way would make the new one fail on its name, or leave a secret behind.
   if (!(await dropUnverified(supabase))) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, settingsForms.setup);
   const { data, error } = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: name });
@@ -153,11 +152,25 @@ export async function removeFactor(formData: FormData): Promise<void> {
   redirectWithAnswer(PAGE, { notice: "mfa-factor-removed" });
 }
 
+/** "End session" (ADR 0069): one other session of the account, or all of them. */
+export async function endOtherSessions(formData: FormData): Promise<void> {
+  const { supabase } = await signedIn();
+  const form = settingsForms.sessions;
+  const chosen = field(formData, "session");
+  if (chosen !== ALL_SESSIONS && !isUuid(chosen)) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+  const problem = await passwordProblem(supabase, field(formData, "current_password"), logAuthError);
+  if (problem) return redirectWithAnswer(PAGE, { error: problem }, form);
+  const { error } = await supabase.rpc("end_other_sessions", chosen === ALL_SESSIONS ? {} : { p_session_id: chosen });
+  if (error) {
+    console.warn(`end_other_sessions failed: code=${error.code}`);
+    return redirectWithAnswer(PAGE, { error: dbErrorCode(error) ?? GENERIC_ERROR }, form);
+  }
+  // None ended means it had already ended: the person has what they asked for.
+  redirectWithAnswer(PAGE, { notice: "sessions-ended" }, form);
+}
+
 /**
- * "Delete my account" (ADR 0052). The current password comes first (ASVS 3.7.1), checked by a
- * separate client that keeps no session, under the login-failure limits (ADR 0015): the attempt takes
- * its slot before the check and gives it back when the password is right (ADR 0022), so the sixth
- * wrong try in a row is refused even with the right password. Then delete_account runs with the
+ * "Delete my account" (ADR 0052). The current password comes first (ASVS 3.7.1). Then delete_account runs with the
  * user's own session, never the secret key (ADR 0005); it refuses an owner and the instance admin,
  * and for a user with a verified factor it needs the session at AAL2, which the proxy has ensured
  * for /settings. The browser is signed out locally; the account's other sessions go with its row.
@@ -165,29 +178,8 @@ export async function removeFactor(formData: FormData): Promise<void> {
 export async function deleteAccount(formData: FormData): Promise<void> {
   const { supabase } = await signedIn();
   const form = settingsForms.deleteAccount;
-  const claims = (await supabase.auth.getClaims()).data?.claims;
-  const email = typeof claims?.email === "string" ? claims.email : "";
-  const password = field(formData, "current_password");
-  if (!email) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
-  if (!password) return redirectWithAnswer(PAGE, { error: "current-password-required" }, form);
-
-  const taken = await takeLimits(supabase, await visitorIp(await headers()), RULES.loginFailures(email));
-  if (taken.status === "limited") return redirectWithAnswer(PAGE, { error: TOO_MANY_ATTEMPTS }, form);
-  if (taken.status === "unavailable") return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
-
-  const { url, key } = supabaseEnv();
-  const checker = createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
-  const { error } = await checker.auth.signInWithPassword({ email, password });
-  if (error) {
-    logAuthError("delete-account-password", error);
-    // A 429 means Supabase refused before checking the password, so it wasn't a guess.
-    if (error.status === 429) await releaseLimits(supabase, taken.hits);
-    return redirectWithAnswer(PAGE, { error: error.code === "invalid_credentials" ? "current-password-wrong" : authErrorCode(error) }, form);
-  }
-  await releaseLimits(supabase, taken.hits);
-  // The check's own session is of no use: end it, so a refused deletion leaves nothing behind.
-  const { error: closed } = await checker.auth.signOut({ scope: "local" });
-  if (closed) logAuthError("delete-account-check-signout", closed);
+  const problem = await passwordProblem(supabase, field(formData, "current_password"), logAuthError);
+  if (problem) return redirectWithAnswer(PAGE, { error: problem }, form);
 
   const { error: deleteError } = await supabase.rpc("delete_account");
   if (deleteError) {
@@ -196,5 +188,5 @@ export async function deleteAccount(formData: FormData): Promise<void> {
   }
   await endSession(supabase);
   await setPendingCookie(null);
-  redirectWithAnswer("/", { notice: "account-deleted" });
+  redirect("/auth/signed-out?account-deleted");
 }

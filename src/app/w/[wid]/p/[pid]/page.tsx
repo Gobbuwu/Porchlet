@@ -6,6 +6,7 @@ import { FileField } from "@/components/file-field";
 import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { type FileState, fileStatus } from "@/lib/files";
+import { formatTime } from "@/lib/format-time";
 import { pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
@@ -258,11 +259,6 @@ async function loadFiles(
   if (error) throw new Error(`project page failed: code=${error.code}`);
   const now = Date.now();
   return (data as FileRow[]).map((f) => ({ ...f, status: fileStatus(f.state, f.created_at, now) }));
-}
-
-/** "2026-12-28 13:20 UTC". The server doesn't know the reader's time zone, so it names the one it uses. */
-function formatTime(timestamp: string): string {
-  return `${new Date(timestamp).toISOString().slice(0, 16).replace("T", " ")} UTC`;
 }
 
 function formatSize(bytes: number): string {

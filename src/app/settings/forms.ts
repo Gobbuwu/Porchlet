@@ -7,11 +7,16 @@ export const settingsForms = {
   confirm: "confirm",
   /** "Save display name" (issue #267). */
   displayName: "display-name",
+  /** "End session" (ADR 0069). */
+  sessions: "sessions",
   /** "Delete my account" (ADR 0052). */
   deleteAccount: "delete-account",
   /** "Remove" on one authenticator (its factor id). */
   factor: (factorId: string) => `factor-${factorId}`,
 } as const;
+
+/** The choice that ends every session but this one. */
+export const ALL_SESSIONS = "all";
 
 /** The longest name of an authenticator, in characters. */
 export const NAME_MAX = 40;

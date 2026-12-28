@@ -34,6 +34,9 @@ let outsider: Person;
 // The admin's factor, while it has one.
 let factor: Codes | undefined;
 
+// /settings asks for the current password in more than one form.
+const deleteSection = (page: Page) => page.getByRole("region", { name: "Delete account" });
+
 const PROJECT = "Launch";
 const RENAMED = "Launch site";
 // No spaces: Playwright's WebKit suggests "_" for them (measured), whatever the header says.
@@ -119,8 +122,8 @@ test("[M4-US1, M4-US3, M4-US9] the owner turns two-factor on in /settings, adds 
   await admin.page.goto("/settings");
   await expect(admin.page.getByText(admin.email)).toBeVisible();
   await expect(admin.page.getByRole("link", { name: "Change password" })).toHaveAttribute("href", "/reset");
-  factor = await enrol(admin.page, "Hosted check", true);
-  const backup = await enrol(admin.page, "Backup", false);
+  factor = await enrol(admin.page, "Hosted check", admin.password, true);
+  const backup = await enrol(admin.page, "Backup", admin.password, false);
   await removeAuthenticator(admin.page, "Backup", backup);
   // Removing the factor the session was verified with drops it to AAL1, and with another factor
   // left the app then asks for that one's code before /settings shows again. Wait for the answer,
@@ -172,7 +175,7 @@ test("[M2-US1, M2-US2] the owner creates a workspace and a project, renames, arc
 
 test("[M4-US11] the instance admin can't delete their account", async () => {
   await admin.page.goto("/settings");
-  await admin.page.getByLabel("Current password").fill(admin.password);
+  await deleteSection(admin.page).getByLabel("Current password").fill(admin.password);
   await admin.page.getByRole("button", { name: "Delete my account" }).click();
   await expect(alertIn(admin.page)).toHaveText("This is the instance admin's account, so it can't be deleted.");
 });
@@ -393,10 +396,10 @@ test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes t
   await expect(leaver.page).toHaveURL(/\/w\?notice=password-changed$/);
 
   await leaver.page.goto("/settings");
-  await leaver.page.getByLabel("Current password").fill(leaver.password); // the old one
+  await deleteSection(leaver.page).getByLabel("Current password").fill(leaver.password); // the old one
   await leaver.page.getByRole("button", { name: "Delete my account" }).click();
   await expect(alertIn(leaver.page)).toHaveText("Your current password is wrong.");
-  await leaver.page.getByLabel("Current password").fill(newPassword);
+  await deleteSection(leaver.page).getByLabel("Current password").fill(newPassword);
   await leaver.page.getByRole("button", { name: "Delete my account" }).click();
   await expect(leaver.page).toHaveURL(/\/\?notice=account-deleted$/);
   await leaver.page.goto("/w");

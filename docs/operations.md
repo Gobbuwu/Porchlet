@@ -20,6 +20,15 @@ Use this when a user has lost every device that holds their authenticator codes 
 
 The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it on the local stack in CI.
 
+## End sessions
+
+Run these as `postgres` (the dashboard's SQL editor or `psql`). A session stops at once: its browser is sent to `/login` on the next page ([ADR 0069](adr/0069-account-sessions.md)). People can end their own other sessions on `/settings`.
+
+- One user's sessions, for example after a report of a lost laptop: `delete from auth.sessions where user_id = '<uuid>';`
+- Everybody's, for example after an incident: `delete from auth.sessions;`
+
+Neither changes a password or an authenticator.
+
 ## Change a setting after Claim
 
 The setup wizard answers 404 once Claim has run ([ADR 0056](adr/0056-setup-wizard.md)), so Configure can't be run again. Change the value in the Supabase dashboard's Authentication settings instead (site URL, redirect URLs, SMTP server, email limit, templates), and keep the values in [settings.md](settings.md) for everything you don't mean to change. If you change `SITE_URL` on your host, change Auth's site URL and redirect URL to match (`<SITE_URL>` and `<SITE_URL>/**`), then redeploy.
@@ -50,7 +59,7 @@ Find and close the leak first, or the new secret leaks the same way. Then, for w
 - **The Supabase secret key** (`SUPABASE_SECRET_KEY`; it bypasses Row Level Security): create a new secret key in the dashboard, set it on your host, redeploy, check that an invitation and a file download work, then delete the old key. If someone is using the old key now, delete it first and accept the outage. Steps and warnings: [Supabase, Rotate a leaked or compromised API key](https://supabase.com/docs/guides/security/rotate-leaked-api-keys).
 - **The rate-limit key**: "Replace the rate-limit key" above.
 - **The SMTP password**: replace it at your provider, then in the dashboard ("Change a setting after Claim").
-- **A user's account or device**: end that user's sessions, as `postgres`, with `delete from auth.sessions where user_id = '<uuid>';`. For everyone at once: `delete from auth.sessions;`. An access token already issued stays valid until it expires, up to 1 hour. Then have the user set a new password at once through "Forgot your password?".
+- **A user's account or device**: end that user's sessions, as `postgres`, with `delete from auth.sessions where user_id = '<uuid>';`. For everyone at once: `delete from auth.sessions;`. Porchlet and its database refuse an ended session at once, even while its access token has not expired ([ADR 0069](adr/0069-account-sessions.md)). Then have the user set a new password at once through "Forgot your password?".
   If their authenticator was taken, or someone added one of their own, follow "Turn off a user's two-factor sign-in" **first**, then end the sessions, then the new password: while a factor is on, the reset link also asks for its code, which the user can't give. They turn two-factor sign-in on again in `/settings` after that.
 
 Write down what happened and when, and keep the host's and Supabase's logs before they expire. If personal data may have been exposed, data-protection law can set a short deadline for telling people and the regulator; that is the operator's duty ([privacy policy template](legal/privacy-policy-template.md)). A weakness in Porchlet itself goes to the private channel in [SECURITY.md](../SECURITY.md).

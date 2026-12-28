@@ -3,6 +3,7 @@ import {
   enrolOnSettings,
   factorItem,
   factorList,
+  fillSetUpPassword,
   SETTINGS_FACTOR_ADDED,
   SETTINGS_FACTOR_REMOVED,
   WRONG_CODE,
@@ -54,6 +55,7 @@ test("settings shows the email and a link to change the password, and enrolling 
 
   // Wrong code first: refused, nothing turned on.
   await page.getByLabel("Name of this authenticator").fill("Phone");
+  await fillSetUpPassword(page, user.password);
   await page.getByRole("button", { name: "Set up two-factor sign-in" }).click();
   const qr = page.getByRole("img", { name: "QR code for your authenticator app" });
   await expect(qr).toBeVisible();
@@ -140,7 +142,7 @@ test("a second factor can be added, and either one passes /mfa", async ({ browse
   await submitCode(page, user.factor.next());
   await expect(page).toHaveURL(/\/w$/);
 
-  const backup = await enrolOnSettings(page, "Backup", { first: false });
+  const backup = await enrolOnSettings(page, "Backup", user.password, { first: false });
   await expect(factorList(page).getByRole("listitem")).toHaveCount(2);
   await expect(factorItem(page, "Phone")).toBeVisible();
   expect(await aalOf(page.context())).toBe("aal2");
@@ -214,6 +216,7 @@ test.describe("without JavaScript", () => {
 
     // A plain form post answers with the QR image, the secret and the code form.
     await page.getByLabel("Name of this authenticator").fill("Phone");
+    await fillSetUpPassword(page, user.password);
     await page.getByRole("button", { name: "Set up two-factor sign-in" }).click();
     await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
     const secret = (await page.getByLabel("Secret key").inputValue()).replace(/\s/g, "");

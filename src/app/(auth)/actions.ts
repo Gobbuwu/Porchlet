@@ -20,7 +20,6 @@ import { dbErrorCode } from "@/lib/db-errors";
 import { tokenFromInviteLink } from "@/lib/invites";
 import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
-import { authForms } from "./forms";
 
 // Auth runs here, on the server, so the session cookie can be HttpOnly (ADR 0014).
 // Next.js checks that each Server Action POST comes from this site's Origin
@@ -215,8 +214,8 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
     return answer("/reset", { error: code === "invalid-email" ? GENERIC_ERROR : code });
   }
   // Supabase Auth ends the account's other sessions on a password change (ASVS 5.0.0 7.4.3;
-  // LogoutAllExceptMe in its models/user.go). Their access tokens stay valid until they expire
-  // (jwt_expiry, 1 hour) but can't be refreshed. E2E: "a password reset ends ... other sessions".
+  // LogoutAllExceptMe in its models/user.go). Their access tokens can't be refreshed and
+  // do nothing from then on (ADR 0069). E2E: "a password reset ends ... other sessions".
   await requirePasswordChange(null);
   return redirectToProtected(supabase, "/w", { notice: "password-changed" });
 }
@@ -304,6 +303,5 @@ export async function logOut(): Promise<void> {
   await endSession(await createClient());
   // A set-up in progress on /settings holds a secret: it doesn't outlive the session.
   await setPendingCookie(null);
-  // The answer to the log-out form, which the login page doesn't show, so it shows at the top.
-  redirectWithAnswer("/login", { notice: "signed-out" }, authForms.logOut);
+  redirect("/auth/signed-out");
 }
