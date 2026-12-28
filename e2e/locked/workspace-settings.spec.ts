@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { anyButton, confirmStep } from "@e2e/support/confirm";
-import { fileRows, objectExists, openProject, upload } from "@e2e/support/files";
+import { fileItem, fileRows, objectExists, openProject, upload } from "@e2e/support/files";
 import { memberItems } from "@e2e/support/invites";
 import { expect, test } from "@e2e/support/test";
 import { alertIn, signUpAndConfirm } from "@e2e/support/users";
@@ -48,7 +48,7 @@ for (const javaScriptEnabled of [true, false]) {
       const projectId = (await openProject(page, wid, "Site")).split("/").pop()!;
       for (const file of ["one.txt", "two.txt"]) {
         await upload(page, file, "text/plain", Buffer.from(`${file}\n`));
-        await expect(page.getByRole("status")).toHaveText("File uploaded.");
+        await expect(fileItem(page, file).getByRole("link", { name: "Download" })).toBeVisible();
       }
       const files = await fileRows(context, projectId);
       expect(files).toHaveLength(2);
@@ -85,7 +85,7 @@ for (const javaScriptEnabled of [true, false]) {
       };
       await save("x".repeat(81));
       await expect(alertIn(page)).toHaveText("A display name can be up to 80 characters, without hidden or control characters.");
-      await save("Hidden\u200bspace");
+      await save("Hidden\u202espace");
       await expect(alertIn(page)).toHaveText("A display name can be up to 80 characters, without hidden or control characters.");
       await save("  Sam Client ");
       await expect(page.getByRole("status")).toHaveText("Display name saved.");
