@@ -210,6 +210,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                     action={removeMember}
                     initialState={answers.form(forms.member(m.userId))}
                     submitLabel="Remove from workspace"
+                    confirm={`Remove ${m.email ?? (m.name || "this member")}? They lose access at once. This can't be undone; they would need a new invitation.`}
                   >
                     {hidden}
                     <input type="hidden" name="user_id" value={m.userId} />
@@ -260,6 +261,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
                       action={revokeInvitation}
                       initialState={answers.form(forms.invitation(i.id))}
                       submitLabel="Withdraw invitation"
+                      confirm={`Withdraw the invitation for ${i.email}? Its link stops working. This can't be undone.`}
                     >
                       {hidden}
                       <input type="hidden" name="invitation_id" value={i.id} />
@@ -270,7 +272,12 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
             )}
           </>
         ) : (
-          <AuthForm action={leaveWorkspace} initialState={answers.form(forms.leave)} submitLabel="Leave workspace">
+          <AuthForm
+            action={leaveWorkspace}
+            initialState={answers.form(forms.leave)}
+            submitLabel="Leave workspace"
+            confirm={`Leave ${workspace.data.name}? You lose access at once. This can't be undone; you would need a new invitation.`}
+          >
             {hidden}
           </AuthForm>
         )}
