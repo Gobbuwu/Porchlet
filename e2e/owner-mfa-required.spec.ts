@@ -2,9 +2,9 @@ import { confirmedUser } from "@e2e/support/mfa";
 import { enrolOnSettings, MFA_REQUIRED } from "@e2e/support/settings";
 import { fileRows, openProject, PROJECT_URL, upload } from "@e2e/support/files";
 import { expect, randomIp, test } from "@e2e/support/test";
-import { readSession, secretKey, supabaseEnv } from "@e2e/support/clients";
 import { alertIn, fillLogin, signUpAndConfirm } from "@e2e/support/users";
 import {
+  addMember,
   createProject,
   createWorkspace,
   joinAsClient,
@@ -12,7 +12,7 @@ import {
   projectItem,
   uniqueName,
 } from "@e2e/support/workspaces";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
 import { pressAndConfirm } from "@e2e/support/confirm";
 
 // Ticket #112 (spec #104: US5; ADR 0050 decision 3): an owner without two-factor who does an owner
@@ -26,21 +26,8 @@ import { pressAndConfirm } from "@e2e/support/confirm";
 // form was sent.
 //
 // The workspace's second owner is made the way joinAsClient makes a client: a membership row added
-// with the local stack's secret key (only the instance admin can create a workspace, and the admin
+// through SQL (only the instance admin can create a workspace, and the admin
 // has a factor). That owner signs up and logs in with a password only: AAL1, no factor.
-
-async function joinAsOwner(owner: BrowserContext, workspaceId: string) {
-  const { url } = supabaseEnv();
-  const key = secretKey();
-  const { access_token } = await readSession(owner);
-  const userId = (JSON.parse(Buffer.from(access_token.split(".")[1], "base64url").toString("utf8")) as { sub: string }).sub;
-  const res = await fetch(`${url}/rest/v1/workspace_members`, {
-    method: "POST",
-    headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json", prefer: "return=minimal" },
-    body: JSON.stringify({ workspace_id: workspaceId, user_id: userId, role: "owner" }),
-  });
-  expect(res.status, `add owner: ${await res.clone().text()}`).toBe(201);
-}
 
 async function expectMfaRequired(page: Page) {
   await expect(alertIn(page)).toHaveText(MFA_REQUIRED);
@@ -80,7 +67,7 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
   await page.goto("/login");
   await fillLogin(page, owner.email, owner.password);
   await expect(page).toHaveURL(/\/w$/);
-  await joinAsOwner(page.context(), wid);
+  await addMember(page.context(), wid, "owner");
   const workspace = `/w/${wid}`;
   await page.goto(workspace);
   await expect(page.getByRole("button", { name: "Create project" })).toBeVisible();

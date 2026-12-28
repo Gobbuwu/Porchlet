@@ -56,7 +56,7 @@ Changed in step 2: the error-handling fix was done in M4 (#105 to #107, ADR 0042
   (definition of done item 8).
 - **Documents:** setup guide, settings doc, SECURITY.md (7-day triage), legal files, privacy policy
   template (must say an invited email stays after the invitee deletes their account, unless a
-  migration removes it), then a lawyer's review (item 7).
+  migration removes it). The lawyer's review was dropped on 2026-12-28 (ADR 0064).
 - **Proof:** a fresh deploy made only by following the guide passes CI and the full SiegeKit run
   (R6; hosted email needs custom SMTP for `signup-limit` and `reset-limit`; deployed mode for the
   active checks depends on SiegeKit M2.10; anything still local-only is listed as "not tested on
