@@ -41,7 +41,8 @@ const securityHeaders = [
 ] as const;
 
 // For the paths src/proxy.ts's matcher skips (build assets, image optimizer, favicon). They are
-// not documents, so frame-ancestors is all they need. Keep in sync with the matcher.
+// not documents, so frame-ancestors is all they need. Keep in sync with the matcher, and with
+// netlify.toml, which repeats these headers for the paths Netlify serves from its CDN.
 const frameOnlyCsp = [{ key: "Content-Security-Policy", value: "frame-ancestors 'none'" }] as const;
 const proxySkipped = ["/_next/static/:path*", "/_next/image", "/favicon.ico"];
 
