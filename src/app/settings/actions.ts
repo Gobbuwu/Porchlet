@@ -62,6 +62,23 @@ async function dropUnverified(supabase: Supabase): Promise<boolean> {
   return ok;
 }
 
+/** "Save display name" (issue #267): the profiles policy and text rule decide; an empty name clears it. */
+export async function saveDisplayName(formData: FormData): Promise<void> {
+  const { supabase, uid } = await signedIn();
+  const { data, error } = await supabase
+    .from("profiles")
+    .update({ display_name: field(formData, "display_name").trim() })
+    .eq("id", uid)
+    .select("id");
+  if (error || data.length === 0) {
+    const code = error && dbErrorCode(error);
+    if (!code) console.warn(`display name save failed: code=${error?.code ?? "no row"}`);
+    // With a verified factor and no code entered yet, the policy shows no row (ADR 0050 decision 2).
+    return redirectWithAnswer(PAGE, { error: code ?? (error ? GENERIC_ERROR : "mfa-required") }, settingsForms.displayName);
+  }
+  return redirectWithAnswer(PAGE, { notice: "display-name-saved" }, settingsForms.displayName);
+}
+
 /** "Set up two-factor sign-in" / "Add another authenticator": enrols a TOTP factor and shows its QR. */
 export async function startEnrol(formData: FormData): Promise<void> {
   const { supabase } = await signedIn();

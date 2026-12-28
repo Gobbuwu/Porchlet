@@ -12,6 +12,9 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   // delete_account's refusals (ADR 0052): an owner, and the instance admin, can't delete their account.
   owns_workspace: "owns-workspace",
   is_instance_admin: "is-instance-admin",
+  // delete_workspace's (ADR 0066). The second is also what the app answers when a file won't go.
+  workspace_name_mismatch: "workspace-name-mismatch",
+  workspace_has_files: "workspace-has-files",
   invalid_email: "invalid-email",
   already_member: "already-member",
   invitation_pending: "invite-pending",
@@ -46,6 +49,7 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
 // Any other check violation is a bug, logged by code. e2e/db-error-keys.spec.ts checks that each
 // name is added by a migration.
 export const CHECK_ERRORS: Readonly<Record<string, MessageCode>> = {
+  profiles_display_name_text: "display-name-invalid",
   workspaces_name_text: "workspace-name-invalid",
   projects_name_text: "project-name-invalid",
   invitations_email_text: "invalid-email",

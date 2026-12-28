@@ -14,10 +14,12 @@ import { pageTitle, workspaceRow } from "@/lib/workspace-rows";
 import { isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import {
   createProject,
+  deleteWorkspace,
   inviteClient,
   leaveWorkspace,
   removeMember,
   renameProject,
+  renameWorkspace,
   resendInvitation,
   revokeInvitation,
   setProjectStatus,
@@ -81,6 +83,8 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
           ...archived.map((p) => forms.status(p.id)),
           ...(members ?? []).filter((m) => m.userId !== uid).map((m) => forms.member(m.userId)),
           forms.invite,
+          forms.renameWorkspace,
+          forms.deleteWorkspace,
           ...(invitations ?? []).flatMap((i) => [forms.invitation(i.id), forms.resend(i.id)]),
         ]
       : [forms.leave],
@@ -282,6 +286,42 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
           </AuthForm>
         )}
       </section>
+
+      {owner ? (
+        <section aria-labelledby="workspace-settings">
+          <h2 id="workspace-settings">Workspace settings</h2>
+          <AuthForm
+            action={renameWorkspace}
+            initialState={answers.form(forms.renameWorkspace)}
+            submitLabel="Rename workspace"
+          >
+            {hidden}
+            <label>
+              Workspace name
+              <input name="name" required defaultValue={workspace.data.name} autoComplete="off" />
+            </label>
+          </AuthForm>
+          <AuthForm
+            action={deleteWorkspace}
+            initialState={answers.form(forms.deleteWorkspace)}
+            submitLabel="Delete workspace"
+            confirm={
+              <>
+                <p>
+                  Delete {workspace.data.name}, with all its projects, files, decisions, members and invitations? This
+                  can&apos;t be undone.
+                </p>
+                <label>
+                  Type the workspace name to delete it
+                  <input name="name" required autoComplete="off" />
+                </label>
+              </>
+            }
+          >
+            {hidden}
+          </AuthForm>
+        </section>
+      ) : null}
       <LogOut />
     </main>
   );
