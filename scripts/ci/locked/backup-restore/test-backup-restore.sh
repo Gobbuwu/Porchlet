@@ -69,7 +69,8 @@ cleanup() {
 trap cleanup EXIT
 
 # One instance in use: an account made by Supabase Auth, with a password and an authenticator, and
-# text that breaks a careless dump (commas, quotes, a newline, an empty string beside a null).
+# text that breaks a careless dump (commas, quotes, a newline, an empty string beside a null, and a
+# line that is only \. which ends psql's COPY data).
 user=$(api -X POST -H 'content-type: application/json' -d "{\"email\":\"$email\",\"password\":\"$password\",\"email_confirm\":true}" \
   "$SUPABASE_URL/auth/v1/admin/users" | jq -er .id) || { echo "FAIL could not make the account"; exit 1; }
 printf '%%PDF-1.4 backup test a\n\000\001\377 bytes' >"$tmp/a"
@@ -85,7 +86,7 @@ sql "insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, stat
        ('$file_a', '$ws', '$proj', 'deliverable', 'a.pdf', 'application/pdf', $size_a, 'stored', '$user'),
        ('$file_b', '$ws', '$proj', 'deliverable', 'b, \"b\".txt', 'text/plain', $size_b, 'stored', '$user');
      insert into public.approvals (file_id, client_id, decision, comment)
-       values ('$file_a', '$user', 'changes_requested', E'line one\\nline \"two\", and three');
+       values ('$file_a', '$user', 'changes_requested', E'line one\\n\\\\.\\nline \"two\", and three');
      insert into private.file_uploads (user_id) select '$user' from generate_series(1, 3);
      update private.instance set admin_user_id = '$user', setup_completed_at = now();
      insert into private.rate_limit_key (key_hash) values (decode(repeat('bb', 32), 'hex'))

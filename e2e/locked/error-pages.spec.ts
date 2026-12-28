@@ -1,5 +1,6 @@
 import { startFailingRest, type FailingRest } from "@e2e/support/failing-rest";
 import { openProject } from "@e2e/support/files";
+import { enrolledUser, logInToChallenge } from "@e2e/support/mfa";
 import { expect, test } from "@e2e/support/test";
 import { startUnavailableApp, type UnavailableApp } from "@e2e/support/unavailable-app";
 import { signUpAndConfirm } from "@e2e/support/users";
@@ -71,7 +72,7 @@ test("every signed-in page has a Log out button that signs out", async ({ page }
   const wid = await createWorkspace(page, uniqueName("Leave"));
   await createProject(page, "Launch");
   const project = await openProject(page, wid, "Launch");
-  for (const path of ["/w", "/settings", `/w/${wid}`, project]) {
+  for (const path of ["/w", "/settings", `/w/${wid}`, "/invite", `/invite?token=${"a".repeat(64)}`, project]) {
     await page.goto(path);
     await expect(page.locator("body").getByRole("button", { name: "Log out" }), path).toHaveCount(1);
   }
@@ -79,4 +80,11 @@ test("every signed-in page has a Log out button that signs out", async ({ page }
   await expect(page).toHaveURL(/\/login\?notice=signed-out/);
   await page.goto(project);
   await expect(page).toHaveURL(/\/login\?next=/);
+});
+
+test("someone without their authenticator can log out at the code step", async ({ browser, page }) => {
+  const user = await enrolledUser(browser, "leave-mfa");
+  await logInToChallenge(page, user);
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page).toHaveURL(/\/login\?notice=signed-out/);
 });
