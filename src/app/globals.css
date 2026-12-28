@@ -43,6 +43,13 @@ button {
   border-radius: 0.25rem;
 }
 
+/* The explicit colours above hide the browser's greyed-out disabled style; keep a visible
+   "busy" state (inactive controls are exempt from SC 1.4.3). */
+button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .error {
   color: #b00020;
 }
