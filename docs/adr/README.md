@@ -67,5 +67,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0067](0067-service-role-default-privileges.md) | service_role gets nothing by default, checked by a catalog test | Accepted |
 | [0069](0069-account-sessions.md) | Sessions on the Settings page, and one password prompt for account protection | Accepted |
 | [0070](0070-security-log.md) | A security log on the server's output, and the names a new password can't contain | Accepted |
+| [0071](0071-asvs-5-level-2-list.md) | One ASVS version, 5.0.0; every Level 2 requirement listed; the accepted deviations | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
