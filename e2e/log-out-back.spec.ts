@@ -18,3 +18,11 @@ test("after log-out, neither the page nor Back holds a signed-in page", async ({
   await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
   await expect(page.getByText(user.email)).toHaveCount(0);
 });
+
+test("the signed-out address sends only a page load on, whatever other headers the browser leaves out", async ({ request }) => {
+  const get = (accept: string) => request.get("/auth/signed-out", { headers: { accept }, maxRedirects: 0 });
+  expect((await get("text/x-component")).status()).toBe(204);
+  const page = await get("text/html,application/xhtml+xml");
+  expect(page.status()).toBe(303);
+  expect(page.headers().location).toMatch(/^\/login\?notice=signed-out/);
+});

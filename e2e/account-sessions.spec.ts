@@ -115,3 +115,20 @@ test("setting up an authenticator asks for the current password, within the logi
   await expect(alertIn(page)).toHaveText("Too many attempts, try again later.");
   await page.context().close();
 });
+
+test("deleting the account signs its other browsers out on their next page", async ({ browser }) => {
+  const user = await confirmedUser(browser, "sessions-deleted");
+  const here = await logIn(browser, user);
+  const there = await logIn(browser, user);
+  await here.goto("/settings");
+  const form = here.getByRole("region", { name: "Delete account" });
+  await form.getByLabel("Current password").fill(user.password);
+  await form.getByRole("button", { name: "Delete my account" }).click();
+  await expect(here.getByRole("status")).toHaveText("Your account has been deleted.");
+  await there.goto("/settings");
+  await expect(there).toHaveURL(/\/login\?next=%2Fsettings$/);
+  await there.goto("/login");
+  await expect(there).toHaveURL(/\/login$/);
+  await here.context().close();
+  await there.context().close();
+});

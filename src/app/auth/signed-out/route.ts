@@ -7,8 +7,9 @@ import { answerUrl } from "@/lib/form-answer";
 // a page, so the browser loads what comes next as a new document. Only the two fixed targets below.
 export function GET(request: Request): Response {
   // Next.js first asks for the target itself, and would follow the redirect and show its page here.
-  // An answer that isn't a page makes it send the browser instead.
-  if ((request.headers.get("sec-fetch-dest") ?? "document") !== "document") return new Response(null, { status: 204 });
+  // An answer that isn't a page makes it send the browser instead. Only a browser loading a page asks
+  // for HTML; Sec-Fetch-Dest would say so too, but older Safari and plain http leave it out.
+  if (!request.headers.get("accept")?.includes("text/html")) return new Response(null, { status: 204 });
   const deleted = new URL(request.url).searchParams.has("account-deleted");
   // The login page doesn't show the log-out form, so its answer, keyed to that form, shows at the top.
   const target = deleted
