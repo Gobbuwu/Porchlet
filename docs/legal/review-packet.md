@@ -1,6 +1,6 @@
 # Review packet for a lawyer
 
-> Status: not yet reviewed by a lawyer. v0.1.0 ships with this review as a named gap; the review is required before 1.0. This packet is written by the project's maintainers (not lawyers) to make a review quick. It states facts and asks questions; it draws no legal conclusions. Anything marked "unverified" was not measured.
+> Status: not reviewed by a lawyer. No review is planned while Porchlet is free and non-commercial (ADR 0064); the packet is kept in case that changes, and its facts date from 2026-12-09. It is written by the project's maintainers (not lawyers) to make a review quick. It states facts and asks questions; it draws no legal conclusions. Anything marked "unverified" was not measured.
 
 ## 1. What Porchlet is
 
@@ -64,7 +64,7 @@ Numbered so answers can be matched.
 
 ## 5. Open points (for the maintainer)
 
-- **Lawyer not chosen.** v0.1.0 ships without this review as a named gap (decision of the owner, ADR 0060 decision 5 as updated). The review is required before 1.0. Findings will be applied as separate PRs; this packet does not close ticket #202's last acceptance criterion (AC4).
+- **No lawyer.** The owner dropped the review as a requirement on 2026-12-28 (ADR 0064). The questions above stay open; the licence terms in question 1 still apply (#257).
 - `SECURITY.md`, `docs/setup.md`, the notices file and the licence exceptions file are in other PRs; re-check the list in section 2 when they merge and update the statuses.
 - Data inventory items marked "unverified": Supabase Auth's stored columns and log retention; what the app server's IP means in `auth.sessions`; host log retention; whether quiet instances keep rate-limit rows past a day; whether `private.invitation_sends` and `private.file_uploads` rows of a deleted account are ever cleaned; Have I Been Pwned's own logging.
 - Invited-email retention (Q4) is a known property, not a bug fix in progress.

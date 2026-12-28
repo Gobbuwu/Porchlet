@@ -14,4 +14,4 @@ MIT ([LICENSE](../../LICENSE)). It lets operators run and change their copy for 
 
 - Anyone can fork it, including into closed products.
 - Every dependency's licence must be compatible; new dependencies get a licence note in their PR.
-- A lawyer reviews the licence and legal files before the first public release (v0.1.0).
+- A lawyer reviews the licence and legal files before the first public release (v0.1.0). Dropped on 2026-12-28 by [ADR 0064](0064-no-lawyer-review-for-1-0.md).
