@@ -36,8 +36,9 @@ select n.nspname || '.' || c.relname, a.attname::text, p.priv
 create temp view service_role_sequences (obj) as
 select n.nspname || '.' || c.relname
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
- where n.nspname in ('public', 'private') and c.relkind = 'S'
-   and has_sequence_privilege('service_role', c.oid, 'usage,select,update');
+ where n.nspname in ('public', 'private')
+   -- case: has_sequence_privilege errors on anything but a sequence, and "and" has no fixed order.
+   and case when c.relkind = 'S' then has_sequence_privilege('service_role', c.oid, 'usage,select,update') end;
 create temp view service_role_functions (obj) as
 select n.nspname || '.' || p.proname
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
