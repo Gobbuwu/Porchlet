@@ -20,6 +20,9 @@ message that says how to fix the cause.
 - The rule goes in `docs/constitution.md` and `CLAUDE.md`.
 - First uses: a CI check that fails when a planted case no longer matches the current definition
   (#262), and local `service_role` rights that match a hosted project's (#269).
+- Comments follow the same idea (Gobbu, 2026-12-28): they explain why, never what the code does, and
+  one that asks people not to do something becomes a check where possible. This covers new or changed
+  code only. It is guidance for writers and reviewers, since no tool can judge "why" reliably.
 
 ## Consequences
 - A reviewer asks of each bug fix: could this come back, and what would catch it?

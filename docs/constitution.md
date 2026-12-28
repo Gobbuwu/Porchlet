@@ -20,6 +20,8 @@ The longer reasons are in the ADRs it links.
 - **Repeat mistakes become checks** ([ADR 0065](adr/0065-repeat-mistakes-become-checks.md)). When a
   mistake could happen again, add a lint rule, type or test that catches it, with an error message
   that says how to fix the cause. Only for mistakes likely to come back: every check slows merging.
+- **Comments explain why, never what the code does** (ADR 0065). If a comment asks people not to do
+  something, replace it with a check where possible. For new or changed code; no cleanup of old comments.
 - **RLS and definer functions are the only gate** ([ADR 0004](adr/0004-rls-is-the-only-gate.md),
   [0006](adr/0006-inserts-through-security-definer-rpcs.md)); writes go through RPCs.
 - **Dependencies** are pinned exactly; each new one is reviewed before it is added.
