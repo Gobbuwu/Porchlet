@@ -29,6 +29,41 @@ Run these as `postgres` (the dashboard's SQL editor or `psql`). A session stops 
 
 Neither changes a password or an authenticator.
 
+## Change a setting after Claim
+
+The setup wizard answers 404 once Claim has run ([ADR 0056](adr/0056-setup-wizard.md)), so Configure can't be run again. Change the value in the Supabase dashboard's Authentication settings instead (site URL, redirect URLs, SMTP server, email limit, templates), and keep the values in [settings.md](settings.md) for everything you don't mean to change. If you change `SITE_URL` on your host, change Auth's site URL and redirect URL to match (`<SITE_URL>` and `<SITE_URL>/**`), then redeploy.
+
+## Replace the rate-limit key
+
+Use this when `RATE_LIMIT_KEY` is lost or may have leaked, after Claim. The database holds only the key's SHA-256. From step 2 until the redeploy in step 3 is live, sign-in, sign-up and the other limited forms refuse every attempt; people already signed in are not signed out.
+
+1. Make a new key and its hash on your computer, and save the key in your password manager:
+
+   ```sh
+   key=$(openssl rand -base64 48 | tr -d '\n'); printf '%s\n' "$key"
+   printf '%s' "$key" | openssl dgst -sha256
+   ```
+
+2. In the Supabase dashboard's SQL editor, or with `psql` as `postgres`, store the hash (64 hex characters; never paste the key itself). It must report one row updated:
+
+   ```sql
+   update private.rate_limit_key set key_hash = decode('<the 64 hex characters>', 'hex');
+   ```
+
+3. Set `RATE_LIMIT_KEY` to the new key on your host and redeploy, then check that you can sign in.
+
+## If a secret leaks or an account is taken over
+
+Find and close the leak first, or the new secret leaks the same way. Then, for what leaked:
+
+- **The Supabase secret key** (`SUPABASE_SECRET_KEY`; it bypasses Row Level Security): create a new secret key in the dashboard, set it on your host, redeploy, check that an invitation and a file download work, then delete the old key. If someone is using the old key now, delete it first and accept the outage. Steps and warnings: [Supabase, Rotate a leaked or compromised API key](https://supabase.com/docs/guides/security/rotate-leaked-api-keys).
+- **The rate-limit key**: "Replace the rate-limit key" above.
+- **The SMTP password**: replace it at your provider, then in the dashboard ("Change a setting after Claim").
+- **A user's account or device**: end that user's sessions, as `postgres`, with `delete from auth.sessions where user_id = '<uuid>';`. For everyone at once: `delete from auth.sessions;`. Porchlet refuses the session at once ("End sessions" above), but an access token already issued still works against the Supabase API itself until it expires, up to 1 hour. Then have the user set a new password at once through "Forgot your password?".
+  If their authenticator was taken, or someone added one of their own, follow "Turn off a user's two-factor sign-in" **first**, then end the sessions, then the new password: while a factor is on, the reset link also asks for its code, which the user can't give. They turn two-factor sign-in on again in `/settings` after that.
+
+Write down what happened and when, and keep the host's and Supabase's logs before they expire. If personal data may have been exposed, data-protection law can set a short deadline for telling people and the regulator; that is the operator's duty ([privacy policy template](legal/privacy-policy-template.md)). A weakness in Porchlet itself goes to the private channel in [SECURITY.md](../SECURITY.md).
+
 ## Find and remove stored objects that no file row points to
 
 Use this now and then (say, after an outage during uploads) to see whether bytes are left in the private `deliverables` bucket that nobody can read ([ADR 0057](adr/0057-orphan-objects-script.md), [ADR 0036](adr/0036-server-only-storage.md) invariant I4). Such an object can arise only when a store lands more than 15 minutes after the app wrote its `files` row, and the row was cleaned up in between. It costs storage and counts against no quota.
@@ -56,7 +91,7 @@ Supabase pauses a free-plan project after a period of inactivity (check the curr
 
 - **Restore a paused project** in the Supabase dashboard (Restore project). The app needs no change and no restart.
 - **Watch it** with any uptime monitor that can poll a URL: `GET https://<your site>/api/health` answers `200` with exactly `{"status":"ok"}` when the app reaches Supabase, and `503` with exactly `{"status":"unavailable"}` when it doesn't. The URL needs no login, sets no cookie, is never cached, and returns nothing else. Porchlet doesn't rate limit it (your host's limits apply).
-- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. What Supabase answers for a paused project is not yet recorded (spec #147 V4): until it is, treat a monitor alert as "unreachable or paused" and check the dashboard.
+- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. A paused hosted project's host name stops resolving, so every call is a network error (measured, [M6.md](milestones/M6.md), #206): the health URL answers `503`, pages that need the database show the message above, `/` and `/login` still open, and signing in says "Something went wrong. Try again.". An alert can't tell a pause from an outage, so check the dashboard.
 - Keep-alive pings to stop the pause are out of scope.
 
 ## Logs
@@ -82,17 +117,50 @@ by design, since pages are per-user and nothing is processed in the background. 
 (`scripts/dev/load`, results in `docs/milestones/M6.md`) found no errors up to 500 virtual users on a
 4-core machine, with latency growing past 100. Run your own check if you expect more traffic.
 
+## Back up and restore
+
+Supabase's own backups depend on your plan and don't hold the uploaded files ([Supabase docs](https://supabase.com/docs/guides/platform/backups)). These two scripts copy everything Porchlet needs, rows and files, and put it back ([ADR 0068](adr/0068-backup-and-restore.md)). They need `psql` 13 or later and Node 22 or later.
+
+### Back up
+
+```sh
+export SUPABASE_URL=https://<project-ref>.supabase.co
+read -rs DATABASE_URL && export DATABASE_URL                 # the postgres role's connection string
+read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY   # paste the secret key, press Enter
+scripts/ops/backup.sh porchlet-$(date +%F)                   # a new folder; it never overwrites one
+```
+
+Use the direct connection or the session pooler, not the transaction pooler (port 6543).
+
+- **How often:** as often as you can bear to lose. Once a week, and before each upgrade, is a fair start for one freelancer.
+- **Keep it safe.** The folder holds password hashes, authenticator secrets and your clients' files. Only your user can read it; store it on an encrypted disk or encrypt it before you copy it anywhere.
+- **Delete old ones.** A person who deleted their account is still in older backups. Your privacy notice must give the period you keep them ([template](legal/privacy-policy-template.md)).
+- Write down which Porchlet version you ran. A restore needs the same migrations.
+- Keep the app's `RATE_LIMIT_KEY` somewhere safe as well. It isn't in the backup.
+- Not in the backup: sessions and email links (everybody signs in again), sign-in counters, and the project's Auth settings.
+- A non-zero exit means there is no usable backup. Delete the folder and run it again.
+
+### Restore into a new project
+
+1. Create a Supabase project and apply the migrations of the version you wrote down ([setup.md](setup.md), up to the setup page).
+2. Point the app at the new project, with the **same `RATE_LIMIT_KEY`** as before, and run **Configure** on `/setup`. Don't sign up and don't press Claim: the restore brings back the admin and locks `/setup`.
+3. Set the three variables above to the new project's values and run:
+
+   ```sh
+   scripts/ops/restore.sh porchlet-2026-12-28
+   ```
+
+   It stops without changing anything if the project has other migrations, or already has accounts, workspaces or files, or if a file in the backup isn't what was saved. The rows go in all or none. If it stops while uploading files, run it again with `--files-only`.
+4. Sign in with your old password and authenticator code, and download a file. If codes are refused, turn off two-factor for that user (first section on this page) and enrol again.
+5. Upgrade Porchlet if you need to, only now.
+
+Try a restore once before you need it. The scripts are covered by `scripts/ci/backup-restore/test-backup-restore.sh`, which backs up and restores the local stack in CI. A restore between two hosted projects has not been run yet (unverified).
+
 ## Upgrade
 
 Use this when you move an instance that has users to a newer Porchlet. Migrations on `main` never change once shipped ([ADR 0047](adr/0047-migration-gate.md)), so an upgrade is: back up, see what is pending, apply it, deploy. The setup wizard is not part of an upgrade: it is locked after the first setup and never runs again.
 
-1. **Back up the database first**, with the connection string of the project's `postgres` role (`$DATABASE_URL`). Use the direct connection or the session pooler, not the transaction pooler (port 6543):
-
-   ```sh
-   pg_dump "$DATABASE_URL" --file=porchlet-before-upgrade.sql
-   ```
-
-   The dump holds rows, not the bytes of uploaded files: those live in Storage and are not in it. Keep the dump until the upgrade has proved itself.
+1. **Back up first**, rows and files: see [Back up and restore](#back-up-and-restore). Keep the folder until the upgrade has proved itself.
 2. **List the pending migrations.** Check out the version you are upgrading to, then run the script with the repository's `supabase/migrations` folder and the same connection string:
 
    ```sh

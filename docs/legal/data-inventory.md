@@ -1,6 +1,6 @@
 # Personal data inventory
 
-> Status: not yet reviewed by a lawyer. v0.1.0 ships with this review as a named gap; the review is required before 1.0. This is a technical inventory, not legal advice.
+> Status: not reviewed by a lawyer; no review is planned while Porchlet is free and non-commercial (ADR 0064). This is a technical inventory, not legal advice.
 
 What personal data a Porchlet instance stores, where, who can read it, how long it stays and how it is removed. Built from `supabase/migrations/*.sql` and `src/` at commit `75ac5fd` (main, 2026-12-09). A row marked "unverified" was read from code or comments but not measured on a running instance. Operators use it to write their own privacy policy (`privacy-policy-template.md`).
 

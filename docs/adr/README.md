@@ -63,8 +63,11 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0061](0061-personal-data-retention.md) | Personal data retention: counters leave with the account, expired invitations after 30 days | Accepted |
 | [0062](0062-asvs-403-password-and-session-limits.md) | ASVS 4.0.3 L2 alignment: 12-character passwords, 12-hour absolute sessions, idle limit kept at 2 hours (deviation) | Accepted |
 | [0063](0063-service-role-grants-explicit.md) | service_role gets explicit grants for secret-key REST reads | Accepted |
+| [0064](0064-no-lawyer-review-for-1-0.md) | No lawyer review is required while Porchlet is free and non-commercial | Accepted |
+| [0065](0065-repeat-mistakes-become-checks.md) | A mistake that could happen again becomes a check | Accepted |
 | [0066](0066-delete-workspace.md) | An owner deletes a workspace, files first | Accepted |
 | [0067](0067-service-role-default-privileges.md) | service_role gets nothing by default, checked by a catalog test | Accepted |
+| [0068](0068-backup-and-restore.md) | Backup and restore: two operator scripts | Accepted |
 | [0069](0069-account-sessions.md) | Sessions on the Settings page, and one password prompt for account protection | Accepted |
 | [0070](0070-security-log.md) | A security log on the server's output, and the names a new password can't contain | Accepted |
 | [0071](0071-asvs-5-level-2-list.md) | One ASVS version, 5.0.0; every Level 2 requirement listed; the accepted deviations | Accepted |
