@@ -3,12 +3,14 @@ import { cookies, headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
+import { pageTitle, workspaceRow } from "@/lib/workspace-rows";
 import { isUuid, projectPage, workspacePage } from "@/lib/workspaces";
 import {
   createProject,
@@ -22,7 +24,10 @@ import {
 } from "../actions";
 import { workspaceForms as forms } from "./forms";
 
-export const metadata: Metadata = { title: "Workspace · Porchlet" };
+export async function generateMetadata({ params }: PageProps<"/w/[wid]">): Promise<Metadata> {
+  const { wid } = await params;
+  return { title: pageTitle(isUuid(wid) ? (await workspaceRow(wid)).data?.name : undefined) };
+}
 
 type Project = { id: string; name: string; status: "active" | "archived" };
 type Member = { userId: string; role: "owner" | "client"; name: string; email?: string };
@@ -44,7 +49,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
   const query = await searchParams;
 
   const [workspace, membership, projects] = await Promise.all([
-    supabase.from("workspaces").select("id, name").eq("id", wid).maybeSingle(),
+    workspaceRow(wid),
     supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
     supabase.from("projects").select("id, name, status").eq("workspace_id", wid).order("created_at").order("id"),
   ]);
@@ -270,6 +275,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
           </AuthForm>
         )}
       </section>
+      <LogOut />
     </main>
   );
 }

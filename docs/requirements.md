@@ -68,7 +68,7 @@ Source: spec issue #48 user stories; status from [M3.md section 30](milestones/M
 |---|---|---|---|
 | M3-US1 | An owner uploads a file to a project as a deliverable. | met | `e2e/files.spec.ts` |
 | M3-US2 | A client uploads a file to a project. | met | `e2e/files.spec.ts` |
-| M3-US3 | A member sees a project's files with name, size, uploader, time and kind. | met | `e2e/files.spec.ts` |
+| M3-US3 | A member sees a project's files with name, size, uploader, time and kind. | met | `e2e/files.spec.ts`; `e2e/file-uploader.spec.ts` (who and when, added by #264) |
 | M3-US4 | A member downloads any file in their workspace's projects. | met | `e2e/files.spec.ts` (same bytes both ways) |
 | M3-US5 | A download always saves as a file with its original name, never opening in the browser. | met | `e2e/files.spec.ts` headers; `e2e/hostile-names.spec.ts` (16 cases) |
 | M3-US6 | A client marks a deliverable "approved" or "changes requested" with an optional comment. | met | `e2e/approvals.spec.ts`; `supabase/tests/database/150_approvals.test.sql` |

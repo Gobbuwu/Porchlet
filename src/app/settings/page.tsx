@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { decodePending, enrolCookieName } from "@/lib/auth/mfa-enrol";
 import { pageAnswers } from "@/lib/form-answer";
@@ -57,6 +58,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
       <p>
         <Link href="/w">Back to workspaces</Link>
       </p>
+      <LogOut />
 
       <section aria-labelledby="two-factor">
         <h2 id="two-factor">Two-factor sign-in</h2>
