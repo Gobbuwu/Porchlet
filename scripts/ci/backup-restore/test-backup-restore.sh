@@ -36,7 +36,7 @@ sql() { psql "$DB_URL" -X -q -tA -v ON_ERROR_STOP=1 -c "$1"; }
 [ "$(sql 'select count(*) from auth.users')" = 0 ] ||
   { echo "FAIL this test empties the stack and there are accounts on it; run it on a fresh one (npx supabase db reset)"; exit 1; }
 
-email=backup-restore@example.test
+email="backup-restore@example.test"
 password="correct horse battery 268"
 ws=00000000-0000-4000-a000-000000268002
 proj=00000000-0000-4000-a000-000000268003
@@ -59,6 +59,7 @@ empty_stack() {
          on conflict (id) do update set key_hash = excluded.key_hash;
        delete from auth.users;"
 }
+# shellcheck disable=SC2329 # the trap below runs it
 cleanup() {
   empty_stack || true
   if [ -n "$key_hash" ]; then sql "update private.rate_limit_key set key_hash = decode('$key_hash', 'hex')" || true
@@ -120,7 +121,7 @@ check "backup.sh exits 0" "$([ "$rc" = 0 ] && echo true)" "exit $rc: $out"
 check "only the owner can read the backup" "$([ "$(stat -c %a "$dir" 2>/dev/null)" = 700 ] && echo true)"
 check "the backup prints no secret" "$(grep -qF -e "$SUPABASE_SECRET_KEY" -e JBSWY3DPEHPK3PXP <<<"$out" || echo true)"
 check "the backup holds no session, invitation email or IP counter table" \
-  "$(find "$dir" 2>/dev/null | grep -qE 'sessions|refresh_tokens|one_time_tokens|rate_limit_hits' || echo true)"
+  "$(grep -qE 'sessions|refresh_tokens|one_time_tokens|rate_limit_hits' <<<"$(find "$dir" 2>/dev/null)" || echo true)"
 "$backup" "$dir" >/dev/null 2>&1 && rc=0 || rc=$?
 check "backup.sh refuses a folder that exists" "$([ "$rc" != 0 ] && echo true)"
 check "a backup changes nothing" "$(snapshot | cmp -s - "$tmp/before" && [ "$(objects)" = 2 ] && echo true)"
@@ -135,7 +136,7 @@ snapshot >"$tmp/empty"
 untouched() { snapshot | cmp -s - "$tmp/empty" && [ "$(objects)" = 0 ]; }
 
 # A damaged or mismatched backup is refused before anything is written.
-cp -r "$dir" "$tmp/damaged"
+cp -R "$dir" "$tmp/damaged"
 damaged=$(grep -rlF 'PDF-1.4 backup test a' "$tmp/damaged" | head -1)
 [ -n "$damaged" ] && printf 'x' >>"$damaged"
 "$restore" "$tmp/damaged" >/dev/null 2>&1 && rc=0 || rc=$?
