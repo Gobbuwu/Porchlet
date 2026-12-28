@@ -39,7 +39,8 @@ begin
   if not found then
     raise exception 'not_allowed' using errcode = '42501';
   end if;
-  if p_name is distinct from v_name then
+  -- A page shows a run of spaces, or a no-break space, as one space, and the owner types what they see.
+  if regexp_replace(p_name, '[ \u00A0]+', ' ', 'g') is distinct from regexp_replace(v_name, '[ \u00A0]+', ' ', 'g') then
     raise exception 'workspace_name_mismatch' using errcode = 'P0001';
   end if;
   if exists (select 1 from public.files f where f.workspace_id = p_workspace_id) then -- nolock: under the workspace row lock, which every add_file for this workspace takes; only add_file adds rows
