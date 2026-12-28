@@ -59,7 +59,7 @@ empty_stack() {
          on conflict (id) do update set key_hash = excluded.key_hash;
        delete from auth.users;"
 }
-# shellcheck disable=SC2329 # the trap below runs it
+# shellcheck disable=SC2317,SC2329 # the trap below runs it
 cleanup() {
   empty_stack || true
   if [ -n "$key_hash" ]; then sql "update private.rate_limit_key set key_hash = decode('$key_hash', 'hex')" || true
