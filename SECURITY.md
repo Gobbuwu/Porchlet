@@ -29,6 +29,6 @@ Out of scope:
 
 ## Good-faith research
 
-*Pending legal review: the wording of this section has not yet been reviewed by a lawyer.*
+*No lawyer has reviewed the wording of this section.*
 
 We will not take legal action against, or ask anyone to take action against, research that follows this policy: you test only against your own instance or a throwaway project (never other people's data), you stop when you reach personal data and report what you found, you do not degrade the service for others, and you give us the disclosure time above. This is the intent of the maintainers; it does not bind your host, your provider or anyone else.
