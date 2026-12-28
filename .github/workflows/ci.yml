@@ -246,10 +246,10 @@ jobs:
     permissions:
       contents: read
     env:
-      # Official Playwright image for @playwright/test 1.65.1 (Ubuntu 24.04, Node 26), pinned by
+      # Official Playwright image for @playwright/test 1.66.1 (Ubuntu 24.04, Node 26), pinned by
       # its multi-arch index digest. Bump it together with @playwright/test (ADR 0012);
       # scripts/ci/in-playwright-image.sh fails if the two versions differ.
-      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
+      PLAYWRIGHT_IMAGE: mcr.microsoft.com/playwright:v1.66.1-noble@sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199
     strategy:
       fail-fast: false
       matrix:
@@ -436,12 +436,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
-      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           category: /language:${{ matrix.language }}
 
