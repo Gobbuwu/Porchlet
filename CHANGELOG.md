@@ -23,6 +23,7 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 
 ### Known gaps
 
-- The legal documents in `docs/legal/` (privacy policy template, data inventory) have not yet been reviewed by a lawyer.
+- No lawyer has reviewed the legal documents in `docs/legal/` or the good-faith section of `SECURITY.md`, and none is required while Porchlet is free and non-commercial (ADR 0064).
+- The third-party notices list the LGPL-licensed sharp packages without the licence text (#257).
 - When Supabase is unreachable (a paused project), a sign-in or other form shows a generic error instead of the service-unavailable page; `GET /api/health` answers 503 (ADR 0058).
 - See `docs/milestones/M6.md` for what was checked on Vercel and Netlify and by SiegeKit, and what was not.
