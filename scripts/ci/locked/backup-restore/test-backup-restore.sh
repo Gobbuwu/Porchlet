@@ -113,6 +113,9 @@ signs_in() {
     "$SUPABASE_URL/auth/v1/token?grant_type=password" | jq -e .access_token >/dev/null
 }
 objects() { sql "select count(*) from storage.objects where bucket_id = 'deliverables'"; }
+# Signed in while the backup runs, so a session has a chance to leak into it.
+signs_in || { echo "FAIL the account can't sign in before the backup"; exit 1; }
+session=$(sql 'select id from auth.sessions')
 snapshot >"$tmp/before"
 
 # Backup.
@@ -120,8 +123,10 @@ out=$("$backup" "$dir" 2>&1) && rc=0 || rc=$?
 check "backup.sh exits 0" "$([ "$rc" = 0 ] && echo true)" "exit $rc: $out"
 check "only the owner can read the backup" "$([ "$(stat -c %a "$dir" 2>/dev/null)" = 700 ] && echo true)"
 check "the backup prints no secret" "$(grep -qF -e "$SUPABASE_SECRET_KEY" -e JBSWY3DPEHPK3PXP <<<"$out" || echo true)"
-check "the backup holds no session, invitation email or IP counter table" \
+check "the backup holds no session, one-time token or IP counter table" \
   "$(grep -qE 'sessions|refresh_tokens|one_time_tokens|rate_limit_hits' <<<"$(find "$dir" 2>/dev/null)" || echo true)"
+check "the backup holds nothing of the open session, in any file" \
+  "$([ -n "$session" ] && [ -d "$dir" ] && ! grep -rqF -e "$session" -e refresh_token "$dir" && echo true)"
 "$backup" "$dir" >/dev/null 2>&1 && rc=0 || rc=$?
 check "backup.sh refuses a folder that exists" "$([ "$rc" != 0 ] && echo true)"
 check "a backup changes nothing" "$(snapshot | cmp -s - "$tmp/before" && [ "$(objects)" = 2 ] && echo true)"
