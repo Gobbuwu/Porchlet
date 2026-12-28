@@ -20,6 +20,40 @@ Use this when a user has lost every device that holds their authenticator codes 
 
 The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it on the local stack in CI.
 
+## Change a setting after Claim
+
+The setup wizard answers 404 once Claim has run ([ADR 0056](adr/0056-setup-wizard.md)), so Configure can't be run again. Change the value in the Supabase dashboard's Authentication settings instead (site URL, redirect URLs, SMTP server, email limit, templates), and keep the values in [settings.md](settings.md) for everything you don't mean to change. If you change `SITE_URL` on your host, change Auth's site URL and redirect URL to match (`<SITE_URL>` and `<SITE_URL>/**`), then redeploy.
+
+## Replace the rate-limit key
+
+Use this when `RATE_LIMIT_KEY` is lost or may have leaked, after Claim. The database holds only the key's SHA-256. From step 2 until the redeploy in step 3 is live, sign-in, sign-up and the other limited forms refuse every attempt; people already signed in are not signed out.
+
+1. Make a new key and its hash on your computer, and save the key in your password manager:
+
+   ```sh
+   key=$(openssl rand -base64 48 | tr -d '\n'); printf '%s\n' "$key"
+   printf '%s' "$key" | openssl dgst -sha256
+   ```
+
+2. In the Supabase dashboard's SQL editor, or with `psql` as `postgres`, store the hash (64 hex characters; never paste the key itself). It must report one row updated:
+
+   ```sql
+   update private.rate_limit_key set key_hash = decode('<the 64 hex characters>', 'hex');
+   ```
+
+3. Set `RATE_LIMIT_KEY` to the new key on your host and redeploy, then check that you can sign in.
+
+## If a secret leaks or an account is taken over
+
+Find and close the leak first, or the new secret leaks the same way. Then, for what leaked:
+
+- **The Supabase secret key** (`SUPABASE_SECRET_KEY`; it bypasses Row Level Security): create a new secret key in the dashboard, set it on your host, redeploy, check that an invitation and a file download work, then delete the old key. If someone is using the old key now, delete it first and accept the outage. Steps and warnings: [Supabase, Rotate a leaked or compromised API key](https://supabase.com/docs/guides/security/rotate-leaked-api-keys).
+- **The rate-limit key**: "Replace the rate-limit key" above.
+- **The SMTP password**: replace it at your provider, then in the dashboard ("Change a setting after Claim").
+- **A user's account or device**: end that user's sessions, as `postgres`, with `delete from auth.sessions where user_id = '<uuid>';`. For everyone at once: `delete from auth.sessions;`. An access token already issued stays valid until it expires, up to 1 hour. Then have the user set a new password through "Forgot your password?", and if their authenticator was taken, follow "Turn off a user's two-factor sign-in".
+
+Write down what happened and when, and keep the host's and Supabase's logs before they expire. If personal data may have been exposed, data-protection law can set a short deadline for telling people and the regulator; that is the operator's duty ([privacy policy template](legal/privacy-policy-template.md)). A weakness in Porchlet itself goes to the private channel in [SECURITY.md](../SECURITY.md).
+
 ## Find and remove stored objects that no file row points to
 
 Use this now and then (say, after an outage during uploads) to see whether bytes are left in the private `deliverables` bucket that nobody can read ([ADR 0057](adr/0057-orphan-objects-script.md), [ADR 0036](adr/0036-server-only-storage.md) invariant I4). Such an object can arise only when a store lands more than 15 minutes after the app wrote its `files` row, and the row was cleaned up in between. It costs storage and counts against no quota.
@@ -47,7 +81,7 @@ Supabase pauses a free-plan project after a period of inactivity (check the curr
 
 - **Restore a paused project** in the Supabase dashboard (Restore project). The app needs no change and no restart.
 - **Watch it** with any uptime monitor that can poll a URL: `GET https://<your site>/api/health` answers `200` with exactly `{"status":"ok"}` when the app reaches Supabase, and `503` with exactly `{"status":"unavailable"}` when it doesn't. The URL needs no login, sets no cookie, is never cached, and returns nothing else. Porchlet doesn't rate limit it (your host's limits apply).
-- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. What Supabase answers for a paused project is not yet recorded (spec #147 V4): until it is, treat a monitor alert as "unreachable or paused" and check the dashboard.
+- **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. A paused hosted project's host name stops resolving, so every call is a network error (measured, [M6.md](milestones/M6.md), #206): the health URL answers `503`, pages that need the database show the message above, `/` and `/login` still open, and signing in says "Something went wrong. Try again.". An alert can't tell a pause from an outage, so check the dashboard.
 - Keep-alive pings to stop the pause are out of scope.
 
 ## Design scale
