@@ -196,16 +196,16 @@
       "id": "constraint-workspaces-name-length",
       "control": "constraint-workspaces-name-length",
       "kind": "constraint",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "check (char_length(name) between 1 and 80)",
+      "file": "supabase/migrations/20261202000000_text_rule_on_names.sql",
+      "plant": "check (private.valid_text(name, 1, 80, false))",
       "with": "check (true)"
     },
     {
       "id": "constraint-projects-name-length",
       "control": "constraint-projects-name-length",
       "kind": "constraint",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "check (char_length(name) between 1 and 120)",
+      "file": "supabase/migrations/20261202000000_text_rule_on_names.sql",
+      "plant": "check (private.valid_text(name, 1, 120, false))",
       "with": "check (true)"
     },
     {
