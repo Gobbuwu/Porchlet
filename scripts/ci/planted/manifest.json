@@ -4,7 +4,7 @@
       "id": "raise-create-invitation-invitation-pending",
       "control": "raise-create-invitation-invitation-pending",
       "kind": "raise",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'invitation_pending' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -12,7 +12,7 @@
       "id": "raise-create-invitation-workspace-invitation-limit",
       "control": "raise-create-invitation-workspace-invitation-limit",
       "kind": "raise",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'workspace_invitation_limit' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -20,7 +20,7 @@
       "id": "raise-create-invitation-hourly-invitation-limit",
       "control": "raise-create-invitation-hourly-invitation-limit",
       "kind": "raise",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'hourly_invitation_limit' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -28,7 +28,7 @@
       "id": "raise-create-invitation-invalid-email",
       "control": "raise-create-invitation-invalid-email",
       "kind": "raise",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'invalid_email' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -36,15 +36,15 @@
       "id": "raise-create-invitation-already-member",
       "control": "raise-create-invitation-already-member",
       "kind": "raise",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
-      "plant": "raise exception 'already_member' using errcode = 'P0001';",
-      "with": "null;"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "        where m.workspace_id = p_workspace_id and lower(u.email) = v_email) then\n    raise exception 'already_member' using errcode = 'P0001';",
+      "with": "        where m.workspace_id = p_workspace_id and lower(u.email) = v_email) then\n    null;"
     },
     {
       "id": "raise-accept-invitation-invitation-used",
       "control": "raise-accept-invitation-invitation-used",
       "kind": "raise",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'invitation_used' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -52,7 +52,7 @@
       "id": "raise-accept-invitation-invitation-expired",
       "control": "raise-accept-invitation-invitation-expired",
       "kind": "raise",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'invitation_expired' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -60,7 +60,7 @@
       "id": "raise-accept-invitation-invitation-wrong-account",
       "control": "raise-accept-invitation-invitation-wrong-account",
       "kind": "raise",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'invitation_wrong_account' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -68,7 +68,7 @@
       "id": "raise-accept-invitation-email-not-confirmed",
       "control": "raise-accept-invitation-email-not-confirmed",
       "kind": "raise",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'email_not_confirmed' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -76,15 +76,15 @@
       "id": "raise-add-file-project-archived",
       "control": "raise-add-file-project-archived",
       "kind": "raise",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
-      "plant": "raise exception 'project_archived' using errcode = 'P0001';",
-      "with": "null;"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "  if v_status is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    raise exception 'project_archived' using errcode = 'P0001';",
+      "with": "  if v_status is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    null;"
     },
     {
       "id": "raise-add-file-type-not-allowed",
       "control": "raise-add-file-type-not-allowed",
       "kind": "raise",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'type_not_allowed' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -92,7 +92,7 @@
       "id": "raise-add-file-file-too-large",
       "control": "raise-add-file-file-too-large",
       "kind": "raise",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'file_too_large' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -100,7 +100,7 @@
       "id": "raise-add-file-quota-exceeded",
       "control": "raise-add-file-quota-exceeded",
       "kind": "raise",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'quota_exceeded' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -108,7 +108,7 @@
       "id": "raise-add-file-upload-rate-limited",
       "control": "raise-add-file-upload-rate-limited",
       "kind": "raise",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'upload_rate_limited' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -116,7 +116,7 @@
       "id": "raise-finish-upload-upload-not-storing",
       "control": "raise-finish-upload-upload-not-storing",
       "kind": "raise",
-      "file": "supabase/migrations/20261202010000_files.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'upload_not_storing' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -124,7 +124,7 @@
       "id": "raise-finish-upload-upload-incomplete",
       "control": "raise-finish-upload-upload-incomplete",
       "kind": "raise",
-      "file": "supabase/migrations/20261202010000_files.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'upload_incomplete' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -132,7 +132,7 @@
       "id": "raise-start-delete-upload-in-progress",
       "control": "raise-start-delete-upload-in-progress",
       "kind": "raise",
-      "file": "supabase/migrations/20261202030000_file_deletes.sql",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
       "plant": "raise exception 'upload_in_progress' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -140,7 +140,7 @@
       "id": "raise-finish-delete-delete-incomplete",
       "control": "raise-finish-delete-delete-incomplete",
       "kind": "raise",
-      "file": "supabase/migrations/20261202030000_file_deletes.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "raise exception 'delete_incomplete' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -148,8 +148,8 @@
       "id": "raise-start-delete-owner-or-uploader",
       "control": "raise-start-delete-owner-or-uploader",
       "kind": "raise",
-      "file": "supabase/migrations/20261202030000_file_deletes.sql",
-      "plant": "(v_role <> 'owner' and v_file.uploaded_by <> v_uid)",
+      "file": "supabase/migrations/20261206200000_delete_account.sql",
+      "plant": "(v_role <> 'owner' and v_file.uploaded_by is distinct from v_uid)",
       "with": "false"
     },
     {
@@ -196,16 +196,16 @@
       "id": "constraint-workspaces-name-length",
       "control": "constraint-workspaces-name-length",
       "kind": "constraint",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "check (char_length(name) between 1 and 80)",
+      "file": "supabase/migrations/20261202000000_text_rule_on_names.sql",
+      "plant": "check (private.valid_text(name, 1, 80, false))",
       "with": "check (true)"
     },
     {
       "id": "constraint-projects-name-length",
       "control": "constraint-projects-name-length",
       "kind": "constraint",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "check (char_length(name) between 1 and 120)",
+      "file": "supabase/migrations/20261202000000_text_rule_on_names.sql",
+      "plant": "check (private.valid_text(name, 1, 120, false))",
       "with": "check (true)"
     },
     {
@@ -236,15 +236,15 @@
       "id": "policy-workspaces-update-owner-using",
       "control": "policy-workspaces-update-owner-using",
       "kind": "policy",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "for update to authenticated\n  using (id in (select private.owner_workspace_ids()))\n  with check (id in (select private.owner_workspace_ids()));\n\ncreate policy workspace_members_select_member",
-      "with": "for update to authenticated\n  using (true)\n  with check (id in (select private.owner_workspace_ids()));\n\ncreate policy workspace_members_select_member"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "workspaces_update_owner on public.workspaces\n  using (id in (select private.owner_workspace_ids()) and (select private.aal2()))",
+      "with": "workspaces_update_owner on public.workspaces\n  using (true)"
     },
     {
       "id": "policy-workspace-members-delete-not-self",
       "control": "policy-workspace-members-delete-not-self",
       "kind": "policy",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "and user_id <> (select auth.uid())",
       "with": ""
     },
@@ -252,17 +252,17 @@
       "id": "policy-projects-insert-owner",
       "control": "policy-projects-insert-owner",
       "kind": "policy",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "create policy projects_insert_owner on public.projects\n  for insert to authenticated\n  with check (workspace_id in (select private.owner_workspace_ids()))",
-      "with": "create policy projects_insert_owner on public.projects\n  for insert to authenticated\n  with check (true)"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "projects_insert_owner on public.projects\n  with check (workspace_id in (select private.owner_workspace_ids()) and (select private.aal2()))",
+      "with": "projects_insert_owner on public.projects\n  with check (true)"
     },
     {
       "id": "policy-projects-delete-owner",
       "control": "policy-projects-delete-owner",
       "kind": "policy",
-      "file": "supabase/migrations/20261125010000_workspaces.sql",
-      "plant": "create policy projects_delete_owner on public.projects\n  for delete to authenticated\n  using (workspace_id in (select private.owner_workspace_ids()))",
-      "with": "create policy projects_delete_owner on public.projects\n  for delete to authenticated\n  using (true)"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "projects_delete_owner on public.projects\n  using (workspace_id in (select private.owner_workspace_ids()) and (select private.aal2()))",
+      "with": "projects_delete_owner on public.projects\n  using (true)"
     },
     {
       "id": "policy-projects-select-member",
@@ -292,15 +292,15 @@
       "id": "lock-add-file-workspace",
       "control": "lock-add-file-workspace",
       "kind": "lock",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
-      "plant": "perform 1 from public.workspaces w where w.id = v_workspace_id for no key update;",
-      "with": "perform 1;"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "   where p.id = p_project_id and m.user_id = v_uid;\n  if v_workspace_id is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  v_role := private.member_role_locked(v_workspace_id);\n  if v_role is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_role = 'owner' and not private.aal2() then\n    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  perform 1 from public.workspaces w where w.id = v_workspace_id for no key update;",
+      "with": "   where p.id = p_project_id and m.user_id = v_uid;\n  if v_workspace_id is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  v_role := private.member_role_locked(v_workspace_id);\n  if v_role is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_role = 'owner' and not private.aal2() then\n    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  perform 1;"
     },
     {
       "id": "lock-add-file-account-uploads",
       "control": "lock-add-file-account-uploads",
       "kind": "lock",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "perform pg_advisory_xact_lock(hashtextextended('porchlet.file_uploads:' || v_uid::text, 0));",
       "with": "perform 1;"
     },
@@ -308,15 +308,15 @@
       "id": "lock-add-file-project",
       "control": "lock-add-file-project",
       "kind": "lock",
-      "file": "supabase/migrations/20261202020000_upload_limits.sql",
-      "plant": "and p.workspace_id = v_workspace_id\n     for share;",
-      "with": "and p.workspace_id = v_workspace_id;"
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "   where p.id = p_project_id and p.workspace_id = v_workspace_id\n     for share;",
+      "with": "   where p.id = p_project_id and p.workspace_id = v_workspace_id;"
     },
     {
       "id": "lock-create-invitation-workspace",
       "control": "lock-create-invitation-workspace",
       "kind": "lock",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "perform 1 from public.workspaces w where w.id = p_workspace_id for no key update;",
       "with": "perform 1;"
     },
@@ -324,9 +324,217 @@
       "id": "lock-create-invitation-account-sends",
       "control": "lock-create-invitation-account-sends",
       "kind": "lock",
-      "file": "supabase/migrations/20261201230000_lock_checked_rows.sql",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
       "plant": "perform pg_advisory_xact_lock(hashtextextended('porchlet.invitation_sends:' || v_uid::text, 0));",
       "with": "perform 1;"
+    },
+    {
+      "id": "raise-aal2-claim",
+      "control": "raise-aal2-claim",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "coalesce((select auth.jwt()) ->> 'aal', '') = 'aal2'",
+      "with": "true"
+    },
+    {
+      "id": "raise-mfa-ok-verified-factor",
+      "control": "raise-mfa-ok-verified-factor",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "private.aal2() or not exists",
+      "with": "true or not exists"
+    },
+    {
+      "id": "policy-profiles-mfa-ok",
+      "control": "policy-profiles-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy profiles_mfa_ok on public.profiles\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy profiles_mfa_ok on public.profiles\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "policy-workspaces-mfa-ok",
+      "control": "policy-workspaces-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy workspaces_mfa_ok on public.workspaces\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy workspaces_mfa_ok on public.workspaces\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "policy-workspace-members-mfa-ok",
+      "control": "policy-workspace-members-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy workspace_members_mfa_ok on public.workspace_members\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy workspace_members_mfa_ok on public.workspace_members\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "policy-invitations-mfa-ok",
+      "control": "policy-invitations-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy invitations_mfa_ok on public.invitations\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy invitations_mfa_ok on public.invitations\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "policy-projects-mfa-ok",
+      "control": "policy-projects-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy projects_mfa_ok on public.projects\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy projects_mfa_ok on public.projects\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "policy-files-mfa-ok",
+      "control": "policy-files-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy files_mfa_ok on public.files\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy files_mfa_ok on public.files\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "policy-approvals-mfa-ok",
+      "control": "policy-approvals-mfa-ok",
+      "kind": "policy",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "create policy approvals_mfa_ok on public.approvals\n  as restrictive for all to authenticated using ((select private.mfa_ok()))",
+      "with": "create policy approvals_mfa_ok on public.approvals\n  as restrictive for all to authenticated using (true)"
+    },
+    {
+      "id": "raise-set-approval-mfa-required",
+      "control": "raise-set-approval-mfa-required",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "  v_status text;\n  v_file record;\nbegin\n  if not private.mfa_ok() then\n    raise exception 'mfa_required' using errcode = 'P0001';",
+      "with": "  v_status text;\n  v_file record;\nbegin\n  if not private.mfa_ok() then\n    null;"
+    },
+    {
+      "id": "raise-delete-account-mfa-required",
+      "control": "raise-delete-account-mfa-required",
+      "kind": "raise",
+      "file": "supabase/migrations/20261208000000_personal_data_retention.sql",
+      "plant": "raise exception 'mfa_required' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-set-approval-invalid-decision",
+      "control": "raise-set-approval-invalid-decision",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "raise exception 'invalid_decision' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-set-approval-project-archived",
+      "control": "raise-set-approval-project-archived",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "  if v_status is null or not found then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    raise exception 'project_archived' using errcode = 'P0001';",
+      "with": "  if v_status is null or not found then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    null;"
+    },
+    {
+      "id": "raise-set-approval-not-a-deliverable",
+      "control": "raise-set-approval-not-a-deliverable",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "raise exception 'not_a_deliverable' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-set-approval-file-not-stored",
+      "control": "raise-set-approval-file-not-stored",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "raise exception 'file_not_stored' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-set-approval-client-only",
+      "control": "raise-set-approval-client-only",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "plant": "v_role is distinct from 'client'",
+      "with": "v_role is null"
+    },
+    {
+      "id": "raise-resend-invitation-invitation-used",
+      "control": "raise-resend-invitation-invitation-used",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206110000_resend_invitation.sql",
+      "plant": "raise exception 'invitation_used' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-resend-invitation-hourly-invitation-limit",
+      "control": "raise-resend-invitation-hourly-invitation-limit",
+      "kind": "raise",
+      "file": "supabase/migrations/20261206110000_resend_invitation.sql",
+      "plant": "raise exception 'hourly_invitation_limit' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-delete-account-is-instance-admin",
+      "control": "raise-delete-account-is-instance-admin",
+      "kind": "raise",
+      "file": "supabase/migrations/20261208000000_personal_data_retention.sql",
+      "plant": "raise exception 'is_instance_admin' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-delete-account-owns-workspace",
+      "control": "raise-delete-account-owns-workspace",
+      "kind": "raise",
+      "file": "supabase/migrations/20261208000000_personal_data_retention.sql",
+      "plant": "raise exception 'owns_workspace' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-setup-claim-admin-setup-incomplete",
+      "control": "raise-setup-claim-admin-setup-incomplete",
+      "kind": "raise",
+      "file": "supabase/migrations/20261207000000_setup_wizard.sql",
+      "plant": "raise exception 'setup-incomplete' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-setup-claim-admin-account-ambiguous",
+      "control": "raise-setup-claim-admin-account-ambiguous",
+      "kind": "raise",
+      "file": "supabase/migrations/20261207000000_setup_wizard.sql",
+      "plant": "raise exception 'account-ambiguous' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-setup-claim-admin-account-not-confirmed",
+      "control": "raise-setup-claim-admin-account-not-confirmed",
+      "kind": "raise",
+      "file": "supabase/migrations/20261207000000_setup_wizard.sql",
+      "plant": "raise exception 'account-not-confirmed' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "lock-setup-claim-admin-second-claim",
+      "control": "lock-setup-claim-admin-second-claim",
+      "kind": "lock",
+      "file": "supabase/migrations/20261207000000_setup_wizard.sql",
+      "plant": "     order by u.id for update);\n  select i.setup_completed_at into v_done from private.instance i for update;\n  if not found or v_done is not null then\n    raise exception 'setup-locked'",
+      "with": "     order by u.id for update);\n  select i.setup_completed_at into v_done from private.instance i for update;\n  if false then\n    raise exception 'setup-locked'"
+    },
+    {
+      "id": "raise-setup-store-key-hash-setup-locked",
+      "control": "raise-setup-store-key-hash-setup-locked",
+      "kind": "raise",
+      "file": "supabase/migrations/20261207000000_setup_wizard.sql",
+      "plant": "begin\n  select i.setup_completed_at into v_done from private.instance i for update;\n  if not found or v_done is not null then\n    raise exception 'setup-locked' using errcode = 'P0001';",
+      "with": "begin\n  select i.setup_completed_at into v_done from private.instance i for update;\n  if not found or v_done is not null then\n    null;"
+    },
+    {
+      "id": "raise-setup-store-key-hash-invalid-key-hash",
+      "control": "raise-setup-store-key-hash-invalid-key-hash",
+      "kind": "raise",
+      "file": "supabase/migrations/20261207000000_setup_wizard.sql",
+      "plant": "raise exception 'invalid-key-hash' using errcode = 'P0001';",
+      "with": "null;"
     }
   ]
 }

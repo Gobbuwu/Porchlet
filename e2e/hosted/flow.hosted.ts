@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
+import { anyButton, pressAndConfirm } from "../support/confirm";
 import { download, fileItem, openProject, upload } from "../support/files";
 import { HAS_ACCOUNT, memberItems, openInvitations } from "../support/invites";
 import { alertIn, fillLogin, isAuthCookie } from "../support/users";
@@ -223,7 +224,7 @@ test("[M2-US4, M2-US5, M2-US7, M4-US8] invite by copied link, send again, withdr
   await expectNotice(admin.page, HAS_ACCOUNT);
   const second = await inviteLinkPath(admin.page, first);
   await refusedInvite(outsider, first, /^This invite link is not valid/);
-  await openInvitations(admin.page).filter({ hasText: outsider.email }).getByRole("button", { name: "Withdraw invitation" }).click();
+  await pressAndConfirm(openInvitations(admin.page).filter({ hasText: outsider.email }), "Withdraw invitation");
   await expectNotice(admin.page, "Invitation withdrawn.");
   await refusedInvite(outsider, second, /^This invite link is not valid/);
 
@@ -243,7 +244,7 @@ test("[M2-US8] the owner sees members' emails; the client sees names only and no
   await expect(client.page.getByRole("list", { name: "Members" })).not.toContainText("@");
   await expect(projectItem(client.page, RENAMED)).toBeVisible();
   for (const button of ["Rename", "Archive", "Create project", "Remove from workspace"]) {
-    await expect(client.page.getByRole("button", { name: button })).toHaveCount(0);
+    await expect(anyButton(client.page.getByRole("main"), button)).toHaveCount(0);
   }
 });
 
@@ -304,7 +305,7 @@ test("[M3-US6, M3-US7, M3-US8, M3-US17] the client approves, then asks for chang
   await client.page.goto(projectPath);
   // Only the owner's deliverable can be decided, and only the client's own file deleted.
   await expect(fileItem(client.page, NOTES.name).getByRole("button", { name: "Approve" })).toHaveCount(0);
-  await expect(fileItem(client.page, BRIEF.name).getByRole("button", { name: "Delete" })).toHaveCount(0);
+  await expect(anyButton(fileItem(client.page, BRIEF.name), "Delete")).toHaveCount(0);
   await fileItem(client.page, BRIEF.name).getByRole("button", { name: "Approve" }).click();
   await expectNotice(client.page, "Decision saved.");
   await client.page.goto(projectPath);
@@ -362,10 +363,10 @@ test("[M3-US19] an archived project keeps its files readable and takes no new on
 
 test("[M3-US9, M3-US10] the client deletes their own file; the owner deletes any file", async () => {
   await client.page.goto(projectPath);
-  await fileItem(client.page, NOTES.name).getByRole("button", { name: "Delete" }).click();
+  await pressAndConfirm(fileItem(client.page, NOTES.name), "Delete");
   await expect(fileItem(client.page, NOTES.name)).toHaveCount(0);
   await admin.page.goto(projectPath);
-  await fileItem(admin.page, "no-js.txt").getByRole("button", { name: "Delete" }).click();
+  await pressAndConfirm(fileItem(admin.page, "no-js.txt"), "Delete");
   await expect(fileItem(admin.page, "no-js.txt")).toHaveCount(0);
 });
 
@@ -406,20 +407,20 @@ test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes t
   await expect(fileItem(admin.page, BRIEF.name).getByRole("list", { name: "Decisions" })).toContainText(
     "a former member: Approved",
   );
-  await fileItem(admin.page, LEFT_BEHIND).getByRole("button", { name: "Delete" }).click();
+  await pressAndConfirm(fileItem(admin.page, LEFT_BEHIND), "Delete");
   await expect(fileItem(admin.page, LEFT_BEHIND)).toHaveCount(0);
 });
 
 test("[M2-US6, M3-US18] a client leaves; invited again and removed by the owner, loses access at once", async () => {
   await client.page.goto(workspacePath());
-  await client.page.getByRole("button", { name: "Leave workspace" }).click();
+  await pressAndConfirm(client.page.getByRole("main"), "Leave workspace");
   await expect(client.page).toHaveURL(/\/w\?notice=left-workspace$/);
   await expectNotFound(client.page, workspacePath());
 
   await join(client, await invite(client.email));
   expect((await client.page.request.get(briefHref)).status()).toBe(200);
   await admin.page.goto(workspacePath());
-  await memberItems(admin.page).filter({ hasText: client.email }).getByRole("button", { name: "Remove from workspace" }).click();
+  await pressAndConfirm(memberItems(admin.page).filter({ hasText: client.email }), "Remove from workspace");
   await expectNotice(admin.page, "Member removed.");
   await expectNotFound(client.page, workspacePath());
   expect((await client.page.request.get(briefHref)).status()).toBe(404);
@@ -428,7 +429,7 @@ test("[M2-US6, M3-US18] a client leaves; invited again and removed by the owner,
 // The workspace itself stays: the app has no way to delete one; hosted-check-cleanup.sql does.
 test("[M4-US3] clean up: delete the last file and turn the owner's two-factor off", async () => {
   await admin.page.goto(projectPath);
-  await fileItem(admin.page, BRIEF.name).getByRole("button", { name: "Delete" }).click();
+  await pressAndConfirm(fileItem(admin.page, BRIEF.name), "Delete");
   await expect(fileItem(admin.page, BRIEF.name)).toHaveCount(0);
   await removeAuthenticator(admin.page, "Hosted check", factor!);
   await expectNotice(admin.page, "Authenticator removed.");

@@ -102,12 +102,14 @@ test("the 101st wrong code of a day is refused as too many attempts, also with t
   // Next.js does not run URL-encoded action posts. A status of 400 or more would mean the post
   // itself was refused, not the code (a form answer is a redirect or a page).
   const html = await (await page.request.get(page.url())).text();
-  const main = html.slice(html.indexOf("<main"), html.indexOf("</main>"));
+  // Only the form with the code field: another form on the page (Log out) has its own action field.
+  const field = html.indexOf('name="code"');
+  const form = html.slice(html.lastIndexOf("<form", field), html.indexOf("</form>", field));
   const attr = (tag: string, name: string) =>
     [...tag.matchAll(/\s([^\s=]+)="([^"]*)"/g)].find((m) => m[1] === name)?.[2];
   const unescape = (v: string) =>
     v.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
-  const hidden = [...main.matchAll(/<input\b[^>]*>/g)]
+  const hidden = [...form.matchAll(/<input\b[^>]*>/g)]
     .map((m) => m[0])
     .filter((tag) => attr(tag, "type") === "hidden" && attr(tag, "name"))
     .map((tag) => [unescape(attr(tag, "name")!), unescape(attr(tag, "value") ?? "")] as const);

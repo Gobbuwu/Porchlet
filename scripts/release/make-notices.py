@@ -18,7 +18,9 @@ Where the texts come from (--texts):
                 against the SBOM hash (which npm copies from the lockfile's `integrity`), read the files
                 from it. Complete for every platform and fixed by the lockfile, but needs the network.
 A package that ships no licence file gets "licence text not found in package" (measured 2026-12-09 with
-`fetch`: 20 of 66, among them the libvips and Next.js SWC binaries); the count goes to stderr.
+`fetch`: 20 of 66, among them the libvips and Next.js SWC binaries) and its npm page; the count goes to
+stderr. For a GPL-family licence that is not enough (#257): the full text is kept in licence-texts/ and
+appended once, and a GPL-family licence without a stored text exits non-zero.
 A failed download or a hash mismatch exits non-zero.
 """
 import argparse
@@ -36,6 +38,8 @@ import urllib.parse
 
 NOT_FOUND = "licence text not found in package"
 TEXT_FILE = re.compile(r"^(licen[sc]e|copying|notice)([-._].*)?$", re.IGNORECASE)
+STORED_TEXTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "licence-texts")
+GPL_FAMILY = re.compile(r"[A-Za-z0-9.+-]*GPL[A-Za-z0-9.+-]*", re.IGNORECASE)
 MAX_TEXT = 200_000  # a licence file larger than this is not a licence text; keep the notices readable
 
 
@@ -114,6 +118,7 @@ def main(argv):
 
     missing = []
     blocks = []
+    stored = {}
     for c in components:
         if args.texts == "node-modules":
             files = texts_from_dir(os.path.join(args.node_modules, c["name"]))
@@ -123,13 +128,26 @@ def main(argv):
             files = []
         if not files:
             missing.append("%s@%s" % (c.get("name"), c.get("version")))
-        lines = ["=" * 78, "%s %s" % (c.get("name"), c.get("version")), "Licence: %s" % licence_label(c), "=" * 78, ""]
+        label = licence_label(c)
+        lines = ["=" * 78, "%s %s" % (c.get("name"), c.get("version")), "Licence: %s" % label]
+        for lic in sorted(set(GPL_FAMILY.findall(label))):
+            path = os.path.join(STORED_TEXTS, "%s.txt" % lic)
+            if not os.path.isfile(path):
+                raise SystemExit("make-notices: no text for %s (%s) in scripts/release/licence-texts" % (lic, c.get("name")))
+            with open(path, encoding="utf-8") as f:
+                stored[lic] = f.read()
+            lines.append("Licence text: %s, at the end of this file" % lic)
+        if not files:
+            lines.append("Project: https://www.npmjs.com/package/%s" % c.get("name"))
+        lines += ["=" * 78, ""]
         if files:
             for fn, text in files:
                 lines += ["--- %s ---" % fn, text.rstrip("\n"), ""]
         else:
             lines += [NOT_FOUND, ""]
         blocks.append("\n".join(lines))
+    for lic, text in sorted(stored.items()):
+        blocks.append("\n".join(["=" * 78, "Licence text: %s" % lic, "=" * 78, "", text.rstrip("\n"), ""]))
 
     header = ("Third-party notices for the production dependencies of Porchlet.\n"
               "%d components. Source of the list: the release's SBOM (npm sbom --omit dev).\n"

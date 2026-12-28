@@ -1,0 +1,46 @@
+# A nightly run nobody looks at proves nothing: "Planted cases" was red every night from at least
+# 2026-12-07 to 2026-12-28 before the audit saw it (issue #262). When a scheduled run fails, this
+# opens one issue, or comments on it while it is open. A cancelled one counts: a job past its time
+# limit may end that way. It checks out nothing and may write issues only.
+name: Planted cases alert
+
+on:
+  workflow_run:
+    workflows: ["Planted cases"]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: planted-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    name: Open or update the issue
+    if: >-
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      (contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion) ||
+      (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.conclusion == 'cancelled'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+          TITLE: "Nightly planted cases are red"
+        run: |
+          set -euo pipefail
+          body="The planted-case run on main ended with \`$CONCLUSION\`: $RUN_URL. A \`SURVIVED\` case is a control no test covers, or a plant in dead code."
+          number=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&creator=github-actions%5Bbot%5D&per_page=100" |
+            jq -r --arg t "$TITLE" '[.[] | select(.title == $t and (has("pull_request") | not)) | .number][0] // empty')
+          if [ -n "$number" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues/$number/comments" -f body="$body" --jq .html_url
+          else
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$TITLE" -f body="$body" --jq .html_url
+          fi
