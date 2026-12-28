@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { logOut } from "@/app/(auth)/actions";
+import { LogOut } from "@/components/log-out";
 import { AuthForm } from "@/components/auth-form";
 import { PageAnswer } from "@/components/page-answer";
 import { pageAnswers } from "@/lib/form-answer";
@@ -83,9 +83,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
       <p>
         <Link href="/settings">Settings</Link>
       </p>
-      <form action={logOut}>
-        <button type="submit">Log out</button>
-      </form>
+      <LogOut />
     </main>
   );
 }
