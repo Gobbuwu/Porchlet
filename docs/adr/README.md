@@ -66,5 +66,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0064](0064-no-lawyer-review-for-1-0.md) | No lawyer review is required while Porchlet is free and non-commercial | Accepted |
 | [0065](0065-repeat-mistakes-become-checks.md) | A mistake that could happen again becomes a check | Accepted |
 | [0066](0066-delete-workspace.md) | An owner deletes a workspace, files first | Accepted |
+| [0067](0067-service-role-default-privileges.md) | service_role gets nothing by default, checked by a catalog test | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
