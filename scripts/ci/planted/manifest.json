@@ -44,7 +44,7 @@
       "id": "raise-accept-invitation-invitation-used",
       "control": "raise-accept-invitation-invitation-used",
       "kind": "raise",
-      "file": "supabase/migrations/20261206200000_delete_account.sql",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
       "plant": "raise exception 'invitation_used' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -52,7 +52,7 @@
       "id": "raise-accept-invitation-invitation-expired",
       "control": "raise-accept-invitation-invitation-expired",
       "kind": "raise",
-      "file": "supabase/migrations/20261206200000_delete_account.sql",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
       "plant": "raise exception 'invitation_expired' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -60,7 +60,7 @@
       "id": "raise-accept-invitation-invitation-wrong-account",
       "control": "raise-accept-invitation-invitation-wrong-account",
       "kind": "raise",
-      "file": "supabase/migrations/20261206200000_delete_account.sql",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
       "plant": "raise exception 'invitation_wrong_account' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -68,7 +68,7 @@
       "id": "raise-accept-invitation-email-not-confirmed",
       "control": "raise-accept-invitation-email-not-confirmed",
       "kind": "raise",
-      "file": "supabase/migrations/20261206200000_delete_account.sql",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
       "plant": "raise exception 'email_not_confirmed' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -535,6 +535,38 @@
       "file": "supabase/migrations/20261207000000_setup_wizard.sql",
       "plant": "raise exception 'invalid-key-hash' using errcode = 'P0001';",
       "with": "null;"
+    },
+    {
+      "id": "raise-delete-workspace-aal2",
+      "control": "raise-delete-workspace-aal2",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
+      "plant": "  if not private.aal2() then\n    raise exception 'mfa_required' using errcode = 'P0001';",
+      "with": "  if not private.aal2() then\n    null;"
+    },
+    {
+      "id": "raise-delete-workspace-name-mismatch",
+      "control": "raise-delete-workspace-name-mismatch",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
+      "plant": "    raise exception 'workspace_name_mismatch' using errcode = 'P0001';",
+      "with": "    null;"
+    },
+    {
+      "id": "raise-delete-workspace-has-files",
+      "control": "raise-delete-workspace-has-files",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
+      "plant": "    raise exception 'workspace_has_files' using errcode = 'P0001';",
+      "with": "    null;"
+    },
+    {
+      "id": "lock-delete-workspace-workspace-row",
+      "control": "lock-delete-workspace-workspace-row",
+      "kind": "lock",
+      "file": "supabase/migrations/20261228100000_delete_workspace.sql",
+      "plant": "select w.name into v_name from public.workspaces w where w.id = p_workspace_id for update;",
+      "with": "select w.name into v_name from public.workspaces w where w.id = p_workspace_id;"
     }
   ]
 }
