@@ -64,5 +64,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0062](0062-asvs-403-password-and-session-limits.md) | ASVS 4.0.3 L2 alignment: 12-character passwords, 12-hour absolute sessions, idle limit kept at 2 hours (deviation) | Accepted |
 | [0063](0063-service-role-grants-explicit.md) | service_role gets explicit grants for secret-key REST reads | Accepted |
 | [0064](0064-no-lawyer-review-for-1-0.md) | No lawyer review is required while Porchlet is free and non-commercial | Accepted |
+| [0065](0065-repeat-mistakes-become-checks.md) | A mistake that could happen again becomes a check | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

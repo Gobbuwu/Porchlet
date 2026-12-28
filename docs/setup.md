@@ -99,16 +99,16 @@ Open `https://<your site>/setup`. You see three forms, Check, Configure and Clai
 |---|---|
 | SMTP host | your provider's SMTP host (Brevo: `smtp-relay.brevo.com`) |
 | SMTP port | `587` (the usual STARTTLS port; ask your provider if unsure) |
-| SMTP user | your provider's SMTP login |
-| SMTP password | your provider's SMTP password or key |
-| Sender email address | an address your provider has verified as a sender (Brevo: Senders, Domains & Dedicated IPs; an unverified sender gets no mail delivered, measured on porchlet-test 2026-12-09, #205) |
+| SMTP user | the user name for SMTP, which some providers call the login. It is often not the address you sign in to the provider with (Brevo: "Login" on the SMTP & API page, an address ending in `@smtp-brevo.com`) |
+| SMTP password | your provider's SMTP password or key, not your account's password (Brevo: an SMTP key, made on the same page) |
+| Sender email address | the address people see the emails come from. Your provider must have verified it as a sender; it is not the SMTP user (Brevo: Senders, Domains & Dedicated IPs; an unverified sender gets no mail delivered, measured on porchlet-test 2026-12-09, #205) |
 | Sender name | for example `Porchlet` |
 
 Paste the token and choose "Configure Supabase". It sets Supabase Auth to Porchlet's values (the table in [settings.md](settings.md)) and stores the hash of `RATE_LIMIT_KEY`. One of them is the email limit, 30 Auth emails an hour across the instance (sign-up confirmations, password resets and invitations); raise it in the Supabase dashboard under Authentication, Rate Limits if you need more, and Check still passes. Configure sets it back to 30 each time it runs, so raise it again afterwards. You can run it again at any time. Run Check again: every line except "Instance admin claimed" should say `done`.
 
 **Sign up.** Open `https://<your site>/signup`, enter the email address that should run this instance, and send the form. Porchlet emails a confirmation link through your SMTP server. Open it, choose a password, and sign in once. This proves the mail path works. If no email arrives within a few minutes, check the provider's logs and do not go on; fix the SMTP values and run Configure again. (A sign-up before Configure shows a message that points you back to `/setup`.)
 
-**Claim.** Back at `/setup`, in Claim, enter the same email address, paste a token and choose "Make this account the admin". Claim refuses unless the account is confirmed and Configure's values are in place. On success you land on the sign-in page with a notice that setup is complete.
+**Claim.** Back at `/setup`, in Claim, enter the same email address, paste a token and choose "Make this account the admin". Claim refuses unless the account is confirmed and Configure's values are in place. On success you land on the sign-in page with a notice that setup is complete. If you are still signed in from the step before, you land on your workspaces instead, without the notice; `/setup` answering 404 (next) says the same.
 
 Then open `https://<your site>/setup` again: it answers 404, and will for good. (Setup never reopens from the app; [ADR 0056](adr/0056-setup-wizard.md) decision 8.)
 
