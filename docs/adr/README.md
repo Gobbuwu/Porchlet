@@ -67,5 +67,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0065](0065-repeat-mistakes-become-checks.md) | A mistake that could happen again becomes a check | Accepted |
 | [0066](0066-delete-workspace.md) | An owner deletes a workspace, files first | Accepted |
 | [0067](0067-service-role-default-privileges.md) | service_role gets nothing by default, checked by a catalog test | Accepted |
+| [0068](0068-backup-and-restore.md) | Backup and restore: two operator scripts | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).

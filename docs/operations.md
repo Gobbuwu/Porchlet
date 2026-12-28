@@ -95,17 +95,50 @@ by design, since pages are per-user and nothing is processed in the background. 
 (`scripts/dev/load`, results in `docs/milestones/M6.md`) found no errors up to 500 virtual users on a
 4-core machine, with latency growing past 100. Run your own check if you expect more traffic.
 
+## Back up and restore
+
+Supabase's own backups depend on your plan and don't hold the uploaded files ([Supabase docs](https://supabase.com/docs/guides/platform/backups)). These two scripts copy everything Porchlet needs, rows and files, and put it back ([ADR 0068](adr/0068-backup-and-restore.md)). They need `psql` 13 or later and Node 22 or later.
+
+### Back up
+
+```sh
+export SUPABASE_URL=https://<project-ref>.supabase.co
+read -rs DATABASE_URL && export DATABASE_URL                 # the postgres role's connection string
+read -rs SUPABASE_SECRET_KEY && export SUPABASE_SECRET_KEY   # paste the secret key, press Enter
+scripts/ops/backup.sh porchlet-$(date +%F)                   # a new folder; it never overwrites one
+```
+
+Use the direct connection or the session pooler, not the transaction pooler (port 6543).
+
+- **How often:** as often as you can bear to lose. Once a week, and before each upgrade, is a fair start for one freelancer.
+- **Keep it safe.** The folder holds password hashes, authenticator secrets and your clients' files. Only your user can read it; store it on an encrypted disk or encrypt it before you copy it anywhere.
+- **Delete old ones.** A person who deleted their account is still in older backups. Your privacy notice must give the period you keep them ([template](legal/privacy-policy-template.md)).
+- Write down which Porchlet version you ran. A restore needs the same migrations.
+- Keep the app's `RATE_LIMIT_KEY` somewhere safe as well. It isn't in the backup.
+- Not in the backup: sessions and email links (everybody signs in again), sign-in counters, and the project's Auth settings.
+- A non-zero exit means there is no usable backup. Delete the folder and run it again.
+
+### Restore into a new project
+
+1. Create a Supabase project and apply the migrations of the version you wrote down ([setup.md](setup.md), up to the setup page).
+2. Point the app at the new project, with the **same `RATE_LIMIT_KEY`** as before, and run **Configure** on `/setup`. Don't sign up and don't press Claim: the restore brings back the admin and locks `/setup`.
+3. Set the three variables above to the new project's values and run:
+
+   ```sh
+   scripts/ops/restore.sh porchlet-2026-12-28
+   ```
+
+   It stops without changing anything if the project has other migrations, or already has accounts, workspaces or files, or if a file in the backup isn't what was saved. The rows go in all or none. If it stops while uploading files, run it again with `--files-only`.
+4. Sign in with your old password and authenticator code, and download a file. If codes are refused, turn off two-factor for that user (first section on this page) and enrol again.
+5. Upgrade Porchlet if you need to, only now.
+
+Try a restore once before you need it. The scripts are covered by `scripts/ci/backup-restore/test-backup-restore.sh`, which backs up and restores the local stack in CI. A restore between two hosted projects has not been run yet (unverified).
+
 ## Upgrade
 
 Use this when you move an instance that has users to a newer Porchlet. Migrations on `main` never change once shipped ([ADR 0047](adr/0047-migration-gate.md)), so an upgrade is: back up, see what is pending, apply it, deploy. The setup wizard is not part of an upgrade: it is locked after the first setup and never runs again.
 
-1. **Back up the database first**, with the connection string of the project's `postgres` role (`$DATABASE_URL`). Use the direct connection or the session pooler, not the transaction pooler (port 6543):
-
-   ```sh
-   pg_dump "$DATABASE_URL" --file=porchlet-before-upgrade.sql
-   ```
-
-   The dump holds rows, not the bytes of uploaded files: those live in Storage and are not in it. Keep the dump until the upgrade has proved itself.
+1. **Back up first**, rows and files: see [Back up and restore](#back-up-and-restore). Keep the folder until the upgrade has proved itself.
 2. **List the pending migrations.** Check out the version you are upgrading to, then run the script with the repository's `supabase/migrations` folder and the same connection string:
 
    ```sh
