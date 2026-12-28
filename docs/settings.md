@@ -51,7 +51,7 @@ Supabase Auth must hold these values. The setup wizard's Configure step writes t
 | `password_min_length` | `auth.minimum_password_length` | `12` | Password rule |
 | `security_update_password_require_current_password` | `auth.email.require_current_password` | `true` | Changing a password needs the current one |
 | `rate_limit_token_refresh` | `auth.rate_limit.token_refresh` | `150` | Token refresh rate limit (Supabase Auth) |
-| `rate_limit_email_sent` | `auth.rate_limit.email_sent` (unused locally: local Auth has no hourly email limit) | `30`; Check accepts more | Auth emails an hour across the project. SMTP set through the Management API keeps Supabase's built-in limit until this is set ([auth-smtp](https://supabase.com/docs/guides/auth/auth-smtp), #244). Raise it in the dashboard, Authentication, Rate Limits |
+| `rate_limit_email_sent` | `auth.rate_limit.email_sent` (unused locally: local Auth has no hourly email limit) | `30`; Check accepts more | Auth emails an hour across the project. SMTP set through the Management API keeps Supabase's built-in limit until this is set ([auth-smtp](https://supabase.com/docs/guides/auth/auth-smtp), #244). Raise it in the dashboard, Authentication, Rate Limits; running Configure again sets it back to 30 |
 | `mailer_autoconfirm` | `auth.email.enable_confirmations` (inverse) | `false` (so confirmation is on) | Sign-up needs a confirmed email |
 | `external_email_enabled` | `auth.email.enabled` | `true` | Email sign-in on |
 | `mfa_totp_enroll_enabled`, `mfa_totp_verify_enabled` | `auth.mfa.totp.enroll_enabled`, `auth.mfa.totp.verify_enabled` | `true`, `true` | Authenticator-app two-factor ([ADR 0050](adr/0050-totp-and-aal-rules.md)) |
