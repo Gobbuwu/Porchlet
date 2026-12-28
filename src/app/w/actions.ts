@@ -92,7 +92,11 @@ async function deleteAllFiles(supabase: Supabase, workspaceId: string): Promise<
     .eq("state", "storing")
     .gt("created_at", new Date(Date.now() - 15 * 60 * 1000).toISOString())
     .limit(1);
-  if (running.data?.length) return "workspace-upload-in-progress";
+  if (running.error) {
+    console.warn(`workspace delete upload check failed: code=${running.error.code}`);
+    return "workspace-has-files";
+  }
+  if (running.data.length > 0) return "workspace-upload-in-progress";
   for (;;) {
     const { data: files, error } = await supabase
       .from("files")
