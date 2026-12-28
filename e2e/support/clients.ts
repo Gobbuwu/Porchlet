@@ -8,7 +8,7 @@ import { expect, type BrowserContext } from "@playwright/test";
 //                       and Storage calls as that user, through RLS, without touching the session
 //   sessionClient(ctx)  the same user, with the session loaded, for Supabase Auth calls that act
 //                       on it (updateUser, signOut)
-//   secretClient()      the local stack's secret key: test setup and looking behind the app's back
+//   secretClient()      the local stack's secret key: Storage and Auth admin calls behind the app's back
 // None keeps a session of its own or refreshes tokens, so a helper never rotates the browser's.
 
 const CLIENT_OPTIONS = { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } };
@@ -29,8 +29,7 @@ export function supabaseEnv(): { url: string; key: string } {
 }
 
 // The local stack's secret key, from the same file: only the tests read Storage behind the app's
-// back, to show what is (not) there, and add clients to a workspace without spending the admin's
-// invitations (joinAsClient).
+// back, to show what is (not) there.
 export function secretKey(): string {
   const key = envFile().SUPABASE_SECRET_KEY;
   if (!key) throw new Error("no SUPABASE_SECRET_KEY in .env.local: run scripts/e2e/write-env.sh");
