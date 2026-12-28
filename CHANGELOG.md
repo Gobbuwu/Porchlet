@@ -22,6 +22,11 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 - M6, hardening found during release checks: passwords of at least 12 characters and sessions of at most 12 hours (ASVS 4.0.3 L2, ADR 0062); account deletion also removes its counters, and long-expired invitations are deleted (ADR 0061); the setup wizard sets Supabase Auth's email limit to 30 an hour (#244); buttons have their own light and dark colours (#247); the stored-files script works on hosted Supabase projects (#250, ADR 0063).
 
 - Setup wizard: Configure also sets, and Check also compares, seven more Supabase Auth values: links that live 10 minutes, email changes confirmed in both mailboxes, access tokens of one hour, refresh token rotation with its reuse interval, and anonymous sign-in and manual linking off (#263).
+- Workspaces and files: the project page shows who uploaded a file and when (#264); Porchlet's own error page with a retry button, page titles that name the workspace and project, and Log out on every signed-in page (#265).
+- Deleting a file, removing a member, withdrawing an invitation and leaving a workspace each ask first, also without JavaScript (#266).
+- An owner can rename a workspace, and delete it with its files by typing its name; after that they can delete their account too. Every member can set a display name on the settings page (#267, ADR 0066).
+- Supabase's secret key reads and writes no Porchlet table except where a migration grants it, the same on a local stack and a hosted project (#269, ADR 0067).
+- Backup and restore for operators: `scripts/ops/backup.sh` and `scripts/ops/restore.sh` copy the rows and the stored files (#268, ADR 0068, [docs/operations.md](docs/operations.md)).
 
 ### Known gaps
 
