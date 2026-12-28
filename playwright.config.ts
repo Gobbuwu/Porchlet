@@ -42,15 +42,16 @@ export default defineConfig({
     // tests need, so it runs on its own after them: `--project=chromium --project=chromium-cap`
     // (ADR 0024). Run scripts/e2e/make-admin.sh again for a fresh admin before the next run.
     // e2e/store-failure.spec.ts takes a type off the bucket's list for a moment, so it runs there
-    // too (issue #61).
+    // too (issue #61). e2e/setup-locked-log.spec.ts locks setup for a moment, which the setup tests
+    // can't have (issue #270).
     // e2e/setup-wizard.spec.ts (M5 #150) locks the instance and swaps its admin for a while, so it
     // runs alone: on Chromium only (plain forms; the engine doesn't matter), after `chromium` and
     // before `chromium-cap`, which therefore pulls it in with `--project=chromium-cap`.
-    { ...project, testIgnore: [/(invite-cap|store-failure|setup-wizard|setup-usability)\.spec\.ts/, "**/locked/**"] },
+    { ...project, testIgnore: [/(invite-cap|store-failure|setup-locked-log|setup-wizard|setup-usability)\.spec\.ts/, "**/locked/**"] },
     {
       ...project,
       name: `${project.name}-cap`,
-      testMatch: /(invite-cap|store-failure)\.spec\.ts/,
+      testMatch: /(invite-cap|store-failure|setup-locked-log)\.spec\.ts/,
       testIgnore: "**/locked/**",
       dependencies: project.name === "chromium" ? [project.name, "chromium-setup", "chromium-setup-usability"] : [project.name],
     },
