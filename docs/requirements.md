@@ -1,6 +1,6 @@
 # Requirements
 
-This file replaces the functional requirements of the lost design doc ([ADR 0060](adr/0060-release-documents.md) decision 6, ticket #203). It lists every user story of the M0 to M5 specs, with its status on `main` today. Definition of done item 1 ([definition-of-done-1.0.md](definition-of-done-1.0.md)) is checked against this list: each row that is met or changed must work on Vercel and Netlify, on Chromium, Firefox and WebKit, and the check is recorded in a milestone doc.
+This file replaces the functional requirements of the lost design doc ([ADR 0060](adr/0060-release-documents.md) decision 6, ticket #203). It lists every user story of the M0 to M5 specs and of the audit before the front end, with its status on `main` today. Definition of done item 1 ([definition-of-done-1.0.md](definition-of-done-1.0.md)) is checked against this list: each row that is met or changed must work on Vercel and Netlify, on Chromium, Firefox and WebKit, and the check is recorded in a milestone doc.
 
 How it was built:
 
@@ -134,6 +134,24 @@ Source: spec issue #147 user stories; status from [M5.md section 7](milestones/M
 | M5-US15 | The hosted checks M4 could not run are done where possible. | met in part | M5.md #156: phone, Firefox, WebKit and the `__Host-` cookie done; Netlify not run (named gap, D14 of spec #195) |
 | M5-US16 | SiegeKit R5 runs against a wizard-made throwaway project, including `/setup` closed after the lock. | met in part | M5.md #157 and R5: no SiegeKit `/setup` check and no `ffuf` on the run machine; `/setup` closed shown by E2E and by hand |
 
+## Audit before the front end (11)
+
+Source: spec [#260](https://github.com/Gobbuwu/Porchlet/issues/260) (2026-12-28), US1 to US10. US11 was added while reading the Level 2 list (#270).
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| AU-US1 | An operator can follow every instruction in the setup, settings and operations docs after setup is finished, including replacing a lost key and reacting to a leak. | met | #261; [operations.md](operations.md) |
+| AU-US2 | A maintainer's planted cases change live code, and a red nightly run is seen. | met | `scripts/ci/planted/test_superseded.py`, `scripts/ci/planted/test_constraints.py`; `.github/workflows/planted-alert.yml` |
+| AU-US3 | An operator's setup wizard sets and checks every Supabase Auth value the tests rely on. | met in part | `e2e/setup-auth-values.spec.ts`; a hosted run is not done (#263 AC4) |
+| AU-US4 | A member sees who uploaded a file and when. | met | `e2e/file-uploader.spec.ts` |
+| AU-US5 | A member gets Porchlet's own page when something fails, a page title that names where they are, and "Log out" on every signed-in page. | met | `e2e/error-pages.spec.ts` |
+| AU-US6 | A member is asked before an action they can't undo runs. | met | `e2e/confirm-steps.spec.ts` |
+| AU-US7 | An owner renames and deletes a workspace, and a member sets a display name. | met | `e2e/workspace-settings.spec.ts`; `supabase/tests/database/267_delete_workspace.test.sql` |
+| AU-US8 | An operator has a backup and restore routine that has been tried, database and files. | met in part | `scripts/ci/backup-restore/test-backup-restore.sh` on two local projects; hosted to hosted is not run |
+| AU-US9 | A maintainer's local stack gives `service_role` the rights a hosted project does. | met | `supabase/tests/database/269_service_role_rights.test.sql` |
+| AU-US10 | A maintainer can check "meets Level 2" requirement by requirement, against one ASVS version. | met | [asvs-level-2.md](asvs-level-2.md), ADR 0071 |
+| AU-US11 | A member sees where they are signed in and ends other sessions, after entering their password. | met | `e2e/account-sessions.spec.ts`; `supabase/tests/database/069_account_sessions.test.sql` |
+
 ## Counts and open points
 
 | Milestone | Stories | Met | Changed | Dropped | Of the met, in part or local only |
@@ -144,10 +162,11 @@ Source: spec issue #147 user stories; status from [M5.md section 7](milestones/M
 | M3 | 22 | 20 | 2 | 0 | 0 |
 | M4 | 15 | 15 | 0 | 0 | 1 (M4-US14, Chrome on Vercel only) |
 | M5 | 16 | 16 | 0 | 0 | 4 (M5-US8, US10, US15, US16) |
-| **Total** | **83** | **80** | **3** | **0** | |
+| Audit | 11 | 11 | 0 | 0 | 2 (AU-US3, AU-US8) |
+| **Total** | **94** | **91** | **3** | **0** | |
 
 Open points, not verified here:
 
 - M0 to M2 rows are derived from milestone docs, not from a spec. If a copy of the design doc turns up, #203 compares the two and adds what is missing (ADR 0060 consequences).
 - Statuses are the milestone docs' own. No test was re-run for this file.
-- Netlify has not run any story (DoD item 1 needs it; M6 spec #195 D14).
+- Netlify and Vercel ran the hosted feature check on 2026-12-28 (#207, M6.md): 26 of 26 tests in Chromium, Firefox and WebKit on each. The stories that suite covers are listed in `e2e/hosted/README.md`; the audit's stories came after it and have not run there.

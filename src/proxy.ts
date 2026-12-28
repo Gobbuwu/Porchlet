@@ -9,6 +9,7 @@ import { isHttps } from "@/lib/http";
 import { answerUrl } from "@/lib/form-answer";
 import { isFormPage } from "@/lib/form-pages";
 import { HEALTH_PATH, isUnavailable, logUnavailable, UNAVAILABLE_PATH, unavailableResponse } from "@/lib/supabase/unavailable";
+import { securityLog } from "@/lib/security-log";
 import { setupLockedAtEdge } from "@/lib/setup/locked-fetch";
 import { clientIp, signVisitorIp, VISITOR_IP_HEADER, visitorIp } from "@/lib/visitor-ip";
 import {
@@ -16,6 +17,7 @@ import {
   hardenCookie,
   isAuthCookie,
   supabaseEnv,
+  supabaseFetch,
 } from "@/lib/supabase/config";
 
 // Runs before every page and route (design doc section 2, ADR 0014):
@@ -76,6 +78,7 @@ export async function proxy(request: NextRequest) {
   if (path !== HEALTH_PATH && (hasSession || under(path, PROTECTED))) {
     const { url, key } = supabaseEnv();
     const supabase = createServerClient(url, key, {
+      global: { fetch: supabaseFetch },
       cookieOptions: authCookieOptions(https),
       cookies: {
         getAll: () => request.cookies.getAll(),
@@ -131,6 +134,8 @@ export async function proxy(request: NextRequest) {
   if (path === "/setup") {
     const { url, key } = supabaseEnv();
     setupClosed = await setupLockedAtEdge(url, key);
+    // The wizard's actions log their own refusals, but this one never reaches them.
+    if (setupClosed && request.method === "POST") securityLog("setup", "failure", { reason: "setup-locked" });
   }
 
   let response: NextResponse;

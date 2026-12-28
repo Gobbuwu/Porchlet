@@ -8,6 +8,7 @@ import { redirectWithAnswer, field } from "@/lib/form-answer";
 import { authConfigMatches, authPatchBody, parseSmtp } from "@/lib/setup/auth-config";
 import { answerQuery, type Answer, type Refusal, STEPS, type SetupForm, type Step } from "@/lib/setup/answers";
 import { BUNDLED_MIGRATIONS, managementBaseUrl, pendingMigrations, projectRef } from "@/lib/setup";
+import { securityLog } from "@/lib/security-log";
 import { anonClient, setupLocked } from "@/lib/setup/lock";
 import { checkToken, getAuthConfig, isPermissionDenied, type Management, patchAuthConfig, runQuery } from "@/lib/setup/management";
 import { serverValues } from "@/lib/setup/server-values";
@@ -24,6 +25,7 @@ const TOKEN_MAX = 4096;
 const EMAIL_MAX = 254;
 
 function refuse(form: SetupForm, error: Refusal, pending?: string[]): never {
+  securityLog("setup", "failure", { reason: error, action: form });
   const answer: Answer = { form, error, ...(pending ? { pending } : {}) };
   redirect(`/setup?${answerQuery(answer)}`);
 }
@@ -32,7 +34,10 @@ type Gate = { m: Management; siteUrl: string; keyHash: string };
 
 async function gate(form: SetupForm, formData: FormData, smtpFirst: boolean): Promise<Gate & { smtp: ReturnType<typeof parseSmtp> }> {
   const supabase = await anonClient();
-  if (await setupLocked(supabase)) notFound();
+  if (await setupLocked(supabase)) {
+    securityLog("setup", "failure", { reason: "setup-locked", action: form });
+    notFound();
+  }
 
   const values = serverValues(process.env);
   if ("error" in values) refuse(form, values.error);
@@ -106,6 +111,7 @@ async function report(g: Gate, afterPatch = false): Promise<Step[]> {
 }
 
 function succeed(form: SetupForm, done: Step[]): never {
+  securityLog("setup", "success", { action: form });
   redirect(`/setup?${answerQuery({ form, done })}`);
 }
 
@@ -153,5 +159,6 @@ export async function claimAdmin(formData: FormData) {
     const key = CLAIM_REFUSALS.find((k) => keys.includes(k));
     refuse("claim", key ?? "something-went-wrong");
   }
+  securityLog("setup", "success", { action: "claim" });
   redirectWithAnswer("/login", { notice: "setup-complete" });
 }

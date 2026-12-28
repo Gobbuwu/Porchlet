@@ -37,6 +37,7 @@ export async function breachStatus(password: string, fetchImpl: Fetch = fetch): 
     const response = await fetchImpl(HIBP_RANGE_URL + prefix, {
       headers: { "Add-Padding": "true", "User-Agent": "Porchlet" },
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(HIBP_TIMEOUT_MS),
     });
     if (!response.ok) return "unavailable";
@@ -63,14 +64,28 @@ export async function loginNeedsPasswordChange(password: string, fetchImpl: Fetc
   return (await newPasswordProblem(password, fetchImpl)) !== null;
 }
 
-/** Why the password can't be used, or null when it can. */
+/**
+ * The words a password of this account must not contain (ASVS 5.0.0 6.1.2, 6.2.11): the product's
+ * name, and the first part of the email address when it is long enough to be a word.
+ */
+export function contextWords(email: string): string[] {
+  const name = email.split("@")[0].toLowerCase();
+  return ["porchlet", ...([...name].length >= 4 ? [name] : [])];
+}
+
+/**
+ * Why the password can't be used, or null when it can. `words` is for a password being chosen: the
+ * login check leaves it out, so that nobody has to change a password that was fine when they chose it.
+ */
 export async function newPasswordProblem(
   password: string,
   fetchImpl: Fetch = fetch,
-): Promise<"weak-password" | "common-password" | "password-too-long" | null> {
+  words: readonly string[] = [],
+): Promise<"weak-password" | "common-password" | "password-too-long" | "password-has-name" | null> {
   if (Buffer.byteLength(password, "utf8") > MAX_BYTES) return "password-too-long";
   if ([...password].length < MIN_LENGTH) return "weak-password";
   if (isCommonPassword(password)) return "common-password";
+  if (words.some((w) => password.toLowerCase().includes(w))) return "password-has-name";
   if (!breachCheckEnabled()) return null;
   const status = await breachStatus(password, fetchImpl);
   if (status === "unavailable") console.warn("breached-password check unavailable; only the bundled list applied");

@@ -30,6 +30,7 @@ async function reachable(): Promise<boolean> {
       headers: { apikey: key, "Content-Type": "application/json" },
       body: "{}",
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const text = await res.text();

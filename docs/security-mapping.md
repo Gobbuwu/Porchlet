@@ -74,7 +74,7 @@ Source: M2.md section 4. T17 is merged into M4-T1 and T10 into M0-T2, T14 into M
 | M2-T3 | Client makes themselves owner | 4.1.2, 4.1.3 | No insert or update grant on `workspace_members`; role set only in RPCs | `040_workspaces.test.sql`, `160_member_role_check.test.sql` | Pass (CI) |
 | M2-T4 | Guessing or reusing invite tokens | 2.3.1 | 32 random bytes, stored as sha256, 7-day expiry, one use (atomic update) | `050_invitations.test.sql` (wrong, expired, used, two accepts at once); race checks | Pass (M2 PR 1, CI) |
 | M2-T5 | The wrong account accepts an invite | 4.1.3, 4.2.1 | Accept checks the JWT email against the invitation and that it is confirmed | `050_invitations.test.sql`; `e2e/invites.spec.ts` (second account) | Pass (M2 PR 3, CI) |
-| M2-T6 | Invite token leaks from the URL | 8.3.1 | Accept only on POST; `Referrer-Policy: same-origin` (ADR 0013); Vercel logs assumed to keep the URL | `e2e/invites.spec.ts` (GET alone doesn't accept) | Pass for the app side. Whether Vercel logs query strings is unverified (M2.md section 7, Gaps): assumed yes |
+| M2-T6 | Invite token leaks from the URL | 8.3.1 | Accept only on POST; `Referrer-Policy: same-origin` (ADR 0013); Vercel keeps the URL in its logs | `e2e/invites.spec.ts` (GET alone doesn't accept) | Pass for the app side. Whether Vercel logs query strings is unverified (M2.md section 7, Gaps): assumed yes |
 | M2-T7 | Owner floods an address with invite emails | 2.2.1, 11.1.4 | Cap in `create_invitation` (Supabase applies no per-address limit to admin invites, measured) | `050_invitations.test.sql`; `e2e/invite-cap.spec.ts`; SiegeKit `rate-limit` | Pass for the cap. R2 `rate-limit` on the invite form: false positive, 20 answers were 307 to `/login` (SiegeKit #94); so SiegeKit did not measure this row |
 | M2-T8 | Pending invite blocks the person's own sign-up | 11.1.5 | Measured in D2; invite page wording; pending user deleted on revoke and expiry | `e2e/invites.spec.ts`; `070_invite_cleanup.test.sql`, `080_invite_account_check.test.sql` | Pass (M2 PR 3 and follow-up, section 13; hosted rollout checked) |
 | M2-T9 | Invite link points at an attacker's host | 5.1.5 | Link built from a configured site URL; Supabase `uri_allow_list` | `e2e/host-headers.spec.ts` (app reached by another host name) | Pass (M2 section 13). Hosted `uri_allow_list` is set by the M5 wizard and read back (V5, #157) |
@@ -162,6 +162,6 @@ M3.md section 4 (the plan as first approved) was replaced by the section 19 mode
 - M5-T5: V1 (placeholders in the real query endpoint) not measured on its own.
 - M3-T8, M4-T12: hosted check in Firefox and WebKit not run for the file-type refusal and download headers; Netlify not run for any row.
 - M3-T14: ADR 0036 assumption I4 and a 60 s hosted store untested.
-- M2-T6: whether Vercel logs query strings is unverified.
+- M2-T6: Vercel shows a request's query in its runtime logs ("Search Params", vercel.com/docs/logs/runtime, read 2026-12-28), so the operator's team can see an unused invite link. It works only for the invited address, for 7 days, once.
 - M0-T3: Dependabot alert triage (M6 D16) and the failing non-required Registry signatures check are not resolved in this file.
 - Every row marked "Pass (CI)" rests on the milestone doc's record and the CI on `main`; no check was re-run for this file.
