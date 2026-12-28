@@ -76,15 +76,15 @@ printf 'plain, "text" b\n' >"$tmp/b"
 size_a=$(wc -c <"$tmp/a" | tr -d ' ') size_b=$(wc -c <"$tmp/b" | tr -d ' ')
 sql "insert into auth.mfa_factors (id, user_id, friendly_name, factor_type, status, created_at, updated_at, secret)
        values (gen_random_uuid(), '$user', 'phone', 'totp', 'verified', now(), now(), 'JBSWY3DPEHPK3PXP');
-     update public.profiles set display_name = 'O''Brien, \"Bo\"' where user_id = '$user';
+     update public.profiles set display_name = 'O''Brien, \"Bo\"' where id = '$user';
      insert into public.workspaces (id, name, created_by) values ('$ws', 'Ünï, \"quoted\" \\N', '$user');
      insert into public.workspace_members (workspace_id, user_id, role) values ('$ws', '$user', 'owner');
      insert into public.projects (id, workspace_id, name) values ('$proj', '$ws', 'NULL');
      insert into public.files (id, workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by) values
        ('$file_a', '$ws', '$proj', 'deliverable', 'a.pdf', 'application/pdf', $size_a, 'stored', '$user'),
        ('$file_b', '$ws', '$proj', 'deliverable', 'b, \"b\".txt', 'text/plain', $size_b, 'stored', '$user');
-     insert into public.approvals (file_id, workspace_id, decided_by, decision, comment)
-       values ('$file_a', '$ws', '$user', 'changes_requested', E'line one\nline \"two\", and three');
+     insert into public.approvals (file_id, client_id, decision, comment)
+       values ('$file_a', '$user', 'changes_requested', E'line one\\nline \"two\", and three');
      insert into private.file_uploads (user_id) select '$user' from generate_series(1, 3);
      update private.instance set admin_user_id = '$user', setup_completed_at = now();
      insert into private.rate_limit_key (key_hash) values (decode(repeat('bb', 32), 'hex'))
