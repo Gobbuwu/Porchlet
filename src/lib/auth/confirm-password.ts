@@ -2,6 +2,7 @@ import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { headers } from "next/headers";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { releaseLimits, RULES, takeLimits } from "@/lib/auth/rate-limit";
+import { securityLog } from "@/lib/security-log";
 import { supabaseEnv } from "@/lib/supabase/config";
 import type { createClient } from "@/lib/supabase/server";
 import { visitorIp } from "@/lib/visitor-ip";
@@ -23,6 +24,17 @@ export async function passwordProblem(
 ): Promise<MessageCode | null> {
   const claims = (await supabase.auth.getClaims()).data?.claims;
   const email = typeof claims?.email === "string" ? claims.email : "";
+  const problem = await check(supabase, email, password, log);
+  securityLog("password-check", problem ? "failure" : "success", { user: claims?.sub, reason: problem ?? undefined });
+  return problem;
+}
+
+async function check(
+  supabase: Supabase,
+  email: string,
+  password: string,
+  log: (step: string, error: AuthErrorLike) => void,
+): Promise<MessageCode | null> {
   if (!email) return GENERIC_ERROR;
   if (!password) return "current-password-required";
 

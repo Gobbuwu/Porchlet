@@ -52,7 +52,9 @@ No analytics, advertising or third-party script cookies were found in `src/` (gr
 
 ## 5. Application logs
 
-`console.warn` and `console.error` lines in `src/` log error codes and status values, not email addresses, names, passwords or file contents (read by grep, 2026-12-09; not an audit of every line). The host keeps request logs (IP, path, user agent) under its own rules: unverified for each host. The setup wizard's Supabase access token is used once and not stored or logged (`docs/operations.md`).
+The security log ([ADR 0070](../adr/0070-security-log.md)) holds personal data: the user's id, or for sign-in, sign-up and reset requests the first 32 hex characters of SHA-256 of the lower-case email address, with the time, the event and the reason. It is kept where the host keeps the app's output ([operations.md](../operations.md#logs) lists for how long), and deleting an account does not remove its lines.
+
+The other `console.warn` and `console.error` lines in `src/` log error codes and status values, not email addresses, names, passwords or file contents (read by grep, 2026-12-09; not an audit of every line). The host keeps request logs (IP, path, user agent) under its own rules: unverified for each host. The setup wizard's Supabase access token is used once and not stored or logged (`docs/operations.md`).
 
 ## 6. Processors an operator uses
 

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { MFA_BUCKET_IP, releaseLimits, RULES, takeLimits } from "@/lib/auth/rate-limit";
+import { securityLog } from "@/lib/security-log";
 
 // Checks one TOTP code of a user's factor (ADR 0050 decision 5, ADR 0053), as every page that asks
 // for a code does: /mfa (to sign in), and /settings (to turn a new factor on, and to remove one).
@@ -15,7 +16,13 @@ export type CodeCheck = { ok: true } | { ok: false; error: MessageCode };
 
 type AuthErrorLike = { status?: number; code?: string };
 
-export async function checkMfaCode(
+export async function checkMfaCode(...args: Parameters<typeof check>): Promise<CodeCheck> {
+  const checked = await check(...args);
+  securityLog("second-factor", checked.ok ? "success" : "failure", { user: args[1], reason: checked.ok ? undefined : checked.error });
+  return checked;
+}
+
+async function check(
   supabase: SupabaseClient,
   userId: string,
   factorId: string,

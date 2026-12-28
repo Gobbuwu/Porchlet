@@ -59,6 +59,19 @@ Supabase pauses a free-plan project after a period of inactivity (check the curr
 - **What counts as unreachable**: a network error or timeout (5 seconds for the health check), or an answer with status 500 or higher. The health URL answers `ok` only when PostgREST itself answers its check call, so a wrong key or a gateway error page counts as unavailable too. What Supabase answers for a paused project is not yet recorded (spec #147 V4): until it is, treat a monitor alert as "unreachable or paused" and check the dashboard.
 - Keep-alive pings to stop the pause are out of scope.
 
+## Logs
+
+| Layer | What it records | Where it is kept, and for how long | Who reads it |
+|---|---|---|---|
+| The app's security log ([ADR 0070](adr/0070-security-log.md)) | One JSON line per event, `"type":"security"`: sign-up, sign-in, sign-out, second factor, password checks and changes, emailed links, authenticators added or removed, ended sessions, account deletion, refused workspace actions and downloads, setup. Fields: `time` (UTC), `event`, `outcome`, `reason`, `user`, `account` (a hash of the address), `action` | The host's runtime log. Vercel: 1 hour on Hobby, 1 day on Pro ([docs](https://vercel.com/docs/logs/runtime)). Netlify: at least 24 hours ([docs](https://docs.netlify.com/build/functions/logs/)) | People with access to the host's project |
+| The app's error lines | What failed and the error's code | Same | Same |
+| The host's request log | Time, path and its query, status, browser name, address | The host's own rules | Same |
+| Supabase | API, database and Auth logs, and Auth's audit log. The address it records for sign-ins is the app server's | 1 day on Free, 7 days on Pro ([pricing](https://supabase.com/pricing)) | People with access to the Supabase project |
+
+- **Find one account's lines:** search for its id, or for the hash of its address: `printf %s 'name@example.com' | sha256sum | cut -c1-32` (address in lower case).
+- **Signs of an attack:** many `sign-in` failures with one `account` (guessing one password) or with many (trying a leaked list), `too-many-attempts` as the reason, or `not-allowed` again and again for one `user`.
+- **Keep them longer or apart from the app:** a log drain sends them to another service, if your host's plan has one. Do that if you need to investigate events from more than a day ago. The clocks are the hosts' own; Porchlet sets none.
+
 ## Design scale
 
 Porchlet is built for one freelancer and their clients: tens of people, not thousands. It keeps no

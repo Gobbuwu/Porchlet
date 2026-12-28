@@ -8,7 +8,7 @@ import { endSession } from "@/lib/auth/end-session";
 import { mfaUrl, redirectToProtected, secondFactorStep } from "@/lib/auth/aal";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { flagMatchesSession, readPasswordChangeFlag, writePasswordChangeFlag } from "@/lib/auth/password-change-flag";
-import { loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
+import { contextWords, loginNeedsPasswordChange, newPasswordProblem } from "@/lib/auth/password-check";
 import { checkMfaCode } from "@/lib/auth/mfa-code";
 import { setPendingCookie } from "@/lib/auth/mfa-enrol";
 import { releaseLimits, type Rule, RULES, takeLimits } from "@/lib/auth/rate-limit";
@@ -18,6 +18,7 @@ import { startedFromEmailedLink } from "@/lib/auth/session";
 import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
 import { dbErrorCode } from "@/lib/db-errors";
 import { tokenFromInviteLink } from "@/lib/invites";
+import { securityLog } from "@/lib/security-log";
 import { isHttps } from "@/lib/http";
 import { createClient } from "@/lib/supabase/server";
 import { authForms } from "./forms";
@@ -85,7 +86,10 @@ export async function signUp(_state: FormAnswer, formData: FormData): Promise<Fo
   const email = field(formData, "email").trim();
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.signUp, { pointToSetup: true });
-  if ("error" in taken) return answer("/signup", { error: taken.error, email });
+  if ("error" in taken) {
+    securityLog("sign-up", "failure", { reason: taken.error, email });
+    return answer("/signup", { error: taken.error, email });
+  }
   // Sign-up asks only for the email (ADR 0027). Supabase Auth needs a password to create the
   // account, so it gets a random one that nobody knows; confirming the address drops it (migration
   // 20261125060000), and the person chooses their password after the confirm link.
@@ -95,8 +99,10 @@ export async function signUp(_state: FormAnswer, formData: FormData): Promise<Fo
   // 422 user_already_exists for a confirmed address (measured, ADR 0014), so the page hides it.
   if (error && error.code !== "user_already_exists") {
     logAuthError("signup", error);
+    securityLog("sign-up", "failure", { reason: authErrorCode(error), email });
     return answer("/signup", { error: authErrorCode(error), email });
   }
+  securityLog("sign-up", "success", { email });
   return answer("/signup", { notice: "signup-sent" });
 }
 
@@ -109,16 +115,21 @@ export async function logIn(_state: FormAnswer, formData: FormData): Promise<For
   // attempt takes its slot first and gives it back on success (ADR 0022): counting only after
   // Supabase answered let parallel guesses all pass the check.
   const taken = await takeAttempt(supabase, RULES.loginFailures(email));
-  if ("error" in taken) return answer(page, { error: taken.error, email });
+  if ("error" in taken) {
+    securityLog("sign-in", "failure", { reason: taken.error, email });
+    return answer(page, { error: taken.error, email });
+  }
   const password = field(formData, "password");
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error) {
     logAuthError("login", error);
+    securityLog("sign-in", "failure", { reason: authErrorCode(error), email });
     // A 429 means Supabase refused before checking the password, so it wasn't a guess.
     if (error.status === 429) await releaseLimits(supabase, taken.hits);
     return answer(page, { error: authErrorCode(error), email });
   }
   await releaseLimits(supabase, taken.hits);
+  securityLog("sign-in", "success", { user: data.user.id, email });
   // A user with a verified factor goes to the code page first, ahead of any password change: a
   // redirect from a Server Action renders its target without the proxy, and verifyMfa forwards a
   // flagged session to /reset after the code. An unknown level counts as "required" (fail closed).
@@ -161,27 +172,37 @@ export async function requestReset(_state: FormAnswer, formData: FormData): Prom
   const email = field(formData, "email").trim();
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.reset);
-  if ("error" in taken) return answer("/forgot", { error: taken.error, email });
+  if ("error" in taken) {
+    securityLog("password-reset-request", "failure", { reason: taken.error, email });
+    return answer("/forgot", { error: taken.error, email });
+  }
   const { error } = await supabase.auth.resetPasswordForEmail(email);
   if (error) {
     logAuthError("reset-request", error);
+    securityLog("password-reset-request", "failure", { reason: authErrorCode(error), email });
     return answer("/forgot", { error: authErrorCode(error), email });
   }
+  securityLog("password-reset-request", "success", { email });
   return answer("/forgot", { notice: "reset-sent", email });
 }
 
 export async function setNewPassword(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
   const supabase = await createClient();
+  const claims = (await supabase.auth.getClaims()).data?.claims;
+  const refuse = (error: MessageCode) => {
+    securityLog("password-change", "failure", { reason: error, user: claims?.sub });
+    return answer("/reset", { error });
+  };
   const taken = await takeAttempt(supabase, RULES.newPassword);
-  if ("error" in taken) return answer("/reset", { error: taken.error });
+  if ("error" in taken) return refuse(taken.error);
   const password = field(formData, "password");
-  const problem = await newPasswordProblem(password);
-  if (problem) return answer("/reset", { error: problem });
+  const email = typeof claims?.email === "string" ? claims.email : "";
+  const problem = await newPasswordProblem(password, fetch, contextWords(email));
+  if (problem) return refuse(problem);
   // Supabase Auth asks a password session for its current password (require_current_password,
   // ADR 0023); it decides from the session, so a post without the field gets
   // current_password_required. Read from the live session rather than the form, which may have been
   // rendered for an earlier one; with no session, the form's field says which kind it was.
-  const claims = (await supabase.auth.getClaims()).data?.claims;
   const passwordSession = claims ? !startedFromEmailedLink(claims.amr) : formData.has("current_password");
   const { error } = await supabase.auth.updateUser(
     passwordSession ? { password, current_password: field(formData, "current_password") } : { password },
@@ -191,7 +212,7 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
     // A password session of a user with a verified factor is below the AAL2 that Supabase Auth asks
     // for a password change (401 insufficient_aal, measured): the session is fine, so it stays, and
     // the answer points to the code page.
-    if (error.code === "insufficient_aal") return answer("/reset", { error: "password-needs-code" });
+    if (error.code === "insufficient_aal") return refuse("password-needs-code");
     // auth-js answers AuthSessionMissingError (400, no code) when Supabase Auth no longer knows the
     // session, for example after it was ended server-side while its access token was still valid
     // (measured, ADR 0023). That token would keep the visitor "signed in" here until it expires, so
@@ -203,17 +224,19 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
       error.code === "no_authorization"
     ) {
       await endSession(supabase);
-      return answer("/reset", { error: passwordSession ? "session-ended" : "reset-expired" });
+      return refuse(passwordSession ? "session-ended" : "reset-expired");
     }
     const code = authErrorCode(error);
     // A form rendered for an emailed-link session has no current-password field; reload the page
     // so this session gets one.
     if (code === "current-password-required" && !formData.has("current_password")) {
+      securityLog("password-change", "failure", { reason: code, user: claims?.sub });
       redirectWithAnswer("/reset", { error: "current-password-required" });
     }
     // This page has no email field, so Supabase's validation_failed can't be about an email.
-    return answer("/reset", { error: code === "invalid-email" ? GENERIC_ERROR : code });
+    return refuse(code === "invalid-email" ? GENERIC_ERROR : code);
   }
+  securityLog("password-change", "success", { user: claims?.sub });
   // Supabase Auth ends the account's other sessions on a password change (ASVS 5.0.0 7.4.3;
   // LogoutAllExceptMe in its models/user.go). Their access tokens can't be refreshed and
   // do nothing from then on (ADR 0069). E2E: "a password reset ends ... other sessions".
@@ -237,7 +260,10 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
   if (type === "invite" && !inviteToken) return answer(page, { error: "link-invalid" });
   const supabase = await createClient();
   const taken = await takeAttempt(supabase, RULES.verify);
-  if ("error" in taken) return answer(page, { error: taken.error });
+  if ("error" in taken) {
+    securityLog("email-link", "failure", { reason: taken.error });
+    return answer(page, { error: taken.error });
+  }
   // An emailed link starts a new session; if this browser's current session is flagged by the login
   // check, the new one is flagged too, so a link is no way around the change (ADR 0021). As in the
   // proxy, the flag counts only while it holds the current session's id, and it is carried only to
@@ -248,6 +274,7 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
   const { data, error } = await supabase.auth.verifyOtp({ type, token_hash: tokenHash });
   if (error) {
     logAuthError(`verify-${type}`, error);
+    securityLog("email-link", "failure", { reason: error.status === 429 ? authErrorCode(error) : "link-used" });
     if (error.status === 429) return answer(page, { error: authErrorCode(error) });
     // The sign-in part of an invite link lasts only otp_expiry (10 minutes in config.toml, 1 hour
     // by default on hosted; the invitation lasts 7 days), and stops working once the address is
@@ -264,6 +291,7 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
     }
     return answer(page, { error: "link-used" });
   }
+  securityLog("email-link", "success", { user: data.user?.id });
   if (inviteToken) {
     // The invited person's account is new and has no password they know, so this session must
     // choose one before it can use the app, as a reset link's must (ADR 0023). It joins first, in
@@ -301,7 +329,10 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
 }
 
 export async function logOut(): Promise<void> {
-  await endSession(await createClient());
+  const supabase = await createClient();
+  const user = (await supabase.auth.getClaims()).data?.claims?.sub;
+  await endSession(supabase);
+  securityLog("sign-out", "success", { user });
   // A set-up in progress on /settings holds a secret: it doesn't outlive the session.
   await setPendingCookie(null);
   // The answer to the log-out form, which the login page doesn't show, so it shows at the top.

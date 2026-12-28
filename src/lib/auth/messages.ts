@@ -12,6 +12,7 @@ export const MESSAGES = {
   "email-not-confirmed": "Confirm your email first. The link is in the email we sent you.",
   "weak-password": "Choose a longer password: at least 12 characters.",
   "common-password": "Choose a different password: this one is too common or has appeared in a data breach.",
+  "password-has-name": "Choose a password that doesn't contain “Porchlet” or the first part of your email address.",
   "password-too-long":
     "Choose a shorter password: at most 72 bytes, which is 72 plain letters or digits, or fewer with accents, other alphabets or emoji.",
   "password-change-required":

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { emailKey } from "@/lib/auth/email-key";
 
 // Porchlet's own per-visitor limits for the auth Server Actions (ADR 0015). Supabase Auth's
 // limits are per caller IP, and here the caller is always this server, so they act only as a
@@ -47,11 +48,6 @@ export const RULES = {
 // The address given to rate_limit_take for a bucket that belongs to an account, not a visitor: it
 // doesn't parse as an address, so the function files the hits under 'unknown'.
 export const MFA_BUCKET_IP = "account";
-
-// A hash, so the counters never hold an email address. Case-folded like Supabase Auth's lookup.
-function emailKey(email: string): string {
-  return createHash("sha256").update(email.trim().toLowerCase()).digest("hex").slice(0, 32);
-}
 
 // "ok" carries the ids of the hits taken, so a login can give them back (releaseLimits).
 // `keyRefused` marks an "unavailable" that came from the database answering that the key matches no

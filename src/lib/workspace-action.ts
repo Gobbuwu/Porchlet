@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { GENERIC_ERROR, type MessageCode } from "@/lib/auth/messages";
 import { dbErrorCode } from "@/lib/db-errors";
 import { answer, field, type FormAnswer, redirectWithAnswer } from "@/lib/form-answer";
+import { securityLog } from "@/lib/security-log";
 import { createClient } from "@/lib/supabase/server";
 
 // A workspace action (GLOSSARY.md, ADR 0042): a signed-in write to a workspace, as a Server Action.
@@ -128,7 +129,10 @@ export async function runWorkspaceAction<K extends string, V, D>(
   if (!uid) redirect(`/login?${new URLSearchParams({ next: page })}`);
 
   const email = action.email?.(formData);
-  const refused = (error: MessageCode) => answer(page, email === undefined ? { error } : { error, email }, form);
+  const refused = (error: MessageCode) => {
+    securityLog("workspace-action", "failure", { reason: error, action: action.name, user: uid });
+    return answer(page, email === undefined ? { error } : { error, email }, form);
+  };
 
   const input = action.input ? action.input(formData) : (undefined as V);
   if (isRefusal(input)) return refused(input[REFUSED]);

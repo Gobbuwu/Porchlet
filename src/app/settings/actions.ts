@@ -10,6 +10,7 @@ import { decodePending, encodePending, enrolCookieName, setPendingCookie } from 
 import { dbErrorCode } from "@/lib/db-errors";
 import { field, redirectWithAnswer } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
+import { securityLog } from "@/lib/security-log";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid, nameProblem } from "@/lib/workspaces";
 import { ALL_SESSIONS, NAME_MAX, settingsForms } from "./forms";
@@ -114,6 +115,7 @@ export async function confirmEnrol(formData: FormData): Promise<void> {
   // A wrong code keeps the factor and the cookie: the page shows the same QR and secret again.
   if (!checked.ok) return redirectWithAnswer(PAGE, { error: checked.error }, settingsForms.confirm);
   await setPendingCookie(null);
+  securityLog("authenticator-add", "success", { user: uid });
   redirectWithAnswer(PAGE, { notice: "mfa-enabled" });
 }
 
@@ -147,6 +149,7 @@ export async function removeFactor(formData: FormData): Promise<void> {
     logAuthError("mfa-unenroll", error);
     return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
   }
+  securityLog("authenticator-remove", "success", { user: uid });
   const refreshed = await supabase.auth.refreshSession();
   if (refreshed.error) logAuthError("mfa-refresh", refreshed.error);
   redirectWithAnswer(PAGE, { notice: "mfa-factor-removed" });
@@ -154,7 +157,7 @@ export async function removeFactor(formData: FormData): Promise<void> {
 
 /** "End session" (ADR 0069): one other session of the account, or all of them. */
 export async function endOtherSessions(formData: FormData): Promise<void> {
-  const { supabase } = await signedIn();
+  const { supabase, uid } = await signedIn();
   const form = settingsForms.sessions;
   const chosen = field(formData, "session");
   if (chosen !== ALL_SESSIONS && !isUuid(chosen)) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
@@ -165,6 +168,7 @@ export async function endOtherSessions(formData: FormData): Promise<void> {
     console.warn(`end_other_sessions failed: code=${error.code}`);
     return redirectWithAnswer(PAGE, { error: dbErrorCode(error) ?? GENERIC_ERROR }, form);
   }
+  securityLog("sessions-end", "success", { user: uid });
   // None ended means it had already ended: the person has what they asked for.
   redirectWithAnswer(PAGE, { notice: "sessions-ended" }, form);
 }
@@ -176,7 +180,7 @@ export async function endOtherSessions(formData: FormData): Promise<void> {
  * for /settings. The browser is signed out locally; the account's other sessions go with its row.
  */
 export async function deleteAccount(formData: FormData): Promise<void> {
-  const { supabase } = await signedIn();
+  const { supabase, uid } = await signedIn();
   const form = settingsForms.deleteAccount;
   const problem = await passwordProblem(supabase, field(formData, "current_password"), logAuthError);
   if (problem) return redirectWithAnswer(PAGE, { error: problem }, form);
@@ -184,8 +188,10 @@ export async function deleteAccount(formData: FormData): Promise<void> {
   const { error: deleteError } = await supabase.rpc("delete_account");
   if (deleteError) {
     console.warn(`delete_account failed: code=${deleteError.code}`);
+    securityLog("account-delete", "failure", { user: uid, reason: dbErrorCode(deleteError) ?? GENERIC_ERROR });
     return redirectWithAnswer(PAGE, { error: dbErrorCode(deleteError) ?? GENERIC_ERROR }, form);
   }
+  securityLog("account-delete", "success", { user: uid });
   await endSession(supabase);
   await setPendingCookie(null);
   redirectWithAnswer("/", { notice: "account-deleted" });

@@ -1,6 +1,7 @@
 import { DOWNLOAD_CSP } from "@/lib/csp";
 import { contentDisposition, type FileState, fileStatus } from "@/lib/files";
 import { fetchFile } from "@/lib/supabase/admin";
+import { securityLog } from "@/lib/security-log";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/workspaces";
 
@@ -48,7 +49,10 @@ export async function GET(_request: Request, ctx: RouteContext<"/files/[id]">): 
     console.warn(`file download failed: code=${error.code}`);
     return text(500, "Something went wrong. Try again.");
   }
-  if (!row) return NOT_FOUND();
+  if (!row) {
+    securityLog("file-download", "failure", { reason: "not-allowed", user: auth.claims.sub });
+    return NOT_FOUND();
+  }
   const status = fileStatus(row.state, row.created_at);
   if (status !== null) return text(status === "file missing" ? 410 : 409, STATUS_TEXT[status]);
 
