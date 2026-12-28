@@ -9,7 +9,7 @@ A new instance is set up once, at `/setup` ([ADR 0056](adr/0056-setup-wizard.md)
 - **Node.js 22 or later** and **git** on your computer (the Supabase CLI runs from this repository through `npx`, so nothing else is installed globally). Check with `node --version`.
 - A **GitHub** account, to fork this repository.
 - A **Supabase** account on the free plan (supabase.com).
-- A **Vercel** account on the Hobby plan (vercel.com), signed in with your GitHub account.
+- A **Vercel** account on the Hobby plan (vercel.com), signed in with your GitHub account. Or a **Netlify** account (netlify.com) instead: step 6b.
 - An **SMTP provider** that can send email from an address you control, for example Brevo's free plan (brevo.com). Porchlet does not use Supabase's shared mailer. You need the provider's SMTP host, port, user, password, a sender email address the provider allows you to send from, and a sender name.
 - `openssl` on your computer (to make a key). Any other way to make 64 random characters works too.
 
@@ -71,6 +71,20 @@ Copy the output (64 characters). This is `RATE_LIMIT_KEY`. Keep it in your passw
 
 The app answers on `/` and `/login` now, but sign-up does not work until step 7.
 
+## 6b. Or create the Netlify project
+
+Use this instead of step 6 to host on Netlify. Do steps 1 to 5 first, then come back to step 7.
+
+1. In Netlify, on your team's Projects page, open **Add new project** and choose **Import an existing project**, then GitHub and your fork ([Add new project](https://docs.netlify.com/manage/projects/add-new-project/)). Netlify detects Next.js and sets up its Next.js adapter (`@netlify/plugin-nextjs`) itself ([Next.js on Netlify](https://docs.netlify.com/build/frameworks/framework-setup-guides/nextjs/overview/)); leave the build settings as they are and do not pin the adapter. The Node version comes from the repository's `.nvmrc` ([ADR 0012](adr/0012-ci-pipeline.md)). The build settings are under Project configuration, Developer settings, Continuous deployment ([Build configuration](https://docs.netlify.com/build/configure-builds/overview/)). Deploy the project.
+2. Choose the name: it sets the address `https://<name>.netlify.app` ([Customize project name](https://docs.netlify.com/manage/projects/customize-project-name-and-cover-image/)).
+3. Open Project configuration, Environment variables, and add the same five variables as in the table in step 6 ([environment variables](https://docs.netlify.com/build/environment-variables/get-started/)), with `SITE_URL` set to `https://<name>.netlify.app` or your own domain. Mark `SUPABASE_SECRET_KEY` and `RATE_LIMIT_KEY` as **Contains secret values**. Leave `TRUSTED_PROXY_HOPS` unset: the default of 1 is right for Netlify ([ADR 0029](adr/0029-visitor-ip-and-https-behind-netlify.md), [settings.md](settings.md)).
+4. A change to a variable takes effect only after a new build and deploy: on the Deploys page choose **Trigger deploy** ([Manage deploys](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/)). Do this after step 3, and again after any later change.
+5. A new project may be private (visible to your team only). Under Project configuration, General, Visitor access, Project visibility, make production **Public**; Deploy Previews have their own setting ([Project visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/)).
+
+Differences from Vercel, measured on a `netlify.app` address ([M2.md](milestones/M2.md) section 16): Netlify sends its own `Strict-Transport-Security` value, and files under `/_next/static/` are served without the app's security headers.
+
+In the steps below, where they name Vercel, use your Netlify project.
+
 ## 7. Run the setup wizard
 
 Open `https://<your site>/setup`. You see three forms, Check, Configure and Claim. Each one asks for a Supabase **access token**. The token proves you control the project; it is used for that one request and never stored or logged.
@@ -123,6 +137,7 @@ Not run by the author of this guide; the R6 run (#206) follows it literally and 
 Unverified:
 - Supabase dashboard labels and navigation in steps 3 and 7 (Project Settings, API / API Keys, access-token page, scoped token permissions screen), and that the project ref is 20 lowercase letters.
 - Step 4 end to end: `npx supabase login`, `link --project-ref`, `db push --remote` against a hosted project (the flags exist in CLI 3.5.0 per `--help`; a prompt for the database password on link and a y/n on push are assumed from the CLI's behaviour).
+- Netlify UI labels and the order of step 6b (read in Netlify's docs on 2026-12-27, not run by following this guide; the Developer settings name was seen in the dashboard that day).
 - Vercel UI labels (Add New, Project, Environment Variables, Redeploy), that Hobby accepts the import of a fork, and that the default address is `<project-name>.vercel.app`.
 - Brevo: the sender-menu name. Measured on porchlet-test 2026-12-09 (#205): host `smtp-relay.brevo.com`, port 587, login and key from SMTP & API > SMTP keys, sender must be verified, confirmation email delivered.
 - The sign-up and confirmation path through the wizard's SMTP on a hosted project (M5 #157 used Add user instead).
