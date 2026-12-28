@@ -340,7 +340,7 @@
       "id": "raise-mfa-ok-verified-factor",
       "control": "raise-mfa-ok-verified-factor",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
       "plant": "private.aal2() or not exists",
       "with": "true or not exists"
     },
@@ -567,6 +567,70 @@
       "file": "supabase/migrations/20261228100000_delete_workspace.sql",
       "plant": "select w.name into v_name from public.workspaces w where w.id = p_workspace_id for update;",
       "with": "select w.name into v_name from public.workspaces w where w.id = p_workspace_id;"
+    },
+    {
+      "id": "raise-mfa-ok-ended-session",
+      "control": "raise-mfa-ok-ended-session",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "    (select auth.jwt()) ->> 'session_id' is null\n    or exists (",
+      "with": "    true or exists ("
+    },
+    {
+      "id": "raise-list-sessions-mfa",
+      "control": "raise-list-sessions-mfa",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "begin\n  if not private.mfa_ok() then\n    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  return query",
+      "with": "begin\n  return query"
+    },
+    {
+      "id": "raise-list-sessions-own-only",
+      "control": "raise-list-sessions-own-only",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "where s.user_id = (select auth.uid()) and (s.not_after",
+      "with": "where (s.not_after"
+    },
+    {
+      "id": "raise-end-other-sessions-mfa",
+      "control": "raise-end-other-sessions-mfa",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  -- Without a current",
+      "with": "    null;\n  end if;\n  -- Without a current"
+    },
+    {
+      "id": "raise-end-other-sessions-no-current",
+      "control": "raise-end-other-sessions-no-current",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "    raise exception 'not_allowed' using errcode = '42501';",
+      "with": "    null;"
+    },
+    {
+      "id": "raise-end-other-sessions-own-only",
+      "control": "raise-end-other-sessions-own-only",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "where s.user_id = v_uid and s.id::text <> v_current",
+      "with": "where s.id::text <> v_current"
+    },
+    {
+      "id": "raise-end-other-sessions-keeps-current",
+      "control": "raise-end-other-sessions-keeps-current",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": "s.user_id = v_uid and s.id::text <> v_current and",
+      "with": "s.user_id = v_uid and"
+    },
+    {
+      "id": "raise-end-other-sessions-chosen-one",
+      "control": "raise-end-other-sessions-chosen-one",
+      "kind": "raise",
+      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "plant": " and (p_session_id is null or s.id = p_session_id);",
+      "with": ";"
     }
   ]
 }
