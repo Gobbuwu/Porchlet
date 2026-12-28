@@ -14,6 +14,7 @@ import { expect, test, waitForHydration } from "./support/test";
 import { alertIn, confirmAndChoosePassword, fillLogin, newUser, signUp, signUpAndConfirm } from "./support/users";
 import { publicClient, readSession } from "./support/clients";
 import { createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "./support/workspaces";
+import { pressAndConfirm } from "@e2e/support/confirm";
 
 // M2 PR 3: invites (docs/milestones/M2.md, threat model T5, T6, T8, T9, T14; ADR 0024).
 // The hourly cap is in invite-cap.spec.ts, which runs after these (playwright.config.ts).
@@ -162,7 +163,7 @@ test("an invitation accepted after the owner's page loaded can't be withdrawn", 
   await pageB.getByRole("button", { name: "Join workspace" }).click();
   await expect(pageB).toHaveURL(`${SITE}/w/${wid}?notice=joined-workspace`);
 
-  await openInvitations(page).getByRole("button", { name: "Withdraw invitation" }).click();
+  await pressAndConfirm(openInvitations(page), "Withdraw invitation");
   await expect(alertIn(page)).toHaveText("This invitation was already accepted, so it can't be withdrawn.");
   await page.goto(`/w/${wid}`);
   await expect(memberItems(page).filter({ hasText: b.email })).toContainText("client");
@@ -175,7 +176,7 @@ test("withdrawing an invitation deletes the unused account, so the address can s
   const e = newUser("withdrawn");
   await inviteFromPage(page, e.email, EMAILED);
   const emailLink = await inviteEmailLink(e.email);
-  await openInvitations(page).getByRole("button", { name: "Withdraw invitation" }).click();
+  await pressAndConfirm(openInvitations(page), "Withdraw invitation");
   await expect(page.getByRole("status")).toHaveText("Invitation withdrawn.");
   await expect(openInvitations(page)).toHaveCount(0);
 
