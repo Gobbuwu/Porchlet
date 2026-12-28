@@ -1,10 +1,10 @@
-import { publicClient, readSession, secretClient, sessionCookies } from "@e2e/support/clients";
+import { publicClient, readSession, sessionCookies } from "@e2e/support/clients";
 import { download, fileItem, openProject, upload } from "@e2e/support/files";
 import { SITE } from "@e2e/support/invites";
 import { expect, randomIp, test } from "@e2e/support/test";
 import { alertIn, fillLogin, signUpAndConfirm } from "@e2e/support/users";
-import { createProject, createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "@e2e/support/workspaces";
-import type { BrowserContext, Page } from "@playwright/test";
+import { addMember, createProject, createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "@e2e/support/workspaces";
+import type { Page } from "@playwright/test";
 
 // M4 issue #115, ADR 0052, spec #104 US10, US11, D9 (locked, ADR 0049): a client deletes their
 // account on /settings. UI contract:
@@ -116,22 +116,14 @@ test("five wrong passwords block deleting an account, even with the right one ne
   await other.close();
 });
 
-// Test setup, as joinAsClient does: the app has no way to make a second owner, so the secret key
-// adds the membership. The person is an owner who is not the instance admin and has no second factor.
-async function makeOwner(context: BrowserContext, workspaceId: string) {
-  const { access_token } = await readSession(context);
-  const userId = (JSON.parse(Buffer.from(access_token.split(".")[1], "base64url").toString("utf8")) as { sub: string }).sub;
-  const res = await secretClient().from("workspace_members").insert({ workspace_id: workspaceId, user_id: userId, role: "owner" });
-  expect(res.status, `add owner: ${JSON.stringify(res.error)}`).toBe(201);
-}
-
 test("an owner can't delete their account while they own a workspace", async ({ browser, page, context }) => {
   const admin = await browser.newContext();
   const adminPage = await admin.newPage();
   await logInAsAdmin(adminPage);
   const wid = await createWorkspace(adminPage, uniqueName("Owner delete"));
   const person = await signUpAndConfirm(page, "delete-owner");
-  await makeOwner(context, wid);
+  // The app has no way to make a second owner. This one is not the instance admin and has no second factor.
+  await addMember(context, wid, "owner");
 
   await page.goto("/settings");
   await tryDelete(page, person.password);

@@ -10,6 +10,7 @@ import {
   projectItem,
   uniqueName,
 } from "./support/workspaces";
+import { anyButton, pressAndConfirm } from "@e2e/support/confirm";
 
 // M2 PR 2: workspaces and projects (docs/milestones/M2.md, threat model T1, T11, T13, T14).
 
@@ -55,8 +56,8 @@ test("the admin creates a workspace and manages its projects", async ({ page }) 
   const members = page.getByRole("list", { name: "Members" }).getByRole("listitem");
   await expect(members).toHaveCount(1);
   await expect(members.first()).toContainText(adminUser().email);
-  await expect(page.getByRole("button", { name: "Leave workspace" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Remove from workspace" })).toHaveCount(0);
+  await expect(anyButton(page.getByRole("main"), "Leave workspace")).toHaveCount(0);
+  await expect(anyButton(page.getByRole("main"), "Remove from workspace")).toHaveCount(0);
 
   await page.goto("/w");
   await expect(page.getByRole("link", { name })).toHaveAttribute("href", `/w/${wid}`);
@@ -96,14 +97,14 @@ test("a client sees projects read-only and co-members without emails, then leave
   await expect(page.getByText("You are a client of this workspace.")).toBeVisible();
   await expect(projectItem(page, "Logo")).toBeVisible();
   for (const button of ["Rename", "Archive", "Create project", "Remove from workspace"]) {
-    await expect(page.getByRole("button", { name: button })).toHaveCount(0);
+    await expect(anyButton(page.getByRole("main"), button)).toHaveCount(0);
   }
   // Clients see display names only (decision D3): neither the owner's email nor their own.
   const members = page.getByRole("list", { name: "Members" });
   await expect(members.getByRole("listitem")).toHaveCount(2);
   await expect(members).not.toContainText("@");
 
-  await page.getByRole("button", { name: "Leave workspace" }).click();
+  await pressAndConfirm(page.getByRole("main"), "Leave workspace");
   await expect(page).toHaveURL(/\/w\?notice=left-workspace$/);
   await expect(page.getByRole("status")).toHaveText("You left the workspace.");
   await expect(page.getByText("You are not in any workspace yet.")).toBeVisible();
@@ -124,7 +125,7 @@ test("an owner removes a client, whose next page load is refused", async ({ brow
   await adminPage.reload();
   const row = adminPage.getByRole("list", { name: "Members" }).getByRole("listitem", { name: client.email });
   await expect(row).toContainText("client");
-  await row.getByRole("button", { name: "Remove from workspace" }).click();
+  await pressAndConfirm(row, "Remove from workspace");
   await expect(adminPage.getByRole("status")).toHaveText("Member removed.");
   await expect(row).toHaveCount(0);
 
@@ -248,9 +249,9 @@ test.describe("without JavaScript", () => {
     // Removed from a second tab first, so the first tab's Remove button is for a member who is gone.
     const other = await admin.newPage();
     await other.goto(`/w/${wid}`);
-    await other.getByRole("listitem", { name: client.email }).getByRole("button", { name: "Remove from workspace" }).click();
+    await pressAndConfirm(other.getByRole("listitem", { name: client.email }), "Remove from workspace");
     await expect(other.getByRole("status")).toHaveText("Member removed.");
-    await stale.getByRole("listitem", { name: client.email }).getByRole("button", { name: "Remove from workspace" }).click();
+    await pressAndConfirm(stale.getByRole("listitem", { name: client.email }), "Remove from workspace");
     await expect(stale).toHaveURL(/error=not-allowed&form=member-/);
     await expect(alertIn(stale)).toHaveText("You can't do that in this workspace.");
     await admin.close();

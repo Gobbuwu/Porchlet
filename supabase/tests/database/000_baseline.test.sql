@@ -349,8 +349,7 @@ select t.tbl, u.expr,
 -- one that does, or is a view whose query reads one that does; a rule when it is on, or names,
 -- such a relation. A view command that an
 -- INSTEAD OF trigger handles is not counted: the trigger's function is security definer (gate A),
--- so what it writes runs as its owner. Supabase's default privileges give service_role every
--- privilege on a new public view, so a simple view needs security_invoker or that grant revoked.
+-- so what it writes runs as its owner. service_role counts like any other role.
 create temp view write_route_gaps (rel, problem) as
 with recursive
 reach (oid) as (
@@ -695,8 +694,8 @@ reset role;
 -- zz_gate_vbase: a check no API role can run, no grants. Its routes: a view (zz_gate_v), a view
 -- over that view (zz_gate_vn), a rule on a table (zz_gate_rsrc), a rule on a join view
 -- (zz_gate_vr). Controls: a security_invoker view (zz_gate_vi), a join view with no rule
--- (zz_gate_vj), a view only selected (zz_gate_vro). zz_gate_vsr keeps the default privileges,
--- which give service_role every privilege on a new public view. zz_gate_vr is reported twice: its
+-- (zz_gate_vj), a view only selected (zz_gate_vro). zz_gate_vsr is
+-- writable by service_role only. zz_gate_vr is reported twice: its
 -- instead rule makes it a view that authenticated can write (pg_relation_is_updatable counts
 -- rules). zz_gate_vq is reported for Supabase's two read-only roles too: they read every relation
 -- through pg_read_all_data, and its query runs as them.
@@ -777,6 +776,7 @@ grant select on public.zz_gate_vq2, public.zz_gate_vq3 to authenticated;
 grant insert on public.zz_gate_v, public.zz_gate_vn, public.zz_gate_vi, public.zz_gate_vj, public.zz_gate_vr,
   public.zz_gate_rsrc, public.zz_gate_vtrg to authenticated;
 grant select on public.zz_gate_vro, public.zz_gate_vsr, public.zz_gate_vq to authenticated;
+grant select, insert, update, delete on public.zz_gate_vsr to service_role;
 grant select, insert on public.zz_gate_vplain, public.zz_gate_vdef to authenticated;
 
 select set_eq($$ select rel, problem from write_route_gaps where rel like 'public.zz\_gate%' or rel like 'zz\_gate\_api.%' $$,
@@ -853,7 +853,7 @@ reset role;
 set local role service_role;
 select throws_ok($$ insert into public.zz_gate_vsr values (1) $$, '42501',
   'permission denied for function zz_gate_bool',
-  'the default privileges let service_role write a new public view, and the base table''s check runs as service_role');
+  'a view service_role may write runs the base table''s check as service_role');
 reset role;
 
 select * from finish();
