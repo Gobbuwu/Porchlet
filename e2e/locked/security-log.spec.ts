@@ -98,7 +98,7 @@ test("sign-in, second factor, password change, refused actions and sign-out are 
     const typed = [user.email, protectedUser.email, user.password, next, "wrong-password-typed", "basketball123", "typed-name", "typed-content"];
     for (const value of typed) expect(app.output(), "the output holds nothing typed").not.toContain(value);
     expect(app.output()).not.toMatch(/eyJ[\w-]+\.[\w-]+\./);
-    for (const l of linesIn(app.output())) expect(JSON.stringify(l)).not.toMatch(new RegExp(`"(${wrong}|${right})"`));
+    for (const code of [wrong, right]) expect(app.output(), "the output holds no code").not.toContain(`"${code}"`);
     await context.close();
   } finally {
     await app.stop();
