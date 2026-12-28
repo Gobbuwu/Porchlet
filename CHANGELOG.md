@@ -25,6 +25,7 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 - Workspaces and files: the project page shows who uploaded a file and when (#264); Porchlet's own error page with a retry button, page titles that name the workspace and project, and Log out on every signed-in page (#265).
 - Deleting a file, removing a member, withdrawing an invitation and leaving a workspace each ask first, also without JavaScript (#266).
 - An owner can rename a workspace, and delete it with its files by typing its name; after that they can delete their account too. Every member can set a display name on the settings page (#267, ADR 0066).
+- Supabase's secret key reads and writes no Porchlet table except where a migration grants it, the same on a local stack and a hosted project (#269, ADR 0067).
 
 ### Known gaps
 
