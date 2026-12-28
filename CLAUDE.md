@@ -56,6 +56,10 @@ Cloud or sandbox tips:
   label the rest "unverified", and verify every unverified item in a PR before it merges.
 - **Root causes.** Fix the cause and the whole class of failure, not one instance. Never re-run a
   flaky test to make it pass; find out why it fails. Don't weaken or skip a test or CI gate.
+- **Repeat mistakes become checks** (ADR 0065). When a mistake is likely to happen again, add a lint rule,
+  type or test that catches it, with an error message that says how to fix the cause.
+- **Comments** explain why, never what the code does (new or changed code only). If a comment asks people
+  not to do something, replace it with a check where possible.
 - **One PR per change**, CI green before merge, squash merge only. Run `/code-review` on the PR's
   diff and fix real findings before merging. Ask the owner before merging unless they said otherwise.
 - **No force-pushes, no direct pushes to `main`.** The `main` ruleset enforces both.
