@@ -188,5 +188,5 @@ export async function deleteAccount(formData: FormData): Promise<void> {
   }
   await endSession(supabase);
   await setPendingCookie(null);
-  redirectWithAnswer("/", { notice: "account-deleted" });
+  redirect("/auth/signed-out?account-deleted");
 }
