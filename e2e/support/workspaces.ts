@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { upgradeToAal2, withAdminLoginLock } from "./admin-mfa";
-import { readSession, secretClient, userClient } from "./clients";
+import { readSession, userClient } from "./clients";
+import { literal, query } from "./pg-wire";
 import { fillLogin } from "./users";
 
 // The instance admin that scripts/e2e/make-admin.sh made for this stack (decision D4). Only the
@@ -71,14 +72,18 @@ export async function rpc(context: BrowserContext, fn: string, args: Record<stri
   return (await userClient(context)).rpc(fn, args);
 }
 
-// Makes the signed-in user of `client` a client of the workspace: test setup, so it adds the
-// membership row with the local stack's secret key, the row accept_invitation adds. Going through
-// create_invitation would spend the E2E admin's 20 invitations an hour (ADR 0024), which the whole
-// suite shares, and the tests of inviting itself need (e2e/invites.spec.ts and invite-cap.spec.ts
-// invite through the app; supabase/tests/database pins the RPCs).
-export async function joinAsClient(client: BrowserContext, workspaceId: string) {
-  const { access_token } = await readSession(client);
+// Adds a membership row for the signed-in user of `context`, as postgres: test setup only. The secret
+// key can't write tables, on a hosted project or here (ADR 0063, #269), so this goes through SQL.
+export async function addMember(context: BrowserContext, workspaceId: string, role: "owner" | "client") {
+  const { access_token } = await readSession(context);
   const userId = (JSON.parse(Buffer.from(access_token.split(".")[1], "base64url").toString("utf8")) as { sub: string }).sub;
-  const res = await secretClient().from("workspace_members").insert({ workspace_id: workspaceId, user_id: userId, role: "client" });
-  expect(res.status, `add client: ${JSON.stringify(res.error)}`).toBe(201);
+  await query(
+    `insert into public.workspace_members (workspace_id, user_id, role) values (${[workspaceId, userId, role].map(literal).join(", ")})`,
+  );
 }
+
+// Makes the signed-in user of `client` a client of the workspace: the row accept_invitation adds.
+// Going through create_invitation would spend the E2E admin's 20 invitations an hour (ADR 0024),
+// which the whole suite shares, and the tests of inviting itself need (e2e/invites.spec.ts and
+// invite-cap.spec.ts invite through the app; supabase/tests/database pins the RPCs).
+export const joinAsClient = (client: BrowserContext, workspaceId: string) => addMember(client, workspaceId, "client");
