@@ -8,7 +8,8 @@
 // C = an outsider: a confirmed account in no workspace.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { BrowserContext, Page } from "@playwright/test";
+import type { BrowserContext, Locator, Page } from "@playwright/test";
+import { pressAndConfirm } from "../../e2e/support/confirm";
 import { expect, test, waitForHydration } from "../../e2e/support/test";
 import { signUpAndConfirm, newUser, isAuthCookie } from "../../e2e/support/users";
 import { createProject, createWorkspace, logInAsAdmin, projectItem, uniqueName } from "../../e2e/support/workspaces";
@@ -33,9 +34,9 @@ async function joinWithLink(page: Page, link: string) {
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}/);
 }
 
-async function submit(page: Page, scope: ReturnType<Page["locator"]> | Page, button: string) {
+async function submit(page: Page, scope: Locator, button: string) {
   await waitForHydration(page);
-  await scope.getByRole("button", { name: button }).click();
+  await pressAndConfirm(scope, button);
 }
 
 test("record R3 HAR as A", async ({ browser, page: bPage, context: bContext }) => {
