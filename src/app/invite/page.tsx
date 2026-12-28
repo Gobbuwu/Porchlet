@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { AuthForm } from "@/components/auth-form";
+import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
 import { isInviteToken } from "@/lib/invites";
@@ -43,6 +44,7 @@ export default async function InvitePage({ searchParams }: PageProps<"/invite">)
           This invite link is not valid. Ask for a new one.
         </p>
       )}
+      <LogOut />
     </main>
   );
 }
