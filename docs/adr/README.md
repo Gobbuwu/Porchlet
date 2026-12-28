@@ -64,5 +64,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0062](0062-asvs-403-password-and-session-limits.md) | ASVS 4.0.3 L2 alignment: 12-character passwords, 12-hour absolute sessions, idle limit kept at 2 hours (deviation) | Accepted |
 | [0063](0063-service-role-grants-explicit.md) | service_role gets explicit grants for secret-key REST reads | Accepted |
 | [0066](0066-delete-workspace.md) | An owner deletes a workspace, files first | Accepted |
+| [0067](0067-service-role-default-privileges.md) | service_role gets nothing by default, checked by a catalog test | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
