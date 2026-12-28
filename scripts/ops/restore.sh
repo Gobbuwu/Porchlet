@@ -27,9 +27,10 @@ query() { psql "$DATABASE_URL" -X -w -q -t -A -v ON_ERROR_STOP=1 -c "$1"; }
 
 node "$here/stored-files.mjs" check "$dir/files"
 if [ "$files_only" = false ]; then
-  while read -r table; do
+  while read -r table columns; do
     [[ $table =~ ^(public|private|auth)\.[a-z_]+$ ]] || stop "tables.txt names something that is not a table: $table"
-    [ -f "$dir/rows/$table.csv" ] || stop "$dir is not a complete backup: rows/$table.csv is missing"
+    [[ $columns =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]] || stop "tables.txt does not name the columns of $table"
+    [ -f "$dir/rows/$table.copy" ] || stop "$dir is not a complete backup: rows/$table.copy is missing"
   done <"$dir/tables.txt"
   applied=$(query "select version from supabase_migrations.schema_migrations order by version")
   [ "$applied" = "$(cat "$dir/migrations.txt")" ] ||
@@ -45,11 +46,9 @@ if [ "$files_only" = false ]; then
     # Triggers and foreign keys rest: the rows were consistent when they were read.
     echo "set local session_replication_role = replica;"
     # Rows a migration made itself (the instance row) give way to the backup's.
-    while read -r table; do case $table in auth.*) ;; *) echo "delete from $table;" ;; esac; done <"$dir/tables.txt"
-    while read -r table; do
-      columns=$(head -1 "$dir/rows/$table.csv" | tr -d '\r')
-      [[ $columns =~ ^[a-z0-9_]+(,[a-z0-9_]+)*$ ]] || stop "rows/$table.csv does not start with its column names"
-      echo "\\copy $table ($columns) from '$dir/rows/$table.csv' with (format csv, header)"
+    while read -r table _; do case $table in auth.*) ;; *) echo "delete from $table;" ;; esac; done <"$dir/tables.txt"
+    while read -r table columns; do
+      echo "\\copy $table ($columns) from '$dir/rows/$table.copy'"
     done <"$dir/tables.txt"
     # Identity counters go on after the highest restored id.
     cat <<'SQL'
@@ -66,7 +65,10 @@ SQL
   echo "restore: the rows are in"
 fi
 
-node "$here/stored-files.mjs" restore "$dir/files"
+there=$(mktemp)
+trap 'rm -f "$there"' EXIT
+query "select coalesce(json_agg(name), '[]') from storage.objects where bucket_id = 'deliverables'" >"$there"
+node "$here/stored-files.mjs" restore "$dir/files" "$there"
 missing=$(query "select count(*) from public.files f where f.state = 'stored' and not exists
                   (select 1 from storage.objects o where o.bucket_id = 'deliverables' and o.name = f.object_path)")
 [ "$missing" = 0 ] || stop "everything in the backup is restored, but $missing file(s) in the rows have no bytes in it: they were deleted while the backup ran, or were already missing"
