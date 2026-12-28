@@ -10,7 +10,8 @@ import { supabaseEnv } from "./clients";
 // build time, so a different environment variable at `next start` changes nothing. Instead the copy
 // gets its own directory with the app's `.next` build in which every occurrence of the stack's URL
 // is replaced by a loopback address where nothing listens (port 1: connection refused at once),
-// and runs there with that URL in its environment too. No change to the app or its configuration.
+// and runs there with that URL in its environment too. A test may give another loopback address, such
+// as a server that answers some calls with an error (e2e/support/failing-rest.ts). No change to the app or its configuration.
 // Needs the production build (`npm run build`, as for the rest of E2E) and `.env.local`.
 const DEAD_URL = "http://127.0.0.1:1";
 
@@ -40,7 +41,7 @@ function freePort(): Promise<number> {
 
 export type UnavailableApp = { url: string; stop: () => Promise<void> };
 
-export async function startUnavailableApp(): Promise<UnavailableApp> {
+export async function startUnavailableApp(supabaseUrl = DEAD_URL): Promise<UnavailableApp> {
   if (!existsSync(".next/BUILD_ID")) throw new Error("no production build: run npm run build first");
   const live = supabaseEnv().url;
   const dir = mkdtempSync(join(tmpdir(), "porchlet-unavailable-"));
@@ -49,13 +50,13 @@ export async function startUnavailableApp(): Promise<UnavailableApp> {
     if (existsSync(file)) cpSync(file, join(dir, file));
   }
   symlinkSync(join(process.cwd(), "node_modules"), join(dir, "node_modules"), "dir");
-  replaceInTree(join(dir, ".next"), live, DEAD_URL);
+  replaceInTree(join(dir, ".next"), live, supabaseUrl);
 
   const port = await freePort();
   const child: ChildProcess = spawn(
     process.execPath,
     [join(dir, "node_modules/next/dist/bin/next"), "start", "--hostname", "127.0.0.1", "--port", String(port)],
-    { cwd: dir, env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: DEAD_URL }, stdio: "ignore" },
+    { cwd: dir, env: { ...process.env, NEXT_PUBLIC_SUPABASE_URL: supabaseUrl }, stdio: "ignore" },
   );
   const stop = async () => {
     if (child.exitCode === null) {
