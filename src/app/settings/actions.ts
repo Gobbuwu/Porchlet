@@ -147,6 +147,7 @@ export async function removeFactor(formData: FormData): Promise<void> {
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) {
     logAuthError("mfa-unenroll", error);
+    securityLog("authenticator-remove", "failure", { user: uid, reason: GENERIC_ERROR });
     return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
   }
   securityLog("authenticator-remove", "success", { user: uid });
@@ -166,6 +167,7 @@ export async function endOtherSessions(formData: FormData): Promise<void> {
   const { error } = await supabase.rpc("end_other_sessions", chosen === ALL_SESSIONS ? {} : { p_session_id: chosen });
   if (error) {
     console.warn(`end_other_sessions failed: code=${error.code}`);
+    securityLog("sessions-end", "failure", { user: uid, reason: dbErrorCode(error) ?? GENERIC_ERROR });
     return redirectWithAnswer(PAGE, { error: dbErrorCode(error) ?? GENERIC_ERROR }, form);
   }
   securityLog("sessions-end", "success", { user: uid });

@@ -298,6 +298,9 @@ export async function confirmEmailLink(_state: FormAnswer, formData: FormData): 
     const { error: acceptError } = await supabase.rpc("accept_invitation", { p_token: inviteToken });
     const acceptCode = acceptError ? dbErrorCode(acceptError) : undefined;
     if (acceptError && !acceptCode) console.warn(`invite accept failed: code=${acceptError.code}`);
+    if (acceptError) {
+      securityLog("workspace-action", "failure", { reason: acceptCode ?? "invite-not-joined", action: "invite accept", user: data.user?.id });
+    }
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: "link-used" });
     // The reason the database gave, or a general one; the account works either way.
     redirectWithAnswer("/reset", acceptError ? { error: acceptCode ?? "invite-not-joined" } : { notice: "invite-joined" });
