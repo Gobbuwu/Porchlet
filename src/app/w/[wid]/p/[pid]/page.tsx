@@ -145,7 +145,12 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
                 </AuthForm>
               ) : null}
               {canDelete.has(f.id) ? (
-                <AuthForm action={deleteFile} initialState={answers.form(forms.file(f.id))} submitLabel="Delete">
+                <AuthForm
+                  action={deleteFile}
+                  initialState={answers.form(forms.file(f.id))}
+                  submitLabel="Delete"
+                  confirm={`Delete ${f.name}${f.kind === "deliverable" ? " and the decisions on it" : ""}? This can't be undone.`}
+                >
                   <input type="hidden" name="workspace_id" value={wid} />
                   <input type="hidden" name="project_id" value={pid} />
                   <input type="hidden" name="file_id" value={f.id} />

@@ -52,8 +52,8 @@ Source: [M2.md](milestones/M2.md), section 1 Scope and section 3 PR breakdown. M
 | M2-US2 | An owner creates, renames and archives projects in a workspace. | met | `040_workspaces.test.sql`; `e2e/workspaces.spec.ts` |
 | M2-US3 | An owner invites a client by email, and the client gets a link. | met | `supabase/tests/database/050_invitations.test.sql`; `e2e/invites.spec.ts` |
 | M2-US4 | For an address that already has an account, the owner copies the link instead (decision D2). | met | `e2e/invites.spec.ts` |
-| M2-US5 | An owner withdraws a pending invitation. | met | `050_invitations.test.sql`; `e2e/invites.spec.ts` |
-| M2-US6 | An owner removes a client, and a client leaves a workspace. | met | `040_workspaces.test.sql`; `e2e/workspaces.spec.ts` (removed client's next load is refused) |
+| M2-US5 | An owner withdraws a pending invitation. | met | `050_invitations.test.sql`; `e2e/invites.spec.ts`; `e2e/confirm-steps.spec.ts` (asked first) |
+| M2-US6 | An owner removes a client, and a client leaves a workspace. | met | `040_workspaces.test.sql`; `e2e/workspaces.spec.ts` (removed client's next load is refused); `e2e/confirm-steps.spec.ts` (asked first) |
 | M2-US7 | Only the confirmed account whose email the invitation names can accept it, once, within 7 days. | met | `050_invitations.test.sql`; `e2e/invites.spec.ts` (wrong account, expired, used) |
 | M2-US8 | Owners see their members' emails; clients see co-members' display names only (decision D3). | met | `supabase/tests/database/010_profiles.test.sql`, `040_workspaces.test.sql` (profiles widened to co-members) |
 | M2-US9 | A person outside a workspace, or a client of another one, sees nothing of it. | met | `supabase/tests/database/005_policy_matrix.test.sql`; `e2e/workspaces.spec.ts`; SiegeKit R2 |
@@ -74,8 +74,8 @@ Source: spec issue #48 user stories; status from [M3.md section 30](milestones/M
 | M3-US6 | A client marks a deliverable "approved" or "changes requested" with an optional comment. | met | `e2e/approvals.spec.ts`; `supabase/tests/database/150_approvals.test.sql` |
 | M3-US7 | A client changes their decision later, and only the current one counts. | met | `e2e/approvals.spec.ts`; `150_approvals.test.sql` |
 | M3-US8 | An owner sees each client's current decision and comment on each deliverable. | met | `e2e/approvals.spec.ts` |
-| M3-US9 | A client deletes the files they uploaded. | met | `e2e/file-deletes.spec.ts`; `supabase/tests/database/140_file_deletes.test.sql` |
-| M3-US10 | An owner deletes any file in their workspace. | met | `e2e/file-deletes.spec.ts`; `140_file_deletes.test.sql` |
+| M3-US9 | A client deletes the files they uploaded. | met | `e2e/file-deletes.spec.ts`; `supabase/tests/database/140_file_deletes.test.sql`; `e2e/confirm-steps.spec.ts` (asked first) |
+| M3-US10 | An owner deletes any file in their workspace. | met | `e2e/file-deletes.spec.ts`; `140_file_deletes.test.sql`; `e2e/confirm-steps.spec.ts` (asked first) |
 | M3-US11 | A member gets a clear message when a file is over 4 MB, of a refused type, over the workspace quota or over the upload rate. | met | `e2e/upload-limits.spec.ts`; `supabase/tests/database/130_upload_limits.test.sql` |
 | M3-US12 | The upload form works without JavaScript. | met | `e2e/upload-limits.spec.ts` (refusal, JavaScript off) at M3 close; the successful upload was a named gap, closed in M4 (M4-US13) by `e2e/upload-no-js.spec.ts` |
 | M3-US13 | A file whose upload or delete was cut off shows "file missing" or "upload failed" and can be deleted. | met | `e2e/file-deletes.spec.ts`, `e2e/store-failure.spec.ts` |
