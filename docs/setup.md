@@ -50,7 +50,7 @@ npx supabase db push --remote
 openssl rand -base64 48
 ```
 
-Copy the output (64 characters). This is `RATE_LIMIT_KEY`. Keep it in your password manager. The wizard stores only its hash in the database; if you lose the key you must make a new one, set it on Vercel and run Configure again.
+Copy the output (64 characters). This is `RATE_LIMIT_KEY`. Keep it in your password manager. The wizard stores only its hash in the database; if you lose it, make a new one: before Claim (step 7), set it on your host, redeploy and run Configure again; after Claim the wizard is gone, so follow [operations.md](operations.md), "Replace the rate-limit key".
 
 ## 6. Create the Vercel project and set the variables
 
@@ -81,7 +81,7 @@ Use this instead of step 6 to host on Netlify. Do steps 1 to 5 first, then come 
 4. A change to a variable takes effect only after a new build and deploy: on the Deploys page choose **Trigger deploy** ([Manage deploys](https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/)). Do this after step 3, and again after any later change.
 5. A new project may be private (visible to your team only). Under Project configuration, General, Visitor access, Project visibility, make production **Public**; Deploy Previews have their own setting ([Project visibility](https://docs.netlify.com/manage/security/secure-access-to-sites/project-visibility/)).
 
-Differences from Vercel, measured on a `netlify.app` address ([M2.md](milestones/M2.md) section 16): Netlify sends its own `Strict-Transport-Security` value, and files under `/_next/static/` are served without the app's security headers.
+Differences from Vercel, measured on a `netlify.app` address ([M2.md](milestones/M2.md) section 16): Netlify sends its own `Strict-Transport-Security` value. Netlify serves files under `/_next/static/` and the favicon without running the app, so `netlify.toml` gives those paths the app's security headers ([M6.md](milestones/M6.md), #207).
 
 In the steps below, where they name Vercel, use your Netlify project.
 
@@ -127,8 +127,8 @@ Then open `https://<your site>/setup` again: it answers 404, and will for good. 
 ## If something goes wrong
 
 - **The build fails on Vercel.** Open the deployment's build log; the first error line says why.
-- **Sign-up shows "Something went wrong" or no email arrives.** The SMTP values are wrong or the provider refused the sender. Fix them with the provider, then run Configure again.
-- **Invite emails have no working link.** `SITE_URL` is not on the same host as Supabase Auth's site URL (Configure sets Auth's to `SITE_URL`). Correct `SITE_URL`, redeploy, run Configure again.
+- **Sign-up shows "Something went wrong" or no email arrives.** The SMTP values are wrong or the provider refused the sender. Fix them with the provider, then run Configure again; after Claim, change them in the Supabase dashboard instead ([operations.md](operations.md), "Change a setting after Claim").
+- **Invite emails have no working link.** `SITE_URL` is not on the same host as Supabase Auth's site URL (Configure sets Auth's to `SITE_URL`). Correct `SITE_URL`, redeploy, run Configure again; after Claim, see [operations.md](operations.md), "Change a setting after Claim".
 - **The site shows "This service is unavailable right now".** A free Supabase project that has been idle is paused; restore it in the Supabase dashboard (see [operations.md](operations.md)).
 - **Upgrading later:** [operations.md](operations.md), "Upgrade".
 
