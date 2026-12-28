@@ -1,6 +1,6 @@
 # 0060. Release documents: guide, settings, SECURITY.md, legal files, and the lost design doc
 
-- Status: Accepted (2026-12-09, M6 spec #195 D6 to D8, D10 to D12; self-reviewed under full autonomy).
+- Status: Accepted (2026-12-09, M6 spec #195 D6 to D8, D10 to D12; self-reviewed under full autonomy). Decision 5 is replaced by [ADR 0064](0064-no-lawyer-review-for-1-0.md) (2026-12-28).
 
 ## Context
 

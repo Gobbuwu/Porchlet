@@ -1,6 +1,6 @@
 # Privacy policy template for Porchlet operators
 
-> **This is a template, not legal advice.** Not yet reviewed by a lawyer. v0.1.0 ships with this review as a named gap; the review is required before 1.0. It is a starting point written by the Porchlet project (an MIT-licensed, self-hosted project that keeps no user data). You, the operator, run an instance and decide why and how personal data is used there, so you are normally the controller. Fill in every `[BRACKET]`, delete this box and the guidance notes in italics, check the result against the law that applies to you, and have it reviewed if you can. Facts about what Porchlet stores come from `data-inventory.md`; re-read it for your version.
+> **This is a template, not legal advice.** No lawyer has reviewed it, and the project does not plan a review while Porchlet is free and non-commercial. It is a starting point written by the Porchlet project (an MIT-licensed, self-hosted project that keeps no user data). You, the operator, run an instance and decide why and how personal data is used there, so you are normally the controller. Fill in every `[BRACKET]`, delete this box and the guidance notes in italics, check the result against the law that applies to you, and have it reviewed if you can. Facts about what Porchlet stores come from `data-inventory.md`; re-read it for your version.
 
 ---
 
