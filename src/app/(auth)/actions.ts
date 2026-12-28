@@ -101,7 +101,8 @@ export async function signUp(_state: FormAnswer, formData: FormData): Promise<Fo
     securityLog("sign-up", "failure", { reason: authErrorCode(error), email });
     return answer("/signup", { error: authErrorCode(error), email });
   }
-  securityLog("sign-up", "success", { email });
+  if (error) securityLog("sign-up", "failure", { reason: "account-exists", email });
+  else securityLog("sign-up", "success", { email });
   return answer("/signup", { notice: "signup-sent" });
 }
 

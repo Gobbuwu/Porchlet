@@ -34,7 +34,10 @@ type Gate = { m: Management; siteUrl: string; keyHash: string };
 
 async function gate(form: SetupForm, formData: FormData, smtpFirst: boolean): Promise<Gate & { smtp: ReturnType<typeof parseSmtp> }> {
   const supabase = await anonClient();
-  if (await setupLocked(supabase)) notFound();
+  if (await setupLocked(supabase)) {
+    securityLog("setup", "failure", { reason: "setup-locked", action: form });
+    notFound();
+  }
 
   const values = serverValues(process.env);
   if ("error" in values) refuse(form, values.error);

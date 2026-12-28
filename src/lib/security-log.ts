@@ -23,8 +23,8 @@ export type SecurityEvent =
   | "setup";
 
 type Details = {
-  /** Why it failed: the code of the message shown. */
-  reason?: MessageCode | Refusal;
+  /** Why it failed: the code of the message shown, or account-exists, which the sign-up page hides. */
+  reason?: MessageCode | Refusal | "account-exists";
   user?: string;
   /** The address tried. Logged as the hash that the rate limits use, never as it is. */
   email?: string;

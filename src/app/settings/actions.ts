@@ -141,7 +141,10 @@ export async function removeFactor(formData: FormData): Promise<void> {
   const form = isUuid(factorId) ? settingsForms.factor(factorId) : undefined;
   // Only a confirmed factor of this user: the code check would otherwise confirm an unverified one.
   const { data } = await supabase.auth.mfa.listFactors();
-  if (!form || !data?.totp.some((f) => f.id === factorId)) return redirectWithAnswer(PAGE, { error: "mfa-code-wrong" }, form);
+  if (!form || !data?.totp.some((f) => f.id === factorId)) {
+    securityLog("authenticator-remove", "failure", { user: uid, reason: "mfa-code-wrong" });
+    return redirectWithAnswer(PAGE, { error: "mfa-code-wrong" }, form);
+  }
   const checked = await checkMfaCode(supabase, uid, factorId, field(formData, "code").trim(), logAuthError);
   if (!checked.ok) return redirectWithAnswer(PAGE, { error: checked.error }, form);
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
@@ -161,7 +164,10 @@ export async function endOtherSessions(formData: FormData): Promise<void> {
   const { supabase, uid } = await signedIn();
   const form = settingsForms.sessions;
   const chosen = field(formData, "session");
-  if (chosen !== ALL_SESSIONS && !isUuid(chosen)) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+  if (chosen !== ALL_SESSIONS && !isUuid(chosen)) {
+    securityLog("sessions-end", "failure", { user: uid, reason: GENERIC_ERROR });
+    return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+  }
   const problem = await passwordProblem(supabase, field(formData, "current_password"), logAuthError);
   if (problem) return redirectWithAnswer(PAGE, { error: problem }, form);
   const { error } = await supabase.rpc("end_other_sessions", chosen === ALL_SESSIONS ? {} : { p_session_id: chosen });

@@ -117,7 +117,10 @@ export async function runWorkspaceAction<K extends string, V, D>(
   const ids = {} as Record<K, string>;
   for (const name of Object.keys(action.ids) as K[]) {
     const value = field(formData, name);
-    if (!action.ids[name](value)) return answer(malformed.page, { error: malformed.error });
+    if (!action.ids[name](value)) {
+      securityLog("workspace-action", "failure", { reason: malformed.error, action: action.name });
+      return answer(malformed.page, { error: malformed.error });
+    }
     ids[name] = value;
   }
   const page = typeof action.page === "string" ? action.page : action.page(ids);
