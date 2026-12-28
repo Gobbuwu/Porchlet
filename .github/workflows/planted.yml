@@ -2,7 +2,8 @@
 # plants one wrong change in one migration (a policy clause, raise, lock or constraint removed or
 # weakened); the database tests must then fail. A case no test catches fails the job.
 # Nightly on main runs every case; a pull request that changes migrations runs the cases for the
-# migrations it changes. It uses no secrets and only reads the repository.
+# migrations it changes. It uses no secrets and only reads the repository; planted-alert.yml opens an
+# issue when a nightly run fails. The cases are split over parallel shards.
 name: Planted cases
 
 on:
@@ -24,11 +25,14 @@ concurrency:
 
 jobs:
   planted:
-    name: Planted cases
+    name: Planted cases (${{ matrix.shard }} of 5)
     runs-on: ubuntu-24.04
-    # Measured runtime is recorded in docs/milestones/M3.md; every case resets the database and runs
-    # the suite once.
-    timeout-minutes: 150
+    # Every case resets the database and runs the suite once, about 2 minutes.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,7 +43,7 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: npm ci
-      - name: Check the manifest (each plant occurs once)
+      - name: Check the manifest (each plant occurs once, in a live definition)
         run: python3 -I scripts/ci/planted/planted.py check --manifest scripts/ci/planted/manifest.json
       - name: Start the local database
         run: npx supabase db start
@@ -47,6 +51,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          SHARD: ${{ matrix.shard }}/5
         run: |
           set -euo pipefail
           args=()
@@ -62,7 +67,7 @@ jobs:
             fi
           fi
           python3 -I scripts/ci/planted/planted.py run --manifest scripts/ci/planted/manifest.json \
-            --survivors survivors.json "${args[@]}" | tee planted.log
+            --shard "$SHARD" --survivors survivors.json "${args[@]}" | tee planted.log
       - name: Judge
         if: ${{ !cancelled() }}
         run: |
