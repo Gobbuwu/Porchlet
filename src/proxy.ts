@@ -16,6 +16,7 @@ import {
   hardenCookie,
   isAuthCookie,
   supabaseEnv,
+  supabaseFetch,
 } from "@/lib/supabase/config";
 
 // Runs before every page and route (design doc section 2, ADR 0014):
@@ -76,6 +77,7 @@ export async function proxy(request: NextRequest) {
   if (path !== HEALTH_PATH && (hasSession || under(path, PROTECTED))) {
     const { url, key } = supabaseEnv();
     const supabase = createServerClient(url, key, {
+      global: { fetch: supabaseFetch },
       cookieOptions: authCookieOptions(https),
       cookies: {
         getAll: () => request.cookies.getAll(),

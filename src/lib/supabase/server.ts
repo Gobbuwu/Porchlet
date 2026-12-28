@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { cookies, headers } from "next/headers";
 import { connection } from "next/server";
-import { authCookieOptions, hardenCookie, supabaseEnv } from "./config";
+import { authCookieOptions, hardenCookie, supabaseEnv, supabaseFetch } from "./config";
 import { isHttps } from "@/lib/http";
 
 // A Supabase client for Server Components and Server Actions, acting as the signed-in user.
@@ -14,6 +14,7 @@ export async function createClient() {
   const secure = isHttps(await headers());
   const { url, key } = supabaseEnv();
   return createServerClient(url, key, {
+    global: { fetch: supabaseFetch },
     cookieOptions: authCookieOptions(secure),
     cookies: {
       getAll() {

@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { connection } from "next/server";
-import { supabaseEnv } from "@/lib/supabase/config";
+import { supabaseEnv, supabaseFetch } from "@/lib/supabase/config";
 
 // A Supabase client with no session, for what /setup does before anyone is signed in: the lock
 // check and the rate limit (public.setup_locked and public.rate_limit_take are open to anon).
@@ -9,7 +9,10 @@ export async function anonClient() {
   // Wait for the request first: the build then needs no env, and nothing here is prerendered.
   await connection();
   const { url, key } = supabaseEnv();
-  return createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: supabaseFetch },
+  });
 }
 
 /**

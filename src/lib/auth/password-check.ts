@@ -37,6 +37,7 @@ export async function breachStatus(password: string, fetchImpl: Fetch = fetch): 
     const response = await fetchImpl(HIBP_RANGE_URL + prefix, {
       headers: { "Add-Padding": "true", "User-Agent": "Porchlet" },
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(HIBP_TIMEOUT_MS),
     });
     if (!response.ok) return "unavailable";

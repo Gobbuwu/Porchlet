@@ -38,7 +38,7 @@ async function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): P
   const timer = setTimeout(() => timeout.abort(new DOMException("store timeout", "TimeoutError")), STORE_TIMEOUT_MS);
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout.signal]) : timeout.signal;
   try {
-    return await fetch(input, { ...init, signal });
+    return await fetch(input, { ...init, signal, redirect: "error" });
   } finally {
     clearTimeout(timer);
   }

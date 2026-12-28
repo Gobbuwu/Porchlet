@@ -34,3 +34,7 @@ export function isAuthCookie(name: string): boolean {
 export function hardenCookie(options: CookieOptions, secure: boolean): CookieOptions {
   return { ...options, httpOnly: true, sameSite: "lax", path: "/", domain: undefined, secure };
 }
+
+// Supabase never answers with a redirect, so one is an error, not something to follow with the
+// visitor's token or the key (ASVS 5.0.0 15.3.2). Every Supabase client gets this as its fetch.
+export const supabaseFetch: typeof fetch = (input, init) => fetch(input, { ...init, redirect: "error" });

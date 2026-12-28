@@ -3,7 +3,7 @@ import { headers } from "next/headers";
 import { authErrorCode, GENERIC_ERROR, type MessageCode, TOO_MANY_ATTEMPTS } from "@/lib/auth/messages";
 import { releaseLimits, RULES, takeLimits } from "@/lib/auth/rate-limit";
 import { securityLog } from "@/lib/security-log";
-import { supabaseEnv } from "@/lib/supabase/config";
+import { supabaseEnv, supabaseFetch } from "@/lib/supabase/config";
 import type { createClient } from "@/lib/supabase/server";
 import { visitorIp } from "@/lib/visitor-ip";
 
@@ -43,7 +43,10 @@ async function check(
   if (taken.status === "unavailable") return GENERIC_ERROR;
 
   const { url, key } = supabaseEnv();
-  const checker = createSupabaseClient(url, key, { auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false } });
+  const checker = createSupabaseClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+    global: { fetch: supabaseFetch },
+  });
   const { error } = await checker.auth.signInWithPassword({ email, password });
   if (error) {
     log("confirm-password", error);

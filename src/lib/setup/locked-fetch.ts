@@ -10,6 +10,7 @@ export async function setupLockedAtEdge(url: string, key: string): Promise<boole
       headers: { apikey: key, authorization: `Bearer ${key}`, "content-type": "application/json" },
       body: "{}",
       cache: "no-store",
+      redirect: "error",
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
