@@ -13,14 +13,19 @@ export const factorList = (page: Page) => page.getByRole("list", { name: "Authen
 export const factorItem = (page: Page, name: string) =>
   factorList(page).getByRole("listitem", { name, exact: true });
 
+/** The current password that setting up an authenticator asks for (ADR 0069). */
+export const fillSetUpPassword = (page: Page, password: string) =>
+  page.getByRole("region", { name: "Two-factor sign-in" }).getByLabel("Current password").fill(password);
+
 /**
  * Starts enrolment on /settings (named `name`), checks what the page shows, and confirms it with a
  * code from the secret it shows. Ends on /settings with the notice. The first code of the new
  * authenticator is the one used here, so its `next()` continues from the second.
  */
-export async function enrolOnSettings(page: Page, name: string, { first }: { first: boolean }): Promise<Authenticator> {
+export async function enrolOnSettings(page: Page, name: string, password: string, { first }: { first: boolean }): Promise<Authenticator> {
   await page.goto("/settings");
   await page.getByLabel("Name of this authenticator").fill(name);
+  await fillSetUpPassword(page, password);
   await page.getByRole("button", { name: first ? "Set up two-factor sign-in" : "Add another authenticator" }).click();
 
   // The QR image has loaded (a data: image), and the secret is there as text, for apps that can't scan.

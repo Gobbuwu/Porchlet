@@ -84,9 +84,10 @@ export class Codes {
 }
 
 /** Enrols a factor through /settings, as a person would, and returns its codes. */
-export async function enrol(page: Page, name: string, first: boolean): Promise<Codes> {
+export async function enrol(page: Page, name: string, password: string, first: boolean): Promise<Codes> {
   await page.goto("/settings");
   await page.getByLabel("Name of this authenticator").fill(name);
+  await page.getByRole("region", { name: "Two-factor sign-in" }).getByLabel("Current password").fill(password);
   await page.getByRole("button", { name: first ? "Set up two-factor sign-in" : "Add another authenticator" }).click();
   await expect(page.getByRole("img", { name: "QR code for your authenticator app" })).toBeVisible();
   const codes = new Codes((await page.getByLabel("Secret key").inputValue()).replace(/\s/g, ""));

@@ -119,8 +119,8 @@ test("[M4-US1, M4-US3, M4-US9] the owner turns two-factor on in /settings, adds 
   await admin.page.goto("/settings");
   await expect(admin.page.getByText(admin.email)).toBeVisible();
   await expect(admin.page.getByRole("link", { name: "Change password" })).toHaveAttribute("href", "/reset");
-  factor = await enrol(admin.page, "Hosted check", true);
-  const backup = await enrol(admin.page, "Backup", false);
+  factor = await enrol(admin.page, "Hosted check", admin.password, true);
+  const backup = await enrol(admin.page, "Backup", admin.password, false);
   await removeAuthenticator(admin.page, "Backup", backup);
   // Removing the factor the session was verified with drops it to AAL1, and with another factor
   // left the app then asks for that one's code before /settings shows again. Wait for the answer,

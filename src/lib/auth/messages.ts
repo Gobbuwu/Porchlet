@@ -47,6 +47,8 @@ export const MESSAGES = {
   "mfa-enrol-expired": "Setting up took too long, or was started elsewhere. Set up again.",
   "display-name-saved": "Display name saved.",
   "display-name-invalid": "A display name can be up to 80 characters, without hidden or control characters.",
+  // Ending sessions (ADR 0069).
+  "sessions-ended": "Ended. Any browser you signed out has to log in again.",
   // Deleting an account (M4, issue #115, ADR 0052). The two refusals are delete_account's.
   "account-deleted": "Your account has been deleted.",
   "owns-workspace": "You own a workspace, so you can't delete your account yet.",

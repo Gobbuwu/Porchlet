@@ -25,7 +25,7 @@ Option 3 (migration `20261124010000_session_limits.sql`).
 - `private.session_limits` holds one row: `absolute_lifetime` and `idle_timeout` (null for none). Defaults: **24 hours** and **2 hours**.
 - On sign-in, `not_after` = the earlier of start + absolute lifetime and now + idle timeout. On each refresh (Supabase writes `refreshed_at`), it is recomputed, so activity moves the idle limit forward and never the absolute one.
 - The idle timeout must be longer than 1 hour (a check constraint), because Supabase sees activity only when the 1-hour access token is refreshed. The effective idle limit is between 1 and 2 hours, which is 1 hour longer than NIST's AAL2 "no more than 1 hour" at worst.
-- An access token issued before the limit stays valid until it expires (up to 1 hour), as with Supabase's own feature ("the actual duration of a session is the configured timeout plus the JWT expiration time", sessions docs). So the absolute limit is at most 25 hours in practice.
+- An access token issued before the limit stays valid until it expires (up to 1 hour), as with Supabase's own feature ("the actual duration of a session is the configured timeout plus the JWT expiration time", sessions docs). So the absolute limit is at most 25 hours in practice. (Changed by [ADR 0069](0069-account-sessions.md): a session whose row is gone stops at once. One that only passed its limit still has the token's last hour.)
 - Why AAL2 values when password-only sign-in is AAL1: Porchlet targets ASVS L2 and adds TOTP in M4, and the data (client files, invoices) is not public. An owner can relax the limits with one `update private.session_limits ...`.
 
 ## Consequences

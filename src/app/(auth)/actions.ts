@@ -215,8 +215,8 @@ export async function setNewPassword(_state: FormAnswer, formData: FormData): Pr
     return answer("/reset", { error: code === "invalid-email" ? GENERIC_ERROR : code });
   }
   // Supabase Auth ends the account's other sessions on a password change (ASVS 5.0.0 7.4.3;
-  // LogoutAllExceptMe in its models/user.go). Their access tokens stay valid until they expire
-  // (jwt_expiry, 1 hour) but can't be refreshed. E2E: "a password reset ends ... other sessions".
+  // LogoutAllExceptMe in its models/user.go). Their access tokens can't be refreshed and
+  // do nothing from then on (ADR 0069). E2E: "a password reset ends ... other sessions".
   await requirePasswordChange(null);
   return redirectToProtected(supabase, "/w", { notice: "password-changed" });
 }

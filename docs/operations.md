@@ -20,6 +20,15 @@ Use this when a user has lost every device that holds their authenticator codes 
 
 The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it on the local stack in CI.
 
+## End sessions
+
+Run these as `postgres` (the dashboard's SQL editor or `psql`). A session stops at once: its browser is sent to `/login` on the next page ([ADR 0069](adr/0069-account-sessions.md)). People can end their own other sessions on `/settings`.
+
+- One user's sessions, for example after a report of a lost laptop: `delete from auth.sessions where user_id = '<uuid>';`
+- Everybody's, for example after an incident: `delete from auth.sessions;`
+
+Neither changes a password or an authenticator.
+
 ## Find and remove stored objects that no file row points to
 
 Use this now and then (say, after an outage during uploads) to see whether bytes are left in the private `deliverables` bucket that nobody can read ([ADR 0057](adr/0057-orphan-objects-script.md), [ADR 0036](adr/0036-server-only-storage.md) invariant I4). Such an object can arise only when a store lands more than 15 minutes after the app wrote its `files` row, and the row was cleaned up in between. It costs storage and counts against no quota.

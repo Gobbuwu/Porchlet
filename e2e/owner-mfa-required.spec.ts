@@ -132,7 +132,7 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
   await page.getByRole("button", { name: "Create project" }).click();
   await alertIn(page).getByRole("link", { name: "Settings" }).click();
   await expect(page).toHaveURL((url) => url.pathname === "/settings");
-  await enrolOnSettings(page, "Phone", { first: true });
+  await enrolOnSettings(page, "Phone", owner.password, { first: true });
   await page.goto(workspace);
   await createProject(page, "After two-factor");
 
