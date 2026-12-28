@@ -25,8 +25,8 @@ function localConfig(name: string): string | undefined {
   const text = readFileSync("supabase/config.toml", "utf8");
   for (const section of ["auth", "auth.email"]) {
     const body = text.split(`\n[${section}]\n`)[1]?.split(/\n\[/)[0] ?? "";
-    const m = new RegExp(`^${name} = (.+)$`, "m").exec(body);
-    if (m) return m[1];
+    const line = body.split("\n").find((l) => l.startsWith(`${name} = `));
+    if (line) return line.slice(`${name} = `.length);
   }
 }
 
