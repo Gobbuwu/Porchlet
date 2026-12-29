@@ -80,6 +80,8 @@ test("sign-in, second factor, password change, refused actions and sign-out are 
     await page.goto(`${app.origin}/w`);
     await page.getByRole("button", { name: "Log out" }).click();
     expect((await last("sign-out", "success")).user).toBe(signedIn.user);
+    // The log line comes before the browser has left the page: opening the next one now would cut that off.
+    await expect(page).toHaveURL(/\/login\?notice=signed-out/);
 
     // The second factor: a wrong code, then the right one.
     await page.goto(`${app.origin}/login`);
