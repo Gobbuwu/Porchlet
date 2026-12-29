@@ -1,6 +1,5 @@
 -- ADR 0072: a change to how an account is protected needs a password (or authenticator code) that
--- Porchlet's server checked a moment ago. The app asks for it, but Supabase Auth and the REST API
--- take a session's access token without it, so the database asks too. Checked by
+-- Porchlet's server checked a moment ago, whichever way the change arrives. Checked by
 -- supabase/tests/database/072_identity_checks.test.sql.
 --
 -- 1. public.record_identity_check(key): the server records that it just checked. Only the holder of

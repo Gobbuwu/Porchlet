@@ -147,7 +147,10 @@ export async function removeFactor(formData: FormData): Promise<void> {
   }
   const checked = await checkMfaCode(supabase, uid, factorId, field(formData, "code").trim(), logAuthError);
   if (!checked.ok) return redirectWithAnswer(PAGE, { error: checked.error }, form);
-  if (!(await recordIdentityCheck(supabase))) return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+  if (!(await recordIdentityCheck(supabase))) {
+    securityLog("authenticator-remove", "failure", { user: uid, reason: GENERIC_ERROR });
+    return redirectWithAnswer(PAGE, { error: GENERIC_ERROR }, form);
+  }
   const { error } = await supabase.auth.mfa.unenroll({ factorId });
   if (error) {
     logAuthError("mfa-unenroll", error);

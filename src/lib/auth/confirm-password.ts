@@ -31,8 +31,7 @@ export async function passwordProblem(
 
 /**
  * Tells the database that this server just checked who is asking (ADR 0072). It lets one change to the
- * account's protection through within a minute; without it the database refuses them all, so that a
- * session's token used past this app can't make one.
+ * account's protection through within a minute; without it the database refuses them all.
  */
 export async function recordIdentityCheck(supabase: Supabase): Promise<boolean> {
   const { data, error } = await supabase.rpc("record_identity_check", { p_key: process.env.RATE_LIMIT_KEY ?? "" });
