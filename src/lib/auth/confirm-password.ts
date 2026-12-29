@@ -24,9 +24,21 @@ export async function passwordProblem(
 ): Promise<MessageCode | null> {
   const claims = (await supabase.auth.getClaims()).data?.claims;
   const email = typeof claims?.email === "string" ? claims.email : "";
-  const problem = await check(supabase, email, password, log);
+  const problem = (await check(supabase, email, password, log)) ?? ((await recordIdentityCheck(supabase)) ? null : GENERIC_ERROR);
   securityLog("password-check", problem ? "failure" : "success", { user: claims?.sub, reason: problem ?? undefined });
   return problem;
+}
+
+/**
+ * Tells the database that this server just checked who is asking (ADR 0072). It lets one change to the
+ * account's protection through within a minute; without it the database refuses them all, so that a
+ * session's token used past this app can't make one.
+ */
+export async function recordIdentityCheck(supabase: Supabase): Promise<boolean> {
+  const { data, error } = await supabase.rpc("record_identity_check", { p_key: process.env.RATE_LIMIT_KEY ?? "" });
+  if (data === true) return true;
+  console.error(`identity check not recorded: ${error ? `code=${error.code || "none (network?)"}` : "key refused"}`);
+  return false;
 }
 
 async function check(

@@ -40,6 +40,7 @@ $$;
 grant execute on function pg_temp.as_user(text, text) to authenticated;
 
 -- ---- AC1 ----
+insert into private.identity_checks (user_id, session_id) values ('00000000-0000-4000-a000-000000021302', gen_random_uuid()); -- the password check that delete_account uses up (ADR 0072)
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-a000-000000021302', 'aal1');
 select lives_ok($$ select public.delete_account() $$, 'a client with no factor deletes their account');

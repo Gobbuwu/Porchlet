@@ -91,6 +91,7 @@ select results_eq(
   $$ values (1::bigint, 1::bigint) $$, 'the other workspace and the client''s account are untouched');
 
 -- AC4
+insert into private.identity_checks (user_id, session_id) values ('00000000-0000-4000-a000-000000002671', gen_random_uuid()); -- the password check that delete_account uses up (ADR 0072)
 set local role authenticated;
 select throws_ok($$ select public.delete_account() $$, 'P0001', 'owns_workspace', 'while they own another workspace, the owner can''t delete their account');
 select lives_ok($$ select public.delete_workspace('00000000-0000-4000-c000-000000002672', 'Other big one') $$, 'a name typed as a page shows it, runs of spaces as one, is the right name');

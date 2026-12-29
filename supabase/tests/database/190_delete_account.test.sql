@@ -90,6 +90,8 @@ select results_eq(
   'after the three refusals every user, membership, file and decision is still there');
 
 -- ---- AC1: a client with no factor deletes their account at AAL1 ----
+insert into private.identity_checks (user_id, session_id) values ('00000000-0000-4000-a000-000000001903', gen_random_uuid()); -- the password check that delete_account uses up (ADR 0072)
+insert into private.identity_checks (user_id, session_id) values ('00000000-0000-4000-a000-000000001904', gen_random_uuid()); -- the password check that delete_account uses up (ADR 0072)
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-a000-000000001903', 'aal1');
 select lives_ok($$ select public.delete_account() $$, 'client C with no factor deletes their account at AAL1');

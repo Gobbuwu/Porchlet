@@ -412,9 +412,9 @@
       "id": "raise-delete-account-mfa-required",
       "control": "raise-delete-account-mfa-required",
       "kind": "raise",
-      "file": "supabase/migrations/20261208000000_personal_data_retention.sql",
-      "plant": "raise exception 'mfa_required' using errcode = 'P0001';",
-      "with": "null;"
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "  v_uid uuid := (select auth.uid());\nbegin\n  if not private.mfa_ok() then\n    raise exception 'mfa_required' using errcode = 'P0001';",
+      "with": "  v_uid uuid := (select auth.uid());\nbegin\n  if not private.mfa_ok() then\n    null;"
     },
     {
       "id": "raise-set-approval-invalid-decision",
@@ -476,7 +476,7 @@
       "id": "raise-delete-account-is-instance-admin",
       "control": "raise-delete-account-is-instance-admin",
       "kind": "raise",
-      "file": "supabase/migrations/20261208000000_personal_data_retention.sql",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
       "plant": "raise exception 'is_instance_admin' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -484,7 +484,7 @@
       "id": "raise-delete-account-owns-workspace",
       "control": "raise-delete-account-owns-workspace",
       "kind": "raise",
-      "file": "supabase/migrations/20261208000000_personal_data_retention.sql",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
       "plant": "raise exception 'owns_workspace' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -596,23 +596,23 @@
       "id": "raise-end-other-sessions-mfa",
       "control": "raise-end-other-sessions-mfa",
       "kind": "raise",
-      "file": "supabase/migrations/20261228120000_account_sessions.sql",
-      "plant": "    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  -- Without a current",
-      "with": "    null;\n  end if;\n  -- Without a current"
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "  v_ended integer;\nbegin\n  if not private.mfa_ok() then\n    raise exception 'mfa_required' using errcode = 'P0001';",
+      "with": "  v_ended integer;\nbegin\n  if not private.mfa_ok() then\n    null;"
     },
     {
       "id": "raise-end-other-sessions-no-current",
       "control": "raise-end-other-sessions-no-current",
       "kind": "raise",
-      "file": "supabase/migrations/20261228120000_account_sessions.sql",
-      "plant": "    raise exception 'not_allowed' using errcode = '42501';",
-      "with": "    null;"
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "or v_current is null then\n    raise exception 'not_allowed' using errcode = '42501';",
+      "with": "or v_current is null then\n    null;"
     },
     {
       "id": "raise-end-other-sessions-own-only",
       "control": "raise-end-other-sessions-own-only",
       "kind": "raise",
-      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
       "plant": "where s.user_id = v_uid and s.id::text <> v_current",
       "with": "where s.id::text <> v_current"
     },
@@ -620,7 +620,7 @@
       "id": "raise-end-other-sessions-keeps-current",
       "control": "raise-end-other-sessions-keeps-current",
       "kind": "raise",
-      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
       "plant": "s.user_id = v_uid and s.id::text <> v_current and",
       "with": "s.user_id = v_uid and"
     },
@@ -628,9 +628,81 @@
       "id": "raise-end-other-sessions-chosen-one",
       "control": "raise-end-other-sessions-chosen-one",
       "kind": "raise",
-      "file": "supabase/migrations/20261228120000_account_sessions.sql",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
       "plant": " and (p_session_id is null or s.id = p_session_id);",
       "with": ";"
+    },
+    {
+      "id": "raise-end-other-sessions-identity-check",
+      "control": "raise-end-other-sessions-identity-check",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "v_current::uuid) then\n    raise exception 'identity_check_required' using errcode = 'P0001';",
+      "with": "v_current::uuid) then\n    null;"
+    },
+    {
+      "id": "raise-delete-account-identity-check",
+      "control": "raise-delete-account-identity-check",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "->> 'session_id')::uuid) then\n    raise exception 'identity_check_required' using errcode = 'P0001';",
+      "with": "->> 'session_id')::uuid) then\n    null;"
+    },
+    {
+      "id": "raise-record-identity-check-key",
+      "control": "raise-record-identity-check-key",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "not private.rate_limit_key_ok(p_key) or v_uid",
+      "with": "v_uid"
+    },
+    {
+      "id": "raise-record-identity-check-session",
+      "control": "raise-record-identity-check-session",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": " or v_session is null then",
+      "with": " then"
+    },
+    {
+      "id": "raise-record-identity-check-mfa",
+      "control": "raise-record-identity-check-mfa",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "    return false;\n  end if;\n  if not private.mfa_ok() then\n    raise exception 'mfa_required' using errcode = 'P0001';",
+      "with": "    return false;\n  end if;\n  if not private.mfa_ok() then\n    null;"
+    },
+    {
+      "id": "raise-use-identity-check-user",
+      "control": "raise-use-identity-check-user",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "where c.user_id = p_user_id and (",
+      "with": "where ("
+    },
+    {
+      "id": "raise-use-identity-check-session",
+      "control": "raise-use-identity-check-session",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "(p_session_id is null or c.session_id = p_session_id)",
+      "with": "true"
+    },
+    {
+      "id": "raise-use-identity-check-age",
+      "control": "raise-use-identity-check-age",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "\n     and c.checked_at > clock_timestamp() - interval '1 minute';",
+      "with": ";"
+    },
+    {
+      "id": "raise-use-identity-check-once",
+      "control": "raise-use-identity-check-once",
+      "kind": "raise",
+      "file": "supabase/migrations/20261229000000_identity_checks.sql",
+      "plant": "  delete from private.identity_checks c\n",
+      "with": "  perform 1 from private.identity_checks c\n"
     }
   ]
 }

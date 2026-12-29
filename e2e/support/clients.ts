@@ -28,6 +28,18 @@ export function supabaseEnv(): { url: string; key: string } {
   return { url: env.NEXT_PUBLIC_SUPABASE_URL, key: env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY };
 }
 
+// Records a password check for a session, as the app's server does (ADR 0072), so that a test can
+// enrol or remove a factor through Supabase Auth itself.
+export async function recordIdentityCheck(accessToken: string): Promise<void> {
+  const { url, key } = supabaseEnv();
+  const res = await fetch(`${url}/rest/v1/rpc/record_identity_check`, {
+    method: "POST",
+    headers: { apikey: key, authorization: `Bearer ${accessToken}`, "content-type": "application/json" },
+    body: JSON.stringify({ p_key: envFile().RATE_LIMIT_KEY }),
+  });
+  expect(await res.json(), "record_identity_check").toBe(true);
+}
+
 // The local stack's secret key, from the same file: only the tests read Storage behind the app's
 // back, to show what is (not) there.
 export function secretKey(): string {

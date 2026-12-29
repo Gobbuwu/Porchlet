@@ -7,13 +7,16 @@
 # is a client of $ws (matrix_fixture_extra) who uploaded a file and decided on a deliverable.
 del_deliverable=00000000-0000-4000-f000-0000000000c1
 del_upload=00000000-0000-4000-f000-0000000000c2
+# The password check that delete_account uses up (ADR 0072).
+del_checked="insert into private.identity_checks (user_id, session_id) values ('$invitee', gen_random_uuid());"
 
 rpc='public.delete_account()'
 matrix_fixture_extra[$rpc]="insert into public.workspace_members (workspace_id, user_id, role) values ('$ws', '$invitee', 'client');
   insert into public.files (id, workspace_id, project_id, kind, name, content_type, size_bytes, state, uploaded_by)
     values ('$del_deliverable', '$ws', '$proj', 'deliverable', 'd.pdf', 'application/pdf', 1, 'stored', '$owner'),
            ('$del_upload', '$ws', '$proj', 'upload', 'former.txt', 'text/plain', 1, 'stored', '$invitee');
-  insert into public.approvals (file_id, client_id, decision) values ('$del_deliverable', '$invitee', 'approved');"
+  insert into public.approvals (file_id, client_id, decision) values ('$del_deliverable', '$invitee', 'approved');
+  $del_checked"
 caller[$rpc]=$invitee
 call[$rpc]="select 'done' from public.delete_account();"
 expect[$rpc,member-removal]="n/a: a removal doesn't stop the deletion: the call deletes the caller's own account whatever memberships it finds, and the cascade removes the membership row; both orders are raced in delete_account_vs_member_removal and member_removal_vs_delete_account"
@@ -66,6 +69,7 @@ member_removal_vs_delete_account() {
 delete_account_vs_accept() {
   current_rpc=none
   matrix_fixture
+  sql "$del_checked" >/dev/null
   local waited gone rows open
   waited=$(race "$invitee" "select 'deleted' from public.delete_account();" \
     "$invitee" "select 'accepted' from public.accept_invitation('$mtok');" "$work/dc1" "$work/dc2")
