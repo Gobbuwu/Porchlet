@@ -56,7 +56,8 @@ revoke all on function private.use_identity_check(uuid, uuid) from public, anon,
 
 -- Only what Supabase Auth does is held to it: an operator's SQL (scripts/ops/reset-2fa.sql, a
 -- restore) connects as another role. Dropping a set-up that was never confirmed protects nothing
--- and stays free, and so does the cascade of an account's deletion, whose user row is gone by then.
+-- and stays free, and so does an account's deletion: its user row is gone by then, or marked as deleted
+-- when the operator asked Supabase Auth for a soft delete.
 create function private.guard_mfa_factor() returns trigger
 language plpgsql
 security definer
@@ -67,7 +68,7 @@ begin
     return coalesce(new, old);
   end if;
   if tg_op = 'DELETE' and (old.status <> 'verified'
-     or not exists (select 1 from auth.users u where u.id = old.user_id)) then -- nolock: tells a cascade (the row is gone in this transaction) from a removal
+     or not exists (select 1 from auth.users u where u.id = old.user_id and u.deleted_at is null)) then -- nolock: tells an account's deletion (its row is gone or marked in this transaction) from a removal
     return old;
   end if;
   if not private.use_identity_check(coalesce(new.user_id, old.user_id), null) then
