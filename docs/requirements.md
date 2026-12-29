@@ -142,12 +142,12 @@ Source: spec [#260](https://github.com/Gobbuwu/Porchlet/issues/260) (2026-12-28)
 |---|---|---|---|
 | AU-US1 | An operator can follow every instruction in the setup, settings and operations docs after setup is finished, including replacing a lost key and reacting to a leak. | met | #261; [operations.md](operations.md) |
 | AU-US2 | A maintainer's planted cases change live code, and a red nightly run is seen. | met | `scripts/ci/planted/test_superseded.py`, `scripts/ci/planted/test_constraints.py`; `.github/workflows/planted-alert.yml` |
-| AU-US3 | An operator's setup wizard sets and checks every Supabase Auth value the tests rely on. | met in part | `e2e/setup-auth-values.spec.ts`; a hosted run is not done (#263 AC4) |
+| AU-US3 | An operator's setup wizard sets and checks every Supabase Auth value the tests rely on. | met | `e2e/setup-auth-values.spec.ts`; run on a hosted project on 2026-12-29 (M6.md, #263) |
 | AU-US4 | A member sees who uploaded a file and when. | met | `e2e/file-uploader.spec.ts` |
 | AU-US5 | A member gets Porchlet's own page when something fails, a page title that names where they are, and "Log out" on every signed-in page. | met | `e2e/error-pages.spec.ts` |
 | AU-US6 | A member is asked before an action they can't undo runs. | met | `e2e/confirm-steps.spec.ts` |
 | AU-US7 | An owner renames and deletes a workspace, and a member sets a display name. | met | `e2e/workspace-settings.spec.ts`; `supabase/tests/database/267_delete_workspace.test.sql` |
-| AU-US8 | An operator has a backup and restore routine that has been tried, database and files. | met in part | `scripts/ci/backup-restore/test-backup-restore.sh` on two local projects; hosted to hosted is not run |
+| AU-US8 | An operator has a backup and restore routine that has been tried, database and files. | met | `scripts/ci/backup-restore/test-backup-restore.sh` on two local projects; one hosted project to another on 2026-12-29 (M6.md, #268) |
 | AU-US9 | A maintainer's local stack gives `service_role` the rights a hosted project does. | met | `supabase/tests/database/269_service_role_rights.test.sql` |
 | AU-US10 | A maintainer can check "meets Level 2" requirement by requirement, against one ASVS version. | met | [asvs-level-2.md](asvs-level-2.md), ADR 0071 |
 | AU-US11 | A member sees where they are signed in and ends other sessions, after entering their password. | met | `e2e/account-sessions.spec.ts`; `supabase/tests/database/069_account_sessions.test.sql`, `072_identity_checks.test.sql` (ADR 0072) |
@@ -162,7 +162,7 @@ Source: spec [#260](https://github.com/Gobbuwu/Porchlet/issues/260) (2026-12-28)
 | M3 | 22 | 20 | 2 | 0 | 0 |
 | M4 | 15 | 15 | 0 | 0 | 1 (M4-US14, Chrome on Vercel only) |
 | M5 | 16 | 16 | 0 | 0 | 4 (M5-US8, US10, US15, US16) |
-| Audit | 11 | 11 | 0 | 0 | 2 (AU-US3, AU-US8) |
+| Audit | 11 | 11 | 0 | 0 | 0 |
 | **Total** | **94** | **91** | **3** | **0** | |
 
 Open points, not verified here:

@@ -156,7 +156,7 @@ Use the direct connection or the session pooler, not the transaction pooler (por
 4. Sign in with your old password and authenticator code, and download a file. If codes are refused, turn off two-factor for that user (first section on this page) and enrol again.
 5. Upgrade Porchlet if you need to, only now.
 
-Try a restore once before you need it. The scripts are covered by `scripts/ci/backup-restore/test-backup-restore.sh`, which backs up and restores the local stack in CI. A restore between two hosted projects has not been run yet (unverified).
+Try a restore once before you need it. The scripts are covered by `scripts/ci/backup-restore/test-backup-restore.sh`, which backs up and restores the local stack in CI. On 2026-12-29 the scripts also moved a small made-up instance from one hosted Supabase project to another, with v0.1.1 ([M6.md](milestones/M6.md), #268).
 
 ## Upgrade
 
@@ -178,7 +178,7 @@ Use this when you move an instance that has users to a newer Porchlet. Migration
    npx supabase db push --remote="$DATABASE_URL"
    ```
 
-   (Written for the Supabase CLI this repository pins, 3.5.0, whose `db push --help` documents `--remote` for the linked project or `--remote=<ref|branch|url>`. Not yet run against a hosted database: unverified.) If a pending version is older than the newest one already applied, the CLI refuses it unless you add `--include-all`.) Run the script from step 2 again: it must print nothing.
+   (`db push --remote=<url>` was run with CLI 3.7.0 over the session pooler on 2026-12-29: it applied all 31 migrations to a new hosted project. Not run there: the dry run, and an upgrade of a hosted project that has users.) If a pending version is older than the newest one already applied, the CLI refuses it unless you add `--include-all`. Run the script from step 2 again: it must print nothing.
 5. **Deploy the new app version after the migrations**, so the app never runs on a partial schema.
 
 A free Supabase project that has been idle is paused and can't be reached: restore it in the Supabase dashboard before step 1.
