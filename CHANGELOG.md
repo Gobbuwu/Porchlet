@@ -4,6 +4,10 @@ All notable changes to Porchlet are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-29
+
+A pre-release, with one change to how account changes are checked. Upgrade: `docs/operations.md` "Upgrade".
+
 ### Changed
 
 - The database makes changes to authenticators, ends other sessions and deletes an account only within a minute of a password or code check by Porchlet's server. An operator removes a person's authenticator with `scripts/ops/reset-2fa.sql`, no longer through Supabase's admin API (ADR 0072). Apply the new migration before you deploy the new version.
