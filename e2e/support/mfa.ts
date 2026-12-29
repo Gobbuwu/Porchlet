@@ -1,7 +1,7 @@
 import { expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { randomIp } from "./test";
 import { totpCode } from "./totp";
-import { readSession, supabaseEnv } from "./clients";
+import { readSession, recordIdentityCheck, supabaseEnv } from "./clients";
 import { fillLogin, signUpAndConfirm } from "./users";
 
 // Helpers for the tests of two-factor sign-in (ADR 0050) that need a user other than the E2E
@@ -91,6 +91,7 @@ export async function enrolFactor(user: { email: string; password: string }, nam
       code: existing.next(),
     }));
   }
+  await recordIdentityCheck(access_token!);
   const made = await authPost<{ id: string; totp: { secret: string } }>("factors", access_token, {
     factor_type: "totp",
     friendly_name: name,

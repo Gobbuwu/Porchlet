@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { createServer as createNetServer } from "node:net";
 import type { Page } from "@playwright/test";
 import { aalOf, confirmedUser, enrolledUser, logInToChallenge, submitCode } from "./support/mfa";
-import { supabaseEnv } from "./support/clients";
+import { recordIdentityCheck, supabaseEnv } from "./support/clients";
 import { expect, test } from "./support/test";
 import { alertIn, fillLogin } from "./support/users";
 
@@ -148,6 +148,7 @@ test.describe("AC3: no verified factor, no challenge", () => {
       body: JSON.stringify(user),
     });
     const { access_token } = (await login.json()) as { access_token: string };
+    await recordIdentityCheck(access_token);
     const made = await fetch(`${url}/auth/v1/factors`, {
       method: "POST",
       headers: { apikey: key, authorization: `Bearer ${access_token}`, "content-type": "application/json" },

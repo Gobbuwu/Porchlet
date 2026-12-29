@@ -9,6 +9,8 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   not_allowed: "not-allowed",
   // The AAL rules (ADR 0050): an owner action below AAL2, or any call by a user with a verified factor at AAL1.
   mfa_required: "mfa-required",
+  // No password check of the last minute (ADR 0072).
+  identity_check_required: "current-password-required",
   // delete_account's refusals (ADR 0052): an owner, and the instance admin, can't delete their account.
   owns_workspace: "owns-workspace",
   is_instance_admin: "is-instance-admin",

@@ -20,6 +20,13 @@ create function pg_temp.act(p_user text, p_session text) returns void language s
     'session_id', '00000000-0000-4000-b000-00000000690' || p_session))::text, true);
 $$;
 grant execute on function pg_temp.act(text, text) to authenticated;
+-- A password check in A's first session, as Porchlet's server records it (ADR 0072).
+create function pg_temp.checked() returns void language sql security definer as $$
+  insert into private.identity_checks (user_id, session_id)
+    values ('00000000-0000-4000-a000-000000006901', '00000000-0000-4000-b000-000000006901')
+    on conflict (user_id) do update set checked_at = excluded.checked_at;
+$$;
+grant execute on function pg_temp.checked() to authenticated;
 
 select ok(not has_function_privilege('anon', 'public.list_sessions()', 'execute'), 'anon cannot list sessions');
 select ok(not has_function_privilege('anon', 'public.end_other_sessions(uuid)', 'execute'), 'anon cannot end sessions');
@@ -33,9 +40,12 @@ select results_eq($$ select right(id::text, 1), is_current from public.list_sess
 select is((select count(*)::int from public.profiles where id = (select auth.uid())), 1, 'a live session reads its profile');
 
 -- Never another user's session, nor the current one.
+select pg_temp.checked();
 select is(public.end_other_sessions('00000000-0000-4000-b000-000000006905'), 0, 'another user''s session is not ended');
+select pg_temp.checked();
 select is(public.end_other_sessions('00000000-0000-4000-b000-000000006901'), 0, 'the current session is not ended');
 
+select pg_temp.checked();
 select is(public.end_other_sessions('00000000-0000-4000-b000-000000006902'), 1, 'one chosen session is ended');
 reset role;
 select set_eq($$ select right(id::text, 1) from auth.sessions where id::text like '00000000-0000-4000-b000-00000000690%' $$,
@@ -58,6 +68,7 @@ select throws_ok($$ select public.end_other_sessions() $$, '42501', 'not_allowed
 select is((select count(*)::int from public.profiles where id = (select auth.uid())), 1, 'and is otherwise judged as before');
 
 select pg_temp.act('1', '1');
+select pg_temp.checked();
 select is(public.end_other_sessions(), 2, 'no id ends every other session of the user');
 reset role;
 select set_eq($$ select right(id::text, 1) from auth.sessions where id::text like '00000000-0000-4000-b000-00000000690%' $$,

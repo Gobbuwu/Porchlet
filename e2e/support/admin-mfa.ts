@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createServerClient } from "@supabase/ssr";
 import { expect, type BrowserContext } from "@playwright/test";
 import { totpCode } from "./totp";
-import { supabaseEnv } from "./clients";
+import { recordIdentityCheck, supabaseEnv } from "./clients";
 
 // ADR 0050: owner actions need an AAL2 session, and the instance admin is the owner of every E2E
 // workspace. This file makes the admin's browser session AAL2.
@@ -39,6 +39,7 @@ async function authPost(path: string, token: string | undefined, body: unknown) 
 // one enrolment per run, before any worker starts.
 export async function enrolAdminFactor(admin: Admin) {
   const { access_token } = await authPost("token?grant_type=password", undefined, admin);
+  await recordIdentityCheck(access_token!);
   const made = await authPost("factors", access_token, { factor_type: "totp", friendly_name: "e2e-admin" });
   const secret = made.totp!.secret;
   const challenge = await authPost(`factors/${made.id}/challenge`, access_token, {});

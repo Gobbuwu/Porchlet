@@ -150,7 +150,7 @@ Source: spec [#260](https://github.com/Gobbuwu/Porchlet/issues/260) (2026-12-28)
 | AU-US8 | An operator has a backup and restore routine that has been tried, database and files. | met in part | `scripts/ci/backup-restore/test-backup-restore.sh` on two local projects; hosted to hosted is not run |
 | AU-US9 | A maintainer's local stack gives `service_role` the rights a hosted project does. | met | `supabase/tests/database/269_service_role_rights.test.sql` |
 | AU-US10 | A maintainer can check "meets Level 2" requirement by requirement, against one ASVS version. | met | [asvs-level-2.md](asvs-level-2.md), ADR 0071 |
-| AU-US11 | A member sees where they are signed in and ends other sessions, after entering their password. | met | `e2e/account-sessions.spec.ts`; `supabase/tests/database/069_account_sessions.test.sql` |
+| AU-US11 | A member sees where they are signed in and ends other sessions, after entering their password. | met | `e2e/account-sessions.spec.ts`; `supabase/tests/database/069_account_sessions.test.sql`, `072_identity_checks.test.sql` (ADR 0072) |
 
 ## Counts and open points
 

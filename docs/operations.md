@@ -18,6 +18,8 @@ Use this when a user has lost every device that holds their authenticator codes 
 4. If the device may have been stolen, not only lost, also end the user's sessions, because a session that already reached AAL2 keeps that level (and can refresh it) after the factor is gone: `delete from auth.sessions where user_id = '<uuid>';` (their refresh tokens go with it by cascade). The script does not do this itself, so a plain reset never signs anyone out.
 5. Tell the user to sign in with their password and enrol a new factor at `/settings`.
 
+Use the script, not Supabase's admin API: the database refuses to remove a confirmed authenticator there ([ADR 0072](adr/0072-recorded-identity-checks.md)).
+
 The script is covered by `scripts/ci/reset-2fa/test-reset-2fa.sh`, which runs it on the local stack in CI.
 
 ## End sessions
@@ -35,7 +37,7 @@ The setup wizard answers 404 once Claim has run ([ADR 0056](adr/0056-setup-wizar
 
 ## Replace the rate-limit key
 
-Use this when `RATE_LIMIT_KEY` is lost or may have leaked, after Claim. The database holds only the key's SHA-256. From step 2 until the redeploy in step 3 is live, sign-in, sign-up and the other limited forms refuse every attempt; people already signed in are not signed out.
+Use this when `RATE_LIMIT_KEY` is lost or may have leaked, after Claim. The database holds only the key's SHA-256. From step 2 until the redeploy in step 3 is live, sign-in, sign-up and the other limited forms refuse every attempt, and so do changes to authenticators, sessions and accounts on the settings page; people already signed in are not signed out.
 
 1. Make a new key and its hash on your computer, and save the key in your password manager:
 

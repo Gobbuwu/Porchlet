@@ -71,5 +71,6 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0069](0069-account-sessions.md) | Sessions on the Settings page, and one password prompt for account protection | Accepted |
 | [0070](0070-security-log.md) | A security log on the server's output, and the names a new password can't contain | Accepted |
 | [0071](0071-asvs-5-level-2-list.md) | One ASVS version, 5.0.0; every Level 2 requirement listed; the accepted deviations | Accepted |
+| [0072](0072-recorded-identity-checks.md) | The database holds account changes to a password check the server recorded | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
