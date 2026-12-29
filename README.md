@@ -2,7 +2,7 @@
 
 An open-source, self-hosted client portal for freelancers. You deploy your own copy on Vercel (or Netlify) with your own free Supabase project, invite clients into workspaces, and share files with them.
 
-**Status: pre-alpha, milestone M0 (repo and pipeline).** Nothing user-facing works yet. Don't use it for real client data.
+**Status: pre-release (0.x).** Sign-up, workspaces, client invitations, file delivery with approvals, two-factor sign-in and the setup wizard work. Some features have only been tested on a local stack, not on a hosted one, and no outside assessor has reviewed the security. Don't use it for real client data yet. See the [releases](https://github.com/Gobbuwu/Porchlet/releases), the [changelog](CHANGELOG.md) and the [open gaps](docs/milestones/M6.md#7-converge-208).
 
 ## Stack
 
