@@ -27,8 +27,8 @@ The first release, a pre-release: milestones M0 to M6. Each milestone's record i
 - An owner can rename a workspace, and delete it with its files by typing its name; after that they can delete their account too. Every member can set a display name on the settings page (#267, ADR 0066).
 - Supabase's secret key reads and writes no Porchlet table except where a migration grants it, the same on a local stack and a hosted project (#269, ADR 0067).
 - Backup and restore for operators: `scripts/ops/backup.sh` and `scripts/ops/restore.sh` copy the rows and the stored files (#268, ADR 0068, [docs/operations.md](docs/operations.md)).
-- The settings page lists the devices signed in to the account and can sign the others out, a session that was ended stops at once, and changes to how the account is protected ask for the password (ADR 0069).
-- Security standard: every ASVS 5.0.0 Level 1 and 2 requirement is listed as met, not applicable or a deviation with its reason ([docs/asvs-level-2.md](docs/asvs-level-2.md), ADR 0071). New with it: a security log on the server's output (ADR 0070), and passwords that hold the site's or the account's name are refused, as are more common ones (#270).
+- The settings page lists the devices signed in to the account and can sign the others out, a session that was ended stops at once, and the settings page asks for the password before it adds an authenticator, ends sessions or deletes the account (ADR 0069).
+- Security standard: every ASVS 5.0.0 Level 1 and 2 requirement is listed as met, not applicable or a deviation ([docs/asvs-level-2.md](docs/asvs-level-2.md), ADR 0071). New with it: a security log on the server's output (ADR 0070), and passwords that hold the site's or the account's name are refused, as are more common ones (#270).
 
 ### Known gaps
 

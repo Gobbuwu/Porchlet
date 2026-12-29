@@ -31,7 +31,7 @@ The database decides, through Row Level Security and functions ([ADR 0004](adr/0
 | Emailed link (sign-up, invitation, reset) | One factor, only to choose a password | One use, 10 minutes, taken on a button press and not on opening; the second factor still applies ([ADR 0023](adr/0023-current-password-to-change-it.md), [0027](adr/0027-password-chosen-after-confirmation.md)) |
 | Supabase access token on `/setup` | The operator's own | Checked against the project on every post, never stored; the page locks for good after Claim ([ADR 0056](adr/0056-setup-wizard.md)) |
 
-There is no other way: phone, OAuth, SAML, passkey, anonymous and one-time-code sign-in are off. The current password is asked for again before changing it, adding an authenticator, ending sessions or deleting the account.
+There is no other way: phone, OAuth, SAML, passkey, anonymous and one-time-code sign-in are off. The settings page asks for the current password again before changing it, adding an authenticator, ending sessions or deleting the account.
 
 **Passwords**: 12 characters to 72 bytes, any characters, no composition rules, no forced rotation. Refused: common ones ([bundled list](adr/0019-common-and-breached-password-check.md)), breached ones (Have I Been Pwned), and those containing "porchlet" or the name part of the account's address ([ADR 0070](adr/0070-security-log.md)).
 
