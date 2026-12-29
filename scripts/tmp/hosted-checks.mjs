@@ -5,7 +5,8 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 const phase = process.argv[2], WORK = process.env.WORK ?? "/work", LOCAL = process.env.LOCAL === "1";
-const REFS = { source: "qpiwibuikmnzewppopfq", target: "pbukufyownjlhfjateec" };
+const REFS = { source: "qpiwibuikmnzewppopfq", target: "pbukufyownjlhfjateec", finish: "pbukufyownjlhfjateec" };
+const KEY = phase === "finish" ? "target" : phase;
 const ref = REFS[phase]; if (!ref) throw new Error("source or target");
 const SITE = "http://localhost:3000", TOKEN = LOCAL ? "local" : readFileSync(process.env.TOKEN_FILE ?? "/token.txt", "utf8").replace(/^\uFEFF/, "").trim();
 const stateFile = `${WORK}/state.json`, state = existsSync(stateFile) ? JSON.parse(readFileSync(stateFile, "utf8")) : {};
@@ -47,13 +48,13 @@ async function connect() {
     const p = await mgmt("GET", "");
     if (!/^porchlet-tmp-[ab]$/.test(p.name)) throw new Error("not a throwaway project: stop");
     if (p.status !== "ACTIVE_HEALTHY") throw new Error(`project is ${p.status}`);
-    state.pw ??= {}; if (!state.pw[phase]) { const pw = rand(24); await mgmt("PATCH", "/database/password", { password: pw }); state.pw[phase] = pw; save(); }
+    state.pw ??= {}; if (!state.pw[KEY]) { const pw = rand(24); await mgmt("PATCH", "/database/password", { password: pw }); state.pw[KEY] = pw; save(); }
     const keys = await mgmt("GET", "/api-keys?reveal=true");
     SECRET = keys.find((k) => k.type === "secret")?.api_key; PUB = keys.find((k) => k.type === "publishable")?.api_key;
     if (!SECRET?.startsWith("sb_secret_") || /[*·]/.test(SECRET) || !PUB) throw new Error("no revealed secret or publishable key");
     const pool = await mgmt("GET", "/config/database/pooler"), row = (Array.isArray(pool) ? pool : [pool]).find((x) => (x.database_type ?? "PRIMARY") === "PRIMARY");
-    URL_ = `https://${ref}.supabase.co`; DB = `postgresql://postgres.${ref}:${state.pw[phase]}@${row.db_host}:5432/postgres?sslmode=require`; // session pooler
-    secrets.add(state.pw[phase]); secrets.add(DB);
+    URL_ = `https://${ref}.supabase.co`; DB = `postgresql://postgres.${ref}:${state.pw[KEY]}@${row.db_host}:5432/postgres?sslmode=require`; // session pooler
+    secrets.add(state.pw[KEY]); secrets.add(DB);
     for (let i = 0; ; i++) { try { sql("select 1"); break; } catch (e) { if (i > 11) throw new Error("database login failed"); await sleep(10_000); } }
   }
   secrets.add(SECRET); state.rlKey ??= rand(48); secrets.add(state.rlKey); save();
@@ -72,7 +73,7 @@ const unesc = (s) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/
 async function go(path, init = {}) {
   let url = new URL(path, SITE).href;
   for (let i = 0; i < 8; i++) {
-    const r = await fetch(url, { ...init, redirect: "manual", headers: { cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; "), origin: SITE, ...init.headers } });
+    const r = await fetch(url, { ...init, redirect: "manual", headers: { cookie: Object.entries(jar).map(([k, v]) => `${k}=${v}`).join("; "), origin: SITE, connection: "close", ...init.headers } });
     for (const c of r.headers.getSetCookie()) { const [kv] = c.split(";"), k = kv.slice(0, kv.indexOf("=")), v = kv.slice(kv.indexOf("=") + 1); if (/max-age=0/i.test(c) || !v) delete jar[k]; else jar[k] = v; }
     if (r.status < 300 || r.status > 399) return { url, status: r.status, headers: r.headers, bytes: Buffer.from(await r.arrayBuffer()) };
     url = new URL(r.headers.get("location"), url).href; init = {};
@@ -159,17 +160,19 @@ async function useApp(label) {
   const page = await go(`/w/${ID.ws}/p/${ID.proj}`); check(`${label}: the project page lists the file`, page.bytes.includes("a.pdf"), `${page.status} ${page.url}`);
   for (const k of ["a", "b"]) { const d = await go(`/files/${ID[k]}`); check(`${label}: file ${k} downloads with the same bytes`, d.status === 200 && d.bytes.equals(BODY[k]), d.status); }
 }
-const ops = (script, dir) => { const r = spawnSync(`scripts/ops/${script}`, [dir], { encoding: "utf8", env: { ...process.env, DATABASE_URL: DB, SUPABASE_URL: URL_, SUPABASE_SECRET_KEY: SECRET } }); const out = r.stdout + r.stderr; return { code: r.status, out: clean(out), leak: [SECRET, state.totp, state.pw?.[phase]].some((x) => x && out.includes(x)) }; };
+const ops = (script, dir) => { const r = spawnSync(`scripts/ops/${script}`, [dir], { encoding: "utf8", env: { ...process.env, DATABASE_URL: DB, SUPABASE_URL: URL_, SUPABASE_SECRET_KEY: SECRET } }); const out = r.stdout + r.stderr; return { code: r.status, out: clean(out), leak: [SECRET, state.totp, state.pw?.[KEY]].some((x) => x && out.includes(x)) }; };
 
 try {
   await connect(); say(`== ${phase} ${LOCAL ? "local" : ref}, Porchlet ${execFileSync("git", ["describe", "--tags"], { encoding: "utf8" }).trim()}, database ${sql("show server_version")}, ${execFileSync("psql", ["--version"], { encoding: "utf8" }).trim()}`);
   say("Auth settings before Configure: " + JSON.stringify(pick(await mgmt("GET", "/config/auth"))));
-  if (!LOCAL) migrate();
+  if (!LOCAL && phase !== "finish") migrate();
   await startApp(process.env.NO_BUILD !== "1");
+  if (phase !== "finish") {
   const before = await wizard("Check access");
   check("Check before Configure: token, migrations and server values done", ["token", "migrations", "server-values"].every((s) => before.steps[s] === "done"), JSON.stringify([before.refusal, before.steps]));
   check("Check before Configure: auth settings missing", before.steps["auth-settings"] === "missing", JSON.stringify(before.steps));
   await configure();
+  }
   if (phase === "source") {
     for (const [k, [right, wrong]] of Object.entries(SEVEN)) {
       let note = ""; try { await mgmt("PATCH", "/config/auth", { [k]: wrong }); } catch (e) { note = e.message; }
@@ -187,14 +190,17 @@ try {
     const no = ops("restore.sh", `${WORK}/backup`); check("restore.sh refuses the project in use and changes nothing", no.code !== 0 && snapshot() === snap, no.out);
   } else {
     for (const s of [state.pass, state.totp]) secrets.add(s);
+    if (phase === "target") {
     const r = ops("restore.sh", `${WORK}/backup`); check("restore.sh exits 0", r.code === 0, r.out); check("and prints no secret", !r.leak);
     const now = snapshot(), was = readFileSync(`${WORK}/before.txt`, "utf8"), A = was.split("\n"), B = now.split("\n");
     check("every row came back as it was", now === was, `${A.filter((l) => !B.includes(l)).length} lines differ in ${[...new Set(A.map((l, i) => (B.includes(l) ? "" : A.slice(0, i).findLast((x) => x.startsWith("== ")))).filter(Boolean))]}`);
     check("nobody is signed in", sql("select count(*) from auth.sessions") === "0");
+    }
     check("/setup is locked", (await go("/setup")).status === 404);
     await useApp("after restore");
     const id = sql(`select id from auth.users where email = '${EMAIL.owner}'`); sql(`insert into private.file_uploads (user_id) values ('${id}')`); check("new rows don't collide with restored ones", true);
+    const again = ops("restore.sh", `${WORK}/backup`); check("restore.sh refuses to run again on the restored project", again.code !== 0, again.out);
   }
-} catch (e) { bad++; say(`FAIL stopped: ${e.message}`); if (app) say(app.log().slice(-1500)); }
+} catch (e) { bad++; say(`FAIL stopped: ${e.message} ${e.cause?.code ?? ""}`); if (app) say(app.log().slice(-1500)); }
 if (app) try { process.kill(-app.pid); } catch {}
 say(bad ? `${bad} FAILED` : "ALL PASSED"); process.exit(bad ? 1 : 0);
