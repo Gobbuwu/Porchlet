@@ -146,6 +146,7 @@ insert into public.files (workspace_id, project_id, kind, name, content_type, si
    200000000 - (select sum(size_bytes) from public.files where workspace_id = '00000000-0000-4000-c000-0000000302f1'),
    'stored', '00000000-0000-4000-a000-00000000302a');
 delete from public.files f using ids i where i.id = f.id and i.name = 'preview-small';
+delete from ids where name = 'preview-small';
 update public.files set size_bytes = size_bytes + 10 where name = 'big';
 set local role authenticated;
 select pg_temp.as_user('00000000-0000-4000-a000-00000000302a');
