@@ -96,6 +96,9 @@ test("record every page's first load", async ({ browser }) => {
     ["/w", "/w", "owner", owner],
     ["/w/[wid]", workspace, "owner", owner],
     ["/w/[wid]", workspace, "client", client],
+    ["/w/[wid]/people", `${workspace}/people`, "owner", owner],
+    ["/w/[wid]/people", `${workspace}/people`, "client", client],
+    ["/w/[wid]/settings", `${workspace}/settings`, "owner", owner],
     ["/w/[wid]/p/[pid]", project, "owner", owner],
     ["/w/[wid]/p/[pid]", project, "client", client],
   ];

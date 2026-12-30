@@ -11,6 +11,14 @@ export function workspacePage(workspaceId: string): string {
   return `/w/${workspaceId}`;
 }
 
+export function peoplePage(workspaceId: string): string {
+  return `${workspacePage(workspaceId)}/people`;
+}
+
+export function settingsPage(workspaceId: string): string {
+  return `${workspacePage(workspaceId)}/settings`;
+}
+
 export function projectPage(workspaceId: string, projectId: string): string {
   return `/w/${workspaceId}/p/${projectId}`;
 }
