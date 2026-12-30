@@ -105,7 +105,7 @@ for (const javaScriptEnabled of [true, false]) {
         ["Projects", `/w/${wid}`],
       ]) {
         await menuLink(page, label).click();
-        await expect(page).toHaveURL(new RegExp(`${path}(\\?.*)?$`));
+        await expect(page).toHaveURL((url) => url.pathname === path);
         await expectCurrent(page, label);
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
       }
@@ -127,7 +127,7 @@ for (const javaScriptEnabled of [true, false]) {
       const onPage = async (path: string, message: string) => {
         await expect(alertIn(page)).toHaveText(message);
         await expect(alertIn(page)).toHaveCount(1);
-        await expect(page).toHaveURL(new RegExp(`${path}(\\?.*)?$`));
+        await expect(page).toHaveURL((url) => url.pathname === path);
       };
 
       await page.getByLabel("Project name").fill("   ");
@@ -248,7 +248,7 @@ test("no frame asks for a full picture, and going back asks for no picture again
   };
   const back = async () => {
     await page.getByRole("main").getByRole("link", { name: /^Kept / }).click();
-    await expect(page).toHaveURL(new RegExp(`/w/${wid}(\\?.*)?$`));
+    await expect(page).toHaveURL((url) => url.pathname === `/w/${wid}`);
   };
   const open = async (project: string) => {
     await projectItem(page, project).getByRole("link", { name: project, exact: true }).click();
