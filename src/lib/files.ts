@@ -37,3 +37,9 @@ export function contentDisposition(name: string): string {
   const encoded = encodeURIComponent(name).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
+
+/** The types that show themselves in an <img> (ADR 0074), and the only ones a preview can be. */
+export const IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp", "image/gif"];
+
+/** A small copy for the frames (ADR 0074 decision 8): these limits are add_file's. */
+export const SMALL_COPY = { width: 800, bytes: 100_000, types: ["image/webp", "image/jpeg"] } as const;

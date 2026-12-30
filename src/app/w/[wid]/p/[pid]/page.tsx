@@ -5,14 +5,14 @@ import { AuthForm } from "@/components/auth-form";
 import { FileField } from "@/components/file-field";
 import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
-import { type FileState, fileStatus } from "@/lib/files";
+import { type FileState, fileStatus, IMAGE_TYPES } from "@/lib/files";
 import { formatTime } from "@/lib/format-time";
-import { pageAnswers } from "@/lib/form-answer";
+import { type FormAnswer, pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { pageTitle, projectRow, workspaceRow } from "@/lib/workspace-rows";
 import { fileDownload, isUuid, projectPage, workspacePage } from "@/lib/workspaces";
-import { deleteFile, setApproval, uploadFile } from "../../../actions";
+import { addPreview, deleteFile, removePreview, setApproval, uploadFile } from "../../../actions";
 import { projectForms as forms } from "./forms";
 
 export async function generateMetadata({ params }: PageProps<"/w/[wid]/p/[pid]">): Promise<Metadata> {
@@ -25,7 +25,9 @@ export async function generateMetadata({ params }: PageProps<"/w/[wid]/p/[pid]">
 type FileRow = {
   id: string;
   name: string;
-  kind: "deliverable" | "upload";
+  kind: "deliverable" | "upload" | "preview" | "small";
+  content_type: string;
+  preview_of: string | null;
   size_bytes: number;
   state: FileState;
   created_at: string;
@@ -63,7 +65,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const uid = auth.claims.sub;
   const query = await searchParams;
 
-  const [workspace, membership, project, list] = await Promise.all([
+  const [workspace, membership, project, rows] = await Promise.all([
     workspaceRow(wid),
     supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
     projectRow(wid, pid),
@@ -73,6 +75,9 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const loadError = workspace.error ?? membership.error ?? project.error;
   if (loadError) throw new Error(`project page failed: code=${loadError.code}`);
   if (!workspace.data || !membership.data || !project.data) notFound();
+  // A picture is not a file of the project to anyone (ADR 0074): it shows as its deliverable.
+  const list = rows.filter((f) => f.preview_of === null);
+  const previews = new Map(rows.filter((f) => f.kind === "preview").map((f) => [f.preview_of, f]));
   const active = project.data.status === "active";
   const owner = membership.data.role === "owner";
   // A null uploader (a former member) is nobody's own file: only the owner can delete it.
@@ -83,6 +88,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const answers = pageAnswers(query, [
     ...(active ? [forms.upload] : []),
     ...deletable.map((f) => forms.file(f.id)),
+    ...(owner ? list.filter((f) => hasPreviewForm(f, previews.get(f.id), active)).map((f) => forms.preview(f.id)) : []),
     ...decidable.map((f) => forms.approval(f.id)),
   ]);
   // A null uploader is already shown as a former member. Names follow the decisions' rule: emails for
@@ -119,6 +125,16 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
               ) : (
                 <>· {f.status}</>
               )}
+              {f.kind === "deliverable" ? <Picture file={f} preview={previews.get(f.id)} /> : null}
+              {owner && hasPreviewForm(f, previews.get(f.id), active) ? (
+                <PreviewForm
+                  wid={wid}
+                  pid={pid}
+                  file={f}
+                  preview={previews.get(f.id)}
+                  answer={answers.form(forms.preview(f.id))}
+                />
+              ) : null}
               {f.kind === "deliverable" ? (
                 <Decisions
                   rows={byFile.get(f.id) ?? []}
@@ -172,13 +188,102 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
             <AuthForm action={uploadFile} initialState={answers.form(forms.upload)} submitLabel="Upload file" primary={owner}>
               <input type="hidden" name="workspace_id" value={wid} />
               <input type="hidden" name="project_id" value={pid} />
-              <FileField />
+              <FileField withSmallCopy={owner} />
             </AuthForm>
           </>
         ) : null}
       </section>
       <LogOut />
     </main>
+  );
+}
+
+// The file itself when it is an image, else its preview picture, else its cover (ADR 0074). Every
+// address is the download route's, which decides again who may read it.
+function Picture({ file, preview }: { file: FileRow; preview: FileRow | undefined }) {
+  const shown = IMAGE_TYPES.includes(file.content_type) ? file : preview;
+  if (shown?.state === "stored") {
+    return (
+      <div className="picture">
+        {/* next/image would fetch through the optimizer, without the member's session. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={fileDownload(shown.id)} alt={`Picture of ${file.name}`} loading="lazy" />
+      </div>
+    );
+  }
+  return (
+    <figure className="picture cover" aria-label={`Cover of ${file.name}`}>
+      <span className="cover-name">{file.name}</span>
+      <span>
+        {TYPE_NAMES[file.content_type] ?? "File"} · {formatSize(file.size_bytes)}
+      </span>
+    </figure>
+  );
+}
+
+const TYPE_NAMES: Record<string, string> = {
+  "application/pdf": "PDF",
+  "text/plain": "Text",
+  "text/csv": "CSV",
+  "application/msword": "Word",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
+  "application/vnd.ms-excel": "Excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel",
+  "application/vnd.ms-powerpoint": "PowerPoint",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
+  "application/vnd.oasis.opendocument.text": "OpenDocument text",
+  "application/vnd.oasis.opendocument.spreadsheet": "OpenDocument spreadsheet",
+  "application/vnd.oasis.opendocument.presentation": "OpenDocument presentation",
+  "application/zip": "ZIP",
+  "audio/mpeg": "MP3",
+  "video/mp4": "MP4",
+  "image/png": "Image",
+  "image/jpeg": "Image",
+  "image/webp": "Image",
+  "image/gif": "Image",
+};
+
+// A deliverable that can't show itself has one while there is a picture to remove, or room to add one.
+function hasPreviewForm(file: FileRow, preview: FileRow | undefined, active: boolean): boolean {
+  if (file.kind !== "deliverable" || IMAGE_TYPES.includes(file.content_type)) return false;
+  return preview !== undefined || (active && file.state === "stored");
+}
+
+// An owner's preview picture for one file: add it, or remove the one there is (replacing is both).
+function PreviewForm({
+  wid,
+  pid,
+  file,
+  preview,
+  answer,
+}: {
+  wid: string;
+  pid: string;
+  file: FileRow;
+  preview: (FileRow & { status: string | null }) | undefined;
+  answer: FormAnswer;
+}) {
+  const hidden = (fileId: string) => (
+    <>
+      <input type="hidden" name="workspace_id" value={wid} />
+      <input type="hidden" name="project_id" value={pid} />
+      <input type="hidden" name="file_id" value={fileId} />
+    </>
+  );
+  // Keyed, so one form's message doesn't carry over to the other.
+  return preview ? (
+    <>
+      {preview.status === null ? null : <p>Preview picture: {preview.status}</p>}
+      <AuthForm key="remove" action={removePreview} initialState={answer} submitLabel="Remove preview picture">
+        {hidden(preview.id)}
+        <input type="hidden" name="of_id" value={file.id} />
+      </AuthForm>
+    </>
+  ) : (
+    <AuthForm key="add" action={addPreview} initialState={answer} submitLabel="Add preview picture">
+      {hidden(file.id)}
+      <FileField label="Preview picture" accept={IMAGE_TYPES.join(",")} withSmallCopy />
+    </AuthForm>
   );
 }
 
@@ -252,7 +357,7 @@ async function loadFiles(
 ): Promise<(FileRow & { status: string | null })[]> {
   const { data, error } = await supabase
     .from("files")
-    .select("id, name, kind, size_bytes, state, created_at, uploaded_by")
+    .select("id, name, kind, content_type, preview_of, size_bytes, state, created_at, uploaded_by")
     .eq("project_id", projectId)
     .eq("workspace_id", workspaceId)
     .order("created_at")

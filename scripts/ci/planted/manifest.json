@@ -76,7 +76,7 @@
       "id": "raise-add-file-project-archived",
       "control": "raise-add-file-project-archived",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "  if v_status is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    raise exception 'project_archived' using errcode = 'P0001';",
       "with": "  if v_status is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    null;"
     },
@@ -84,7 +84,7 @@
       "id": "raise-add-file-type-not-allowed",
       "control": "raise-add-file-type-not-allowed",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'type_not_allowed' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -92,7 +92,7 @@
       "id": "raise-add-file-file-too-large",
       "control": "raise-add-file-file-too-large",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'file_too_large' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -100,7 +100,7 @@
       "id": "raise-add-file-quota-exceeded",
       "control": "raise-add-file-quota-exceeded",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'quota_exceeded' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -108,7 +108,7 @@
       "id": "raise-add-file-upload-rate-limited",
       "control": "raise-add-file-upload-rate-limited",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'upload_rate_limited' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -132,7 +132,7 @@
       "id": "raise-start-delete-upload-in-progress",
       "control": "raise-start-delete-upload-in-progress",
       "kind": "raise",
-      "file": "supabase/migrations/20261206200000_delete_account.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'upload_in_progress' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -148,8 +148,8 @@
       "id": "raise-start-delete-owner-or-uploader",
       "control": "raise-start-delete-owner-or-uploader",
       "kind": "raise",
-      "file": "supabase/migrations/20261206200000_delete_account.sql",
-      "plant": "(v_role <> 'owner' and v_file.uploaded_by is distinct from v_uid)",
+      "file": "supabase/migrations/20261230000000_previews.sql",
+      "plant": "v_role <> 'owner' and v_file.uploaded_by is distinct from v_uid",
       "with": "false"
     },
     {
@@ -292,7 +292,7 @@
       "id": "lock-add-file-workspace",
       "control": "lock-add-file-workspace",
       "kind": "lock",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "   where p.id = p_project_id and m.user_id = v_uid;\n  if v_workspace_id is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  v_role := private.member_role_locked(v_workspace_id);\n  if v_role is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_role = 'owner' and not private.aal2() then\n    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  perform 1 from public.workspaces w where w.id = v_workspace_id for no key update;",
       "with": "   where p.id = p_project_id and m.user_id = v_uid;\n  if v_workspace_id is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  v_role := private.member_role_locked(v_workspace_id);\n  if v_role is null then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_role = 'owner' and not private.aal2() then\n    raise exception 'mfa_required' using errcode = 'P0001';\n  end if;\n  perform 1;"
     },
@@ -300,7 +300,7 @@
       "id": "lock-add-file-account-uploads",
       "control": "lock-add-file-account-uploads",
       "kind": "lock",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "perform pg_advisory_xact_lock(hashtextextended('porchlet.file_uploads:' || v_uid::text, 0));",
       "with": "perform 1;"
     },
@@ -308,7 +308,7 @@
       "id": "lock-add-file-project",
       "control": "lock-add-file-project",
       "kind": "lock",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "   where p.id = p_project_id and p.workspace_id = v_workspace_id\n     for share;",
       "with": "   where p.id = p_project_id and p.workspace_id = v_workspace_id;"
     },
@@ -404,7 +404,7 @@
       "id": "raise-set-approval-mfa-required",
       "control": "raise-set-approval-mfa-required",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "  v_status text;\n  v_file record;\nbegin\n  if not private.mfa_ok() then\n    raise exception 'mfa_required' using errcode = 'P0001';",
       "with": "  v_status text;\n  v_file record;\nbegin\n  if not private.mfa_ok() then\n    null;"
     },
@@ -420,7 +420,7 @@
       "id": "raise-set-approval-invalid-decision",
       "control": "raise-set-approval-invalid-decision",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'invalid_decision' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -428,7 +428,7 @@
       "id": "raise-set-approval-project-archived",
       "control": "raise-set-approval-project-archived",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "  if v_status is null or not found then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    raise exception 'project_archived' using errcode = 'P0001';",
       "with": "  if v_status is null or not found then\n    raise exception 'not_allowed' using errcode = '42501';\n  end if;\n  if v_status <> 'active' then\n    null;"
     },
@@ -436,7 +436,7 @@
       "id": "raise-set-approval-not-a-deliverable",
       "control": "raise-set-approval-not-a-deliverable",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'not_a_deliverable' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -444,7 +444,7 @@
       "id": "raise-set-approval-file-not-stored",
       "control": "raise-set-approval-file-not-stored",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "raise exception 'file_not_stored' using errcode = 'P0001';",
       "with": "null;"
     },
@@ -452,7 +452,7 @@
       "id": "raise-set-approval-client-only",
       "control": "raise-set-approval-client-only",
       "kind": "raise",
-      "file": "supabase/migrations/20261206010000_aal_rules.sql",
+      "file": "supabase/migrations/20261230000000_previews.sql",
       "plant": "v_role is distinct from 'client'",
       "with": "v_role is null"
     },
@@ -703,6 +703,38 @@
       "file": "supabase/migrations/20261229000000_identity_checks.sql",
       "plant": "  delete from private.identity_checks c\n",
       "with": "  perform 1 from private.identity_checks c\n"
+    },
+    {
+      "id": "raise-add-file-picture-owner-only",
+      "control": "raise-add-file-picture-owner-only",
+      "kind": "raise",
+      "file": "supabase/migrations/20261230000000_previews.sql",
+      "plant": "if v_role <> 'owner' then\n      raise exception 'not_allowed' using errcode = '42501';",
+      "with": "if false then\n      null;"
+    },
+    {
+      "id": "raise-add-file-preview-not-allowed",
+      "control": "raise-add-file-preview-not-allowed",
+      "kind": "raise",
+      "file": "supabase/migrations/20261230000000_previews.sql",
+      "plant": "where f.preview_of = p_preview_of and f.kind = p_picture) then\n      raise exception 'preview_not_allowed' using errcode = 'P0001';",
+      "with": "where f.preview_of = p_preview_of and f.kind = p_picture) then\n      null;"
+    },
+    {
+      "id": "raise-start-delete-file-has-pictures",
+      "control": "raise-start-delete-file-has-pictures",
+      "kind": "raise",
+      "file": "supabase/migrations/20261230000000_previews.sql",
+      "plant": "raise exception 'file_has_pictures' using errcode = 'P0001';",
+      "with": "null;"
+    },
+    {
+      "id": "raise-set-approval-picture",
+      "control": "raise-set-approval-picture",
+      "kind": "raise",
+      "file": "supabase/migrations/20261230000000_previews.sql",
+      "plant": "if v_file.preview_of is not null then\n    raise exception 'not_allowed' using errcode = '42501';",
+      "with": "if v_file.preview_of is not null then\n    null;"
     }
   ]
 }

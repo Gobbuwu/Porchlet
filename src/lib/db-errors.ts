@@ -36,6 +36,10 @@ export const DB_ERROR_KEYS: Readonly<Record<string, MessageCode>> = {
   file_too_large: "file-too-large",
   quota_exceeded: "file-quota-full",
   upload_rate_limited: "upload-rate-limited",
+  // add_file's refusal of a picture (#302, ADR 0074).
+  preview_not_allowed: "preview-not-allowed",
+  // start_delete's, when a picture was added while the file was being deleted: deleting again works.
+  file_has_pictures: "file-delete-failed",
   // start_delete's and finish_delete's (issue #62). The last two leave the row deleting, shown as
   // "file missing"; deleting again resumes.
   upload_in_progress: "upload-in-progress",
