@@ -27,6 +27,9 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
   // Nothing to prove: no verified factor, or already AAL2.
   if (step === "none") redirect(next);
   const answers = pageAnswers(params, [ONLY_FORM]);
+  // What the page behind this step was about to say, such as "Authenticator removed.": the person
+  // did that just now, and may never finish this step (spec #299 D17).
+  const carried = pageAnswers(Object.fromEntries(new URL(next, "http://porchlet.invalid").searchParams), []).top;
   // Fail closed: when Supabase Auth can't say, or can't list the factors, the page shows an error
   // and no form. It doesn't redirect, so there is no loop with the proxy.
   const listed = step === "required" ? await supabase.auth.mfa.listFactors() : null;
@@ -46,6 +49,7 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
   return (
     <Door>
       <h1>Two-factor sign-in</h1>
+      <PageAnswer answer={{ notice: carried.notice }} />
       <p>Enter the 6-digit code from your authenticator app.</p>
       <PageAnswer answer={answers.top} />
       {/* A plain form on the Server Action itself, so the action's own hidden fields stay in the page
