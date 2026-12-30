@@ -5,14 +5,16 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 // A new item glows once, a removed one fades, and the rest close the gap (spec #299 D22). After a
 // form's answer Next.js draws the page afresh, so what was listed is remembered here, by list, in
 // the open tab only.
-type Seen = { copy: HTMLElement; left: number; top: number; width: number };
+// The element itself, copied only if it has to be shown again: a copy of an item copies its picture,
+// which a browser may then ask for again.
+type Seen = { item: HTMLElement; left: number; top: number; width: number };
 const listed = new Map<string, Map<string, Seen>>();
 
 function measure(list: HTMLElement) {
   return new Map<string, Seen>(
     [...list.querySelectorAll<HTMLElement>(":scope > li[data-id]")].map((item) => [
       item.dataset.id!,
-      { copy: item.cloneNode(true) as HTMLElement, left: item.offsetLeft, top: item.offsetTop, width: item.offsetWidth },
+      { item, left: item.offsetLeft, top: item.offsetTop, width: item.offsetWidth },
     ]),
   );
 }
@@ -49,7 +51,7 @@ export function List({ id, label, className, children }: { id: string; label: st
     for (const [key, old] of before ?? []) {
       if (now.has(key) || still) continue;
       // A picture of the item that is gone, out of the way of the pointer and of screen readers.
-      const ghost = old.copy;
+      const ghost = old.item.cloneNode(true) as HTMLElement;
       ghost.classList.remove("glow");
       ghost.classList.add("fade-out");
       ghost.removeAttribute("data-id");

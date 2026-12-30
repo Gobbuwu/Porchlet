@@ -372,3 +372,9 @@ form:has(input[type="file"]) button:disabled {
     transition: none !important;
   }
 }
+
+/* Only what travels is pictured. With the whole page, WebKit took up to 130 ms to draw the next
+   page's frame (spec #299 D15 allows 100). */
+:root {
+  view-transition-name: none;
+}
