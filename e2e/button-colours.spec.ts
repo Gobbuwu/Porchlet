@@ -2,6 +2,8 @@ import { expect, test } from "@playwright/test";
 
 // #247: Porchlet sets its own button colours for light and dark, so no browser's default
 // button style (seen in Opera GX: white text on light grey) decides whether a button is readable.
+// Spec #299 (D3, #301): a button has one of two styles, the plain one (--button-*) or the one main
+// action's (--primary-*). The main one may be absent from :root until a page uses it.
 
 type RGB = [number, number, number];
 
@@ -42,7 +44,9 @@ for (const colorScheme of ["light", "dark"] as const) {
       };
       const root = getComputedStyle(document.documentElement);
       const vars = Object.fromEntries(
-        ["--button-text", "--button-bg", "--button-border"].map((name) => [name, root.getPropertyValue(name).trim()]),
+        ["button", "primary"]
+          .flatMap((style) => ["text", "bg", "border"].map((part) => `--${style}-${part}`))
+          .map((name) => [name, root.getPropertyValue(name).trim()]),
       );
       const resolved = Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, v ? resolve(v) : ""]));
       let page = getComputedStyle(document.body).backgroundColor;
@@ -58,12 +62,15 @@ for (const colorScheme of ["light", "dark"] as const) {
     for (const name of ["--button-text", "--button-bg", "--button-border"]) {
       expect(seen.vars[name], `${name} is set on :root`).not.toBe("");
     }
+    const styles = ["button", "primary"]
+      .filter((style) => seen.vars[`--${style}-bg`] !== "")
+      .map((style) => ["text", "bg", "border"].map((part) => seen.resolved[`--${style}-${part}`]).join(" | "));
     for (const b of seen.buttons) {
-      expect(b.color, `${b.text}: text colour`).toBe(seen.resolved["--button-text"]);
-      expect(b.bg, `${b.text}: background`).toBe(seen.resolved["--button-bg"]);
-      expect(b.border, `${b.text}: border`).toBe(seen.resolved["--button-border"]);
+      expect(styles, `${b.text}: one of Porchlet's button styles`).toContain([b.color, b.bg, b.border].join(" | "));
       expect(contrast(parse(b.color), parse(b.bg)), `${b.text}: text contrast (SC 1.4.3)`).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(parse(b.border), parse(seen.page)), `${b.text}: border against page (SC 1.4.11)`).toBeGreaterThanOrEqual(3);
+      // A filled button needs no border: its fill is the visible edge (spec #299 D20).
+      const edge = Math.max(contrast(parse(b.border), parse(seen.page)), contrast(parse(b.bg), parse(seen.page)));
+      expect(edge, `${b.text}: border or fill against page (SC 1.4.11)`).toBeGreaterThanOrEqual(3);
     }
     await context.close();
   });
