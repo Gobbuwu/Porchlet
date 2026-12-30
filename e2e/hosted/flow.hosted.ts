@@ -19,6 +19,7 @@ import {
   logIn,
   logOut,
   removeAuthenticator,
+  signOut,
 } from "./support";
 
 // One story per browser, on the deployment's own pages: the instance admin (the owner), a client,
@@ -67,7 +68,7 @@ test.afterAll(async () => {
   if (factor) {
     try {
       // The failed step may have left the admin signed out, or signed in without the code.
-      await admin.context.clearCookies();
+      await signOut(admin.context);
       await admin.page.goto("/login");
       await fillLogin(admin.page, admin.email, admin.password);
       await expect(admin.page).toHaveURL(/\/mfa/);
@@ -187,12 +188,12 @@ test("[M4-US11] the instance admin can't delete their account", async () => {
 
 test("[M1-US6, M1-US13] ?next= only goes to this site, and login works without JavaScript", async ({ browser, baseURL }) => {
   for (const next of ["https://evil.example/", "//evil.example/", "/\\evil.example", "javascript:alert(1)"]) {
-    await client.context.clearCookies();
+    await signOut(client.context);
     await client.page.goto(`/login?next=${encodeURIComponent(next)}`);
     await fillLogin(client.page, client.email, client.password);
     await expect(client.page, `next=${next}`).toHaveURL(`${baseURL}/w`);
   }
-  await client.context.clearCookies();
+  await signOut(client.context);
   await logInTo(client, "/settings");
 
   const noJs = await browser.newContext({ javaScriptEnabled: false });
