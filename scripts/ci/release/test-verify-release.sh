@@ -65,7 +65,10 @@ check "a clean set goes on to the attestation step (gh is called)" "$([ "$ghcall
 for n in "${names[@]}"; do
   d=$tmp/changed-$n
   mkrelease "$d"
-  printf 'X' | dd of="$d/$n" bs=1 seek=1 count=1 conv=notrunc 2>/dev/null
+  # Flip a bit of what is there: writing a fixed byte changes nothing when the random source
+  # archive already holds it, one run in 256.
+  old=$(od -An -tu1 -j1 -N1 "$d/$n")
+  printf '%b' "\\0$(printf '%03o' $((old ^ 1)))" | dd of="$d/$n" bs=1 seek=1 count=1 conv=notrunc 2>/dev/null
   run "$d"
   check "a changed byte in $n: exits non-zero" "$([ "$rc" != 0 ] && echo true)" "exit $rc"
   check "a changed byte in $n: output names the file" "$(grep -q -- "$n" <<<"$out" && echo true)"
