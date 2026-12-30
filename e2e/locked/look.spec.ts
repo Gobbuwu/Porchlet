@@ -221,19 +221,22 @@ test("both typefaces come from Porchlet, and no font from another host", async (
     await page.reload({ waitUntil: "networkidle" });
     const seen = await page.evaluate(async () => {
       await document.fonts.ready;
+      // Firefox and WebKit give computed family lists without the quotes Chromium keeps.
+      const unquoted = (family: string) => family.replaceAll('"', "");
+      const families = (selector: string) => unquoted(getComputedStyle(document.querySelector(selector)!).fontFamily);
       return {
-        loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => f.family.replaceAll('"', "")),
-        heading: getComputedStyle(document.querySelector("h1")!).fontFamily,
-        body: getComputedStyle(document.body).fontFamily,
-        field: getComputedStyle(document.querySelector("input[type=email]")!).fontFamily,
+        loaded: [...document.fonts].filter((f) => f.status === "loaded").map((f) => unquoted(f.family)),
+        heading: families("h1"),
+        body: families("body"),
+        field: families("input[type=email]"),
       };
     });
     const origin = new URL(page.url()).origin;
     return [
       ...["Libre Caslon Display", "Hanken Grotesk"].filter((f) => !seen.loaded.includes(f)).map((f) => `${f} not loaded`),
-      ...(seen.heading.startsWith('"Libre Caslon Display"') ? [] : [`heading uses ${seen.heading}`]),
-      ...(seen.body.startsWith('"Hanken Grotesk"') ? [] : [`text uses ${seen.body}`]),
-      ...(seen.field.startsWith('"Hanken Grotesk"') ? [] : [`fields use ${seen.field}`]),
+      ...(seen.heading.startsWith("Libre Caslon Display") ? [] : [`heading uses ${seen.heading}`]),
+      ...(seen.body.startsWith("Hanken Grotesk") ? [] : [`text uses ${seen.body}`]),
+      ...(seen.field.startsWith("Hanken Grotesk") ? [] : [`fields use ${seen.field}`]),
       ...fonts.filter((url) => new URL(url).origin !== origin).map((url) => `asked ${url}`),
     ];
   });
