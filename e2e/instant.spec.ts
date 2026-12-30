@@ -170,6 +170,8 @@ test("AC5: the door opens only for an accepted login, ends on a key or click, an
     expect(first.goneAt! - first.shownAt).toBeLessThan(2000);
 
     await page.getByRole("button", { name: "Log out" }).click();
+    // Logging out loads a new document: the record can't be read until it is there.
+    await expect(page).toHaveURL(/\/login/);
     await expect.poll(async () => (await recorded(page)).doors.map((d) => d.door)).toContain("close");
     await fillLogin(page, user.email, user.password);
     await expect(overlay).toHaveAttribute("data-length", "short");
