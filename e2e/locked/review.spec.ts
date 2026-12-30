@@ -18,7 +18,7 @@ import { addMember, createProject, createWorkspace, joinAsClient, logInAsAdmin, 
 
 const PDF = Buffer.from("%PDF-1.4\n");
 
-type Setup = { wid: string; projectId: string; path: string; owner: BrowserContext; ownerPage: Page };
+type Setup = { projectId: string; path: string; files: string[]; owner: BrowserContext };
 
 /** A workspace and project with an owner of their own (the upload cap is per account), and `page`
  * signed in as a client who is on the project's page. */
@@ -46,7 +46,7 @@ async function setUp(browser: Browser, page: Page, tag: string, files: string[])
   await signUpAndConfirm(page, "review-client");
   await joinAsClient(page.context(), wid);
   await openProject(page, wid, "Launch");
-  return { wid, projectId: path.split("/").pop()!, path, owner, ownerPage };
+  return { projectId: path.split("/").pop()!, path, files, owner };
 }
 
 const stage = (page: Page) => page.getByRole("region", { name: "Review" });
@@ -80,11 +80,11 @@ async function writeChanges(page: Page, comment: string) {
 async function oldestFirstAndPickAnother(page: Page, setup: Setup) {
   await expect(stage(page)).toHaveAttribute("data-lamp", "on");
   await expect(lit(page)).toHaveText("first.pdf");
-  await expect(others(page)).toHaveText(["second.pdf"]);
+  await expect(others(page)).toHaveText(setup.files.slice(1));
 
   await others(page).filter({ hasText: "second.pdf" }).click();
   await expect(lit(page)).toHaveText("second.pdf");
-  await expect(others(page)).toHaveText(["first.pdf"]);
+  await expect(others(page)).toHaveText(setup.files.filter((name) => name !== "second.pdf"));
   expect(new URL(page.url()).searchParams.get("file")).toBe(await fileId(setup.owner, setup.projectId, "second.pdf"));
 
   for (const unknown of ["00000000-0000-4000-8000-000000000000", "not-an-id"]) {
@@ -177,7 +177,7 @@ test("without JavaScript the order, the answers and the empty page work the same
   const context = await browser.newContext({ javaScriptEnabled: false, storageState: await page.context().storageState() });
   const plain = await context.newPage();
   await plain.goto(setup.path);
-  await oldestFirstAndPickAnother(plain, { ...setup });
+  await oldestFirstAndPickAnother(plain, setup);
   await plain.goto(setup.path);
   await expect(stage(plain).getByLabel("Comment (optional)")).toBeVisible();
   await approveThenNext(plain, setup);
