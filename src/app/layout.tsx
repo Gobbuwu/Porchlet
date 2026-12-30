@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
+import { Doorway } from "@/components/moves/doorway";
+import { NavFrame } from "@/components/moves/nav-frame";
 import "./globals.css";
+import "@/components/moves/moves.css";
 
 const description = "A self-hosted client portal for freelancers";
 
@@ -24,7 +27,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   await connection();
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body>
+        <NavFrame>{children}</NavFrame>
+        <Doorway />
+      </body>
     </html>
   );
 }

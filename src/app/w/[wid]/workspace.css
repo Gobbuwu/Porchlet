@@ -18,7 +18,6 @@
 
 .menu [aria-current="page"] {
   color: var(--link);
-  box-shadow: inset 0 -3px 0 var(--link);
 }
 
 .new-project {

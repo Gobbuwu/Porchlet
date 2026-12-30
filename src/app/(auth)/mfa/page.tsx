@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { secondFactorStep } from "@/lib/auth/aal";
 import { GENERIC_ERROR, MESSAGES } from "@/lib/auth/messages";
 import { Door } from "@/components/door";
+import { Pending } from "@/components/moves/form-status";
 import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { safeNext } from "@/lib/auth/redirect";
@@ -78,6 +79,7 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
             {error}
           </p>
         ) : null}
+        <Pending />
         <button type="submit" className="primary">
           Verify
         </button>

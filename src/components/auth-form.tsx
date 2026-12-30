@@ -26,6 +26,8 @@ type Props = {
   opens?: { choice: string; field: ReactNode };
   /** A second choice on the submit button's line, such as a link to the other way in. */
   beside?: ReactNode;
+  /** Draw a tick beside the success message (an upload). */
+  tick?: boolean;
   children?: ReactNode;
 };
 
@@ -59,6 +61,7 @@ function ActionForm({
   primary = false,
   opens,
   beside,
+  tick = false,
   children,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, initialState);
@@ -86,6 +89,11 @@ function ActionForm({
       ) : null}
       {state.notice ? (
         <p role="status" className="notice">
+          {tick ? (
+            <svg className="tick" viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M3.5 10.5 8 15l8.5-9.5" />
+            </svg>
+          ) : null}
           {state.notice}
         </p>
       ) : null}
