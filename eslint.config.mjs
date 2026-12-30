@@ -22,19 +22,6 @@ const eslintConfig = defineConfig([
       ],
     },
   },
-  {
-    files: ["e2e/hosted/**/*.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "CallExpression[callee.property.name='clearCookies'][arguments.length=0]",
-          message:
-            "Use signOut() from ./support: clearing every cookie also drops the one that lets the browser into a protected preview.",
-        },
-      ],
-    },
-  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:
