@@ -1,6 +1,6 @@
 # 0074. File previews: images show themselves, an owner can add a picture to the rest
 
-- Status: Accepted (2026-12-30, Gobbu, question 2; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D6 to D8, D21). Amended the same day, before any code: decision 8 added, because a page of framed projects (ADR 0073) would load each picture in full. Extends [ADR 0036](0036-server-only-storage.md); keeps the types of [ADR 0034](0034-accepted-file-types.md).
+- Status: Accepted (2026-12-30, Gobbu, question 2; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D6 to D8, D21). Amended the same day, before any code: decisions 8 and 9 added, because a page of framed projects (ADR 0073) would load each picture in full, on every visit (Gobbu asked for the caching). Extends [ADR 0036](0036-server-only-storage.md); keeps the types of [ADR 0034](0034-accepted-file-types.md).
 
 ## Context
 
@@ -23,12 +23,17 @@ Measured on 2026-12-30 (Chromium, a local server sending the same three headers 
    - Decisions 4 and 5 hold for it: not listed, can't be approved, deleted before its original.
    - If it is missing (no JavaScript, a browser that can't draw the image, a failed store), the upload still succeeds and the frame shows the cover. A frame never loads the full image.
    - It is only used in frames. The page where a client approves always shows the file or its preview picture, so a small copy that doesn't match can't change what is approved.
+9. **The browser keeps small copies for 12 hours.** `/files/[id]` answers for `kind = 'small'` with `Cache-Control: private, max-age=43200, immutable`. A file never changes under its id, so a newer file means a new address, and only that frame loads again. Full files and preview pictures keep `no-store`.
+   - `private` keeps shared caches out: hosts and proxies store nothing.
+   - 12 hours is the longest session (ADR 0062). Logging out sends `Clear-Site-Data: "cache"`, which Firefox 138, Safari 17 and later support and Chrome [lists as partial](https://caniuse.com/mdn-http_headers_clear-site-data_cache). What Chrome clears, and how long it takes, is **unverified**; #302 measures it.
+   - ASVS 5.0.0 14.3.2 asks for `no-store` on sensitive data, so this is a deviation, for these copies only. What it costs: someone using the same browser within 12 hours of a session that ended without a log-out could open a small copy, if they find its random address. #302's code PR adds it to ADR 0071's table and `docs/asvs-level-2.md`.
 
 ## Options not taken
 
 - **Previews made from PDFs**, on the server or in the browser: a parser that reads strangers' files is a new way in, and a browser one is far over the page weight limit.
 - **A separate preview route that sends images inline**: a second path to the same bytes, with headers of its own to keep right.
 - **A column holding the picture's storage path**: the quota, the deletes, the backup and the orphan script would each have to learn about it.
+- **Asking the server on every visit whether a small copy is still allowed** (`no-cache` with an `ETag`): keeps the same bytes on the same disk, and each frame still waits for an answer.
 - **Small copies made on the server**: an image library that reads strangers' files, and a native dependency to patch. Supabase's image service is on paid plans.
 
 ## Consequences
