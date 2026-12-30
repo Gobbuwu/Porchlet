@@ -18,7 +18,9 @@ import {
   inviteLinkPath,
   logIn,
   logOut,
-  removeAuthenticator, signOut } from "./support";
+  removeAuthenticator,
+  signOut,
+} from "./support";
 
 // One story per browser, on the deployment's own pages: the instance admin (the owner), a client,
 // a client who deletes their account, and an outsider, all made by hosted-check-setup.sql. Serial:
