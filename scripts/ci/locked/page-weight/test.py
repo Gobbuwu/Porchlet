@@ -160,7 +160,8 @@ class PageWeight(unittest.TestCase):
         self.fails([], "not measured")
 
     def test_the_sizes_of_every_page_are_printed(self):
-        out = self.passes([page("/", script("/a.js", 150 * KB), css("/a.css", 10 * KB),
+        # gzip adds about 50 bytes to random ones, so the script starts that much under 150 KB.
+        out = self.passes([page("/", script("/a.js", 150 * KB - 50), css("/a.css", 10 * KB),
                                 font("/a.woff2", 59 * KB), image("/on.webp", 33 * KB), name="client")])
         line = next((line for line in out.splitlines() if line.startswith("| / |")), None)
         self.assertIsNotNone(line, out)
