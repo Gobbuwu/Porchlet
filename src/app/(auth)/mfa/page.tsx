@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { secondFactorStep } from "@/lib/auth/aal";
 import { GENERIC_ERROR, MESSAGES } from "@/lib/auth/messages";
+import { Door } from "@/components/door";
 import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
 import { safeNext } from "@/lib/auth/redirect";
@@ -32,18 +33,18 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
   const factors = listed && !listed.error ? listed.data?.totp ?? [] : [];
   if (!factors.length) {
     return (
-      <main className="narrow">
+      <Door>
         <h1>Two-factor sign-in</h1>
         <p role="alert" className="error">
           {MESSAGES[GENERIC_ERROR]}
         </p>
         <LogOut />
-      </main>
+      </Door>
     );
   }
   const error = answers.form(ONLY_FORM).error;
   return (
-    <main className="narrow">
+    <Door>
       <h1>Two-factor sign-in</h1>
       <p>Enter the 6-digit code from your authenticator app.</p>
       <PageAnswer answer={answers.top} />
@@ -78,6 +79,6 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
         </button>
       </form>
       <LogOut />
-    </main>
+    </Door>
   );
 }

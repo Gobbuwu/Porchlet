@@ -1,3 +1,5 @@
+import { useId, type ReactNode } from "react";
+
 export function EmailField({ defaultValue }: { defaultValue?: string }) {
   return (
     <label>
@@ -14,22 +16,39 @@ export function PasswordField({
   label,
   autoComplete,
   name = "password",
+  aside,
 }: {
   label: string;
   autoComplete: "current-password" | "new-password";
   name?: "password" | "current_password";
+  /** A link shown on the label's line. It comes after the field in the tab order. */
+  aside?: ReactNode;
 }) {
+  const id = useId();
+  const input = (
+    <input
+      id={aside ? id : undefined}
+      name={name}
+      type="password"
+      autoComplete={autoComplete}
+      required
+      minLength={autoComplete === "new-password" ? 12 : undefined}
+      maxLength={72}
+    />
+  );
+  if (!aside) {
+    return (
+      <label>
+        {label}
+        {input}
+      </label>
+    );
+  }
   return (
-    <label>
-      {label}
-      <input
-        name={name}
-        type="password"
-        autoComplete={autoComplete}
-        required
-        minLength={autoComplete === "new-password" ? 12 : undefined}
-        maxLength={72}
-      />
-    </label>
+    <div className="field-aside">
+      <label htmlFor={id}>{label}</label>
+      {input}
+      {aside}
+    </div>
   );
 }
