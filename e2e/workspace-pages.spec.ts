@@ -261,7 +261,10 @@ test("no frame asks for a full picture, and going back asks for no picture again
   expect(asked.sort()).toEqual([one, two].sort());
 
   await open("First");
-  await expect(fileItem(page, "one.png").getByRole("img")).toBeVisible();
+  // The project page's full picture loads lazily, so it can be asked for well after its element
+  // shows. It has to have arrived before the count starts.
+  const full = fileItem(page, "one.png").getByRole("img");
+  await expect.poll(() => full.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(true);
   asked = [];
   await back();
   await drawn("First", one);
