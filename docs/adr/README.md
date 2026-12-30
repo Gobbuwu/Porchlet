@@ -72,5 +72,8 @@ One file per decision: `NNNN-short-title.md` with Status, Context, Options (with
 | [0070](0070-security-log.md) | A security log on the server's output, and the names a new password can't contain | Accepted |
 | [0071](0071-asvs-5-level-2-list.md) | One ASVS version, 5.0.0; every Level 2 requirement listed; the accepted deviations | Accepted |
 | [0072](0072-recorded-identity-checks.md) | The database holds account changes to a password check the server recorded | Accepted |
+| [0073](0073-porch-light-look.md) | The Porch light look: dark only, one typeface, a lamp as the only accent | Accepted |
+| [0074](0074-file-previews.md) | File previews: images show themselves, an owner can add a picture to the rest | Accepted |
+| [0075](0075-instant-pages-and-movement.md) | Pages answer a click at once; movement comes from the browser | Accepted |
 
 ADRs 0007-0010 are written when their milestone starts (see the M0 doc).
