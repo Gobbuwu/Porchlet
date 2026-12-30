@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, type Page } from "@playwright/test";
+import { expect, type BrowserContext, type Page } from "@playwright/test";
 import { totpCode } from "../support/totp";
 import { fillLogin } from "../support/users";
 
@@ -22,6 +22,12 @@ export function isLoopback(url: URL = new URL(process.env.HOSTED_URL!)): boolean
 export function bypassHeaders(): Record<string, string> {
   const secret = process.env.HOSTED_BYPASS;
   return secret ? { "x-vercel-protection-bypass": secret, "x-vercel-set-bypass-cookie": "true" } : {};
+}
+
+/** Signs a context out. A protected preview lets the browser in by its own `_vercel_jwt` cookie, so
+ * that one stays: without it the next page is Vercel's login. */
+export async function signOut(context: BrowserContext): Promise<void> {
+  await context.clearCookies({ name: /^(?!_vercel_)/ });
 }
 
 export type Account = { email: string; password: string };
