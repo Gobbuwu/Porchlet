@@ -1,6 +1,6 @@
 # 0075. Pages answer a click at once; movement comes from the browser
 
-- Status: Accepted (2026-12-30; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D10, D15, D22). Amended the same day, before any code: decision 3 lists the movements and 6 adds the door, after Gobbu asked for "animations for more things where it makes sense". Extends [ADR 0014](0014-server-side-auth.md): every full page load still renders per request, for its nonce.
+- Status: Accepted (2026-12-30; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D10, D15, D22). Amended the same day, before any code: decision 3 lists the movements and 6 adds the door, after Gobbu asked for "animations for more things where it makes sense". Amended again at #308, before its code: decision 1 (the frame is drawn by the browser) and the upload movement in decision 3. Extends [ADR 0014](0014-server-side-auth.md): every full page load still renders per request, for its nonce.
 
 ## Context
 
@@ -17,12 +17,12 @@ Measured on 2026-12-30 on `main` 22acd93 plus three test pages (Next.js 16.5.3, 
 
 ## Decision
 
-1. **Every signed-in page has a frame** that needs no data: its heading area, menu and empty places. The data sits in `<Suspense>` below it. The root layout stays as ADR 0014 left it.
+1. **Every signed-in page has a frame** that needs no data: its heading, menu and empty places. The browser draws it when a link is clicked and replaces it with the server's page when that arrives. A heading that is a name is the text of the link that was clicked. Server `<Suspense>` is not used: React sends a finished boundary of more than 12,800 bytes as a hidden block that a script moves into place (`progressiveChunkSize`, measured with `renderToPipeableStream` on a 20,000 byte boundary), so such a page would stay empty without JavaScript (decision 5).
 2. **What decides access still runs before any data shows**: a page's "not yours" is the 404 it is today, and the frame never holds a workspace's, project's or person's name.
 3. **Movement** uses `<ViewTransition>` with classes from the stylesheet. At most 320 ms, 100 to 160 ms for a press, easing `cubic-bezier(.23, 1, .32, 1)`. Typing, reading and keyboard shortcuts don't move, and nothing does under `prefers-reduced-motion`. The movements:
    - opening a project: its picture and name grow from the frame into their places on the next page;
    - approving: the lamp dims, then the next file lights up;
-   - sending a file: the lamp brightens with the real upload progress, then a tick draws itself;
+   - sending a file: the button glows like the lamp while it sends, then a tick draws itself. No progress figure: a Server Action reports none, and an upload route of its own would be a new way in for one animation;
    - a new project or invitation glows once as it appears; an archived or removed one fades and the rest close the gap;
    - the light under the page menu slides to the chosen page;
    - a wrong password or code: the door rattles while the message shows.
