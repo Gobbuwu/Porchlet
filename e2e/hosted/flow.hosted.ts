@@ -130,7 +130,7 @@ test("[M4-US1, M4-US3, M4-US9] the owner turns two-factor on in /settings, adds 
   // then load /settings afresh, so the proxy decides which of the two this session gets.
   const removed = admin.page.getByRole("status").filter({ hasText: "Authenticator removed." });
   const challenge = admin.page.getByRole("button", { name: "Verify" });
-  await expect(removed.or(challenge)).toBeVisible();
+  await expect(removed.or(challenge).first()).toBeVisible();
   await admin.page.goto("/settings");
   if (new URL(admin.page.url()).pathname === "/mfa") {
     await admin.page.getByLabel("Code from your authenticator app").fill(await factor.next());
