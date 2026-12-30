@@ -2,9 +2,16 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import "./globals.css";
 
+const description = "A self-hosted client portal for freelancers";
+
+// Shared links show these and opengraph-image.jpg. No page overrides them, so a link to a signed-in
+// page never names a workspace or project (spec #299 D19).
 export const metadata: Metadata = {
+  // A preview picture's address must be absolute; without SITE_URL Next.js would guess localhost.
+  metadataBase: URL.canParse(process.env.SITE_URL ?? "") ? new URL(process.env.SITE_URL!) : undefined,
   title: "Porchlet",
-  description: "A self-hosted client portal for freelancers",
+  description,
+  openGraph: { type: "website", siteName: "Porchlet", title: "Porchlet", description },
 };
 
 // Every page renders per request so Next.js can put the proxy's CSP nonce on its scripts.

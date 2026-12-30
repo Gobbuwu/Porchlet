@@ -21,7 +21,7 @@ export default async function ConfirmPage({ searchParams }: PageProps<"/auth/con
     <main className="narrow">
       <h1>{heading}</h1>
       <PageAnswer answer={answers.top} />
-      <AuthForm action={confirmEmailLink} initialState={answers.form(ONLY_FORM)} submitLabel={label}>
+      <AuthForm action={confirmEmailLink} initialState={answers.form(ONLY_FORM)} submitLabel={label} primary>
         <input type="hidden" name="token_hash" value={tokenHash} />
         <input type="hidden" name="type" value={type} />
         {type === "invite" ? <input type="hidden" name="invite" value={invite} /> : null}

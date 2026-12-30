@@ -17,7 +17,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     <main className="narrow">
       <h1>Log in</h1>
       <PageAnswer answer={answers.top} />
-      <AuthForm action={logIn} initialState={answers.form(ONLY_FORM)} submitLabel="Log in" withEmail>
+      <AuthForm action={logIn} initialState={answers.form(ONLY_FORM)} submitLabel="Log in" primary withEmail>
         <input type="hidden" name="next" value={next} />
         <PasswordField label="Password" autoComplete="current-password" />
       </AuthForm>

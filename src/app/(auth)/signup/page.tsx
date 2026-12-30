@@ -14,7 +14,7 @@ export default async function SignupPage({ searchParams }: PageProps<"/signup">)
       <h1>Create an account</h1>
       <PageAnswer answer={answers.top} />
       {/* Only the email: the password is chosen after the confirm link proves the address (ADR 0027). */}
-      <AuthForm action={signUp} initialState={answers.form(ONLY_FORM)} submitLabel="Create account" withEmail />
+      <AuthForm action={signUp} initialState={answers.form(ONLY_FORM)} submitLabel="Create account" primary withEmail />
       <p>We&apos;ll email you a link. After you confirm your email, you choose your password.</p>
       <p>
         Confirmed your email but left before choosing a password? <Link href="/forgot">Choose one here</Link>.

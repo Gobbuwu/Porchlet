@@ -73,7 +73,9 @@ export default async function MfaPage({ searchParams }: PageProps<"/mfa">) {
             {error}
           </p>
         ) : null}
-        <button type="submit">Verify</button>
+        <button type="submit" className="primary">
+          Verify
+        </button>
       </form>
       <LogOut />
     </main>

@@ -130,7 +130,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             </p>
             {/* A data: image from Supabase Auth's QR code (src/lib/auth/mfa-enrol.ts); next/image has nothing to optimize. */}
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={pending.qr} alt="QR code for your authenticator app" width={220} height={220} />
+            <img className="qr" src={pending.qr} alt="QR code for your authenticator app" width={220} height={220} />
             <form action={confirmEnrol} className="stack">
               <label>
                 Secret key

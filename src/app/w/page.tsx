@@ -72,6 +72,7 @@ export default async function WorkspacesPage({ searchParams }: PageProps<"/w">) 
             action={createWorkspace}
             initialState={answers.form(workspacesForms.createWorkspace)}
             submitLabel="Create workspace"
+            primary
           >
             <label>
               Workspace name
