@@ -1,6 +1,6 @@
 # Requirements
 
-This file replaces the functional requirements of the lost design doc ([ADR 0060](adr/0060-release-documents.md) decision 6, ticket #203). It lists every user story of the M0 to M5 specs and of the audit before the front end, with its status on `main` today. Definition of done item 1 ([definition-of-done-1.0.md](definition-of-done-1.0.md)) is checked against this list: each row that is met or changed must work on Vercel and Netlify, on Chromium, Firefox and WebKit, and the check is recorded in a milestone doc.
+This file replaces the functional requirements of the lost design doc ([ADR 0060](adr/0060-release-documents.md) decision 6, ticket #203). It lists every user story of the M0 to M5 and M7 specs and of the audit before the front end (M6 was the release), with its status on `main` today. Definition of done item 1 ([definition-of-done-1.0.md](definition-of-done-1.0.md)) is checked against this list: each row that is met or changed must work on Vercel and Netlify, on Chromium, Firefox and WebKit, and the check is recorded in a milestone doc.
 
 How it was built:
 
@@ -152,6 +152,24 @@ Source: spec [#260](https://github.com/Gobbuwu/Porchlet/issues/260) (2026-12-28)
 | AU-US10 | A maintainer can check "meets Level 2" requirement by requirement, against one ASVS version. | met | [asvs-level-2.md](asvs-level-2.md), ADR 0071 |
 | AU-US11 | A member sees where they are signed in and ends other sessions, after entering their password. | met | `e2e/account-sessions.spec.ts`; `supabase/tests/database/069_account_sessions.test.sql`, `072_identity_checks.test.sql` (ADR 0072) |
 
+## M7. The Porch light front end (spec #299, 11)
+
+Source: spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), [M7.md](milestones/M7.md) section 17 (Converge). The hosted check ran on Vercel in Chromium, Firefox and WebKit on 2026-12-30; Netlify was not run, its builds are off.
+
+| ID | Requirement | Status | Proof |
+|---|---|---|---|
+| M7-US1 | A client sees the work itself, large, with its name and two buttons. | met | `e2e/review.spec.ts` |
+| M7-US2 | A client with several files waiting sees one at a time and can jump to another. | met | `e2e/review.spec.ts` |
+| M7-US3 | A client sees that an answer was taken, and can change it. | met | `e2e/review.spec.ts`, `e2e/instant.spec.ts` |
+| M7-US4 | A client with nothing waiting is told so. | met | `e2e/review.spec.ts` |
+| M7-US5 | An owner adds a preview picture to a file that can't show itself. | met | `302_previews.test.sql`, `e2e/previews.spec.ts` |
+| M7-US6 | An owner sees which files wait for whom and what each client said. | met | `e2e/owner-project.spec.ts` |
+| M7-US7 | Projects, people and settings are separate pages. | met | `e2e/workspace-pages.spec.ts` |
+| M7-US8 | A visitor gets a front door and a login page in Porchlet's look. | met | `e2e/front-door.spec.ts` |
+| M7-US9 | Each page answers a click at once and works on a phone, with a keyboard, with a screen reader, without JavaScript and with reduced motion. | met in part | `e2e/instant.spec.ts`, `e2e/look.spec.ts`; no real phone or screen reader was used |
+| M7-US10 | A member who removes an authenticator always sees "Authenticator removed." | met | `e2e/settings-removed.spec.ts` |
+| M7-US11 | CI stops a change that makes pages heavy or sets a style attribute. | met | `scripts/ci/page-weight/` |
+
 ## Counts and open points
 
 | Milestone | Stories | Met | Changed | Dropped | Of the met, in part or local only |
@@ -163,7 +181,8 @@ Source: spec [#260](https://github.com/Gobbuwu/Porchlet/issues/260) (2026-12-28)
 | M4 | 15 | 15 | 0 | 0 | 1 (M4-US14, Chrome on Vercel only) |
 | M5 | 16 | 16 | 0 | 0 | 4 (M5-US8, US10, US15, US16) |
 | Audit | 11 | 11 | 0 | 0 | 0 |
-| **Total** | **94** | **91** | **3** | **0** | |
+| M7 | 11 | 11 | 0 | 0 | 1 (M7-US9) |
+| **Total** | **105** | **102** | **3** | **0** | |
 
 Open points, not verified here:
 

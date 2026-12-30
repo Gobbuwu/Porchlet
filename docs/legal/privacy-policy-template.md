@@ -61,9 +61,9 @@ Within the portal, other members of a workspace can see what the workspace holds
 - **When you delete your account:** your login, profile, memberships, sessions and those counters are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner must delete their workspaces first; that deletes everything in them, for everyone.
 - **Backups and provider logs:** [STATE THE BACKUP PERIOD OF YOUR SUPABASE PLAN, HOW LONG YOU KEEP BACKUPS YOU MAKE YOURSELF, AND YOUR HOST'S LOG PERIOD].
 
-## 6. Cookies
+## 6. Cookies and browser storage
 
-We use only cookies the service needs to work. We do not use analytics, advertising or tracking cookies, so we do not show a consent banner. [CHECK this against the rules that apply to you.] All are set by our own site, are not readable by scripts on the page, and are removed when they expire or when the action finishes.
+We use only cookies the service needs to work, and one entry in your browser's storage (below). We do not use analytics, advertising or tracking cookies, so we do not show a consent banner. [CHECK this against the rules that apply to you.] All cookies are set by our own site, are not readable by scripts on the page, and are removed when they expire or when the action finishes.
 
 | Cookie | Purpose | Lifetime |
 |---|---|---|
@@ -71,6 +71,8 @@ We use only cookies the service needs to work. We do not use analytics, advertis
 | `porchlet-password-change` | Reminds us to ask you to change a weak password after sign-in | Until you change it or sign out |
 | `porchlet-mfa-enrol` | Holds the secret while you set up two-factor sign-in | 10 minutes |
 | `porchlet-new-invite` | Lets an owner copy a new invitation link once | 5 minutes |
+
+Your browser also keeps one entry of ours in its local storage, `porchlet-door`: the time the opening animation last played after you signed in. It is not sent to us and stays until you clear this site's data.
 
 [ADD any cookie or storage your host or you add. Your host may set its own; check.]
 

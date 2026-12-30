@@ -1,12 +1,12 @@
 # Security mapping
 
-This file replaces the security mapping of the lost design doc ([ADR 0060](adr/0060-release-documents.md) decision 6, ticket #203). It lists every row of the threat models in [M0.md](milestones/M0.md) to [M5.md](milestones/M5.md), with its OWASP ASVS 4.0.3 item, its control, its check and its latest recorded result. Definition of done item 3 ([definition-of-done-1.0.md](definition-of-done-1.0.md)) is checked against this list: each check must be run with the expected result and recorded.
+This file replaces the security mapping of the lost design doc ([ADR 0060](adr/0060-release-documents.md) decision 6, ticket #203). It lists every row of the threat models in [M0.md](milestones/M0.md) to [M5.md](milestones/M5.md) and [M7.md](milestones/M7.md), with its OWASP ASVS 4.0.3 item, its control, its check and its latest recorded result. Definition of done item 3 ([definition-of-done-1.0.md](definition-of-done-1.0.md)) is checked against this list: each check must be run with the expected result and recorded.
 
 How to read it:
 
-- **Rows.** 91 threat rows were read (M0 8, M1 26, M2 18, M3 16 in its final model, M4 12, M5 11). Rows that are the same threat in two milestones are merged into one (10 rows merged into 5, below), leaving **81 rows**. The M3 threat model was replaced by the re-plan (spec #48); the first model's rows that have no successor are listed at the end.
+- **Rows.** 101 threat rows were read (M0 8, M1 26, M2 18, M3 16 in its final model, M4 12, M5 11, M7 10). Rows that are the same threat in two milestones are merged into one (10 rows merged into 5, below), leaving **91 rows**. The M3 threat model was replaced by the re-plan (spec #48); the first model's rows that have no successor are listed at the end.
 - **IDs.** M0 and M1 rows had no IDs; they are numbered here (M0-T1.., M1-P1.. for the profiles table, M1-A1.. for sign-up, login, reset and session). M2 to M5 keep their own T numbers. A merged row carries the first ID and names the others.
-- **ASVS item.** M4 and M5 name ASVS 4.0.3 items in their threat models; those are copied. M0 to M3 name none (M1 maps ASVS 5.0.0 in a separate table, in M1.md). For those rows the 4.0.3 item was **assigned for this file**, from the control, by hand: treat it as a proposal for the review of #203 to confirm. "No exact item" marks a threat the 4.0.3 chapters do not name; the closest item is given.
+- **ASVS item.** M4 and M5 name ASVS 4.0.3 items in their threat models; those are copied. M7 names ASVS 5.0.0 items, the version used since ADR 0071; its table says so. M0 to M3 name none (M1 maps ASVS 5.0.0 in a separate table, in M1.md). For those rows the 4.0.3 item was **assigned for this file**, from the control, by hand: treat it as a proposal for the review of #203 to confirm. "No exact item" marks a threat the 4.0.3 chapters do not name; the closest item is given.
 - **Result.** The result says whether the check passed when it was recorded, and where. It does not say the control meets the item at its level: for that, M1.md's ASVS 5.0.0 table is the record for the auth items, and some numbers there differ from the 4.0.3 text (for example the password length in item 2.1.1 and the session limits in item 3.3.2). Run names: R1 (local, M1), R1h (hosted login, M1), R1p (Vercel preview, M1, partial), R2, R3, R4, R5 (SiegeKit runs in M2, M3, M4, M5). "CI" means the check runs on every PR; its latest result is the check run on `main` at `75ac5fd` (M5 close, read 2026-12-09): 13 of 15 check runs succeeded, `DCO sign-off` was skipped on that commit and `Registry signatures` (a check that is not required to merge, M0.md Gaps) failed.
 - **Not run.** "Not run" means the check never ran or only part of it ran; the part is named. Nothing here is a new measurement.
 
@@ -131,6 +131,23 @@ Source: M2.md section 4. T17 is merged into M4-T1 and T10 into M0-T2, T14 into M
 | M5-T9 | Orphan script deletes a live file | 8.3.2 | Only paths with no row, older than 24 h; dry run by default | `scripts/ci/orphan-objects/test-orphan-objects.sh` | Pass on the local stack (CI). Not run on a hosted project (M5 converge V3, named gap) |
 | M5-T10 | Outage pages leak internals | 7.4.1 | Fixed 503 page, cause in the server log only | `e2e/unavailable.spec.ts` (closed port) | Pass for network errors and 5xx. The paused-project answer was not measured (V4, named gap) |
 | M5-T11 | Health URL leaks data | 1.14.6 | Body is one fixed word | `e2e/health.spec.ts` | Pass (M5 converge US11) |
+
+## M7. The Porch light front end
+
+"CI" here is `main` at `93b9aeb` (read 2026-12-30): every check run passed, `DCO sign-off` was skipped on that commit.
+
+| ID | Threat | ASVS 5.0.0 | Control | Check | Latest result |
+|---|---|---|---|---|---|
+| M7-T1 | A preview shows a file to someone outside the workspace | 8.2.2 | The download route and its RLS read; a hidden row answers 404 | `e2e/previews.spec.ts` | Pass (CI) |
+| M7-T2 | An uploaded picture runs script in Porchlet's origin | 3.2.1, 5.3.1 | Four image types, `nosniff`, sandbox policy, shown only in `<img>` | `e2e/previews.spec.ts`, `e2e/hostile-names.spec.ts`, `e2e/files.spec.ts` | Pass (CI) |
+| M7-T3 | A client swaps the picture so that something else gets approved | 8.2.1 | `add_file` takes a picture from an owner only; `start_delete` judges a picture by its file's uploader | `302_previews.test.sql` | Pass (CI) |
+| M7-T4 | Pictures get round the quota or leave bytes behind | 5.2.1 | A picture is a `files` row under the same limits; pictures are deleted first | `302_previews.test.sql`; `supabase/tests/race/302_previews.sh` | Pass (CI) |
+| M7-T5 | The new look weakens the security policy | 3.4.3 | Policy unchanged; lint rule on `style` | `e2e/csp.spec.ts`, `scripts/ci/page-weight/test.py` | Pass (CI) |
+| M7-T6 | A page frame or a shared link names a workspace, project or person | 14.2.1, 14.3.2 | A frame holds only what the page on screen shows; one description for every page | `e2e/look.spec.ts`; frame: read in `nav-frame.tsx` | Pass (CI) |
+| M7-T7 | The split leaves an owner-only page open to a client | 8.2.1 | Each page checks the role; RLS and the functions decide again | `e2e/workspace-pages.spec.ts` | Pass (CI) |
+| M7-T8 | An answer shown before the server replies hides a refusal | 2.2.2 | The server decides; a refusal brings the file back with its message | `e2e/instant.spec.ts` | Pass (CI) |
+| M7-T9 | A small copy shows something else than its file, or gets round the upload limits | 8.2.1, 5.2.1 | Owner only, one per image, 100 KB, inside the quota; the review page never uses it | `302_previews.test.sql`, `e2e/previews.spec.ts` | Pass (CI) |
+| M7-T10 | A small copy is still in the browser after the session ended | 14.3.1, 14.3.2 | `no-store` on every file; pictures are kept in the open tab only | `e2e/previews.spec.ts`, `e2e/workspace-pages.spec.ts` | Pass (CI) |
 
 ## Merged rows
 
