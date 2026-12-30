@@ -1,3 +1,4 @@
+import { openSection } from "@e2e/support/workspace-pages";
 import type { Locator, Page } from "@playwright/test";
 import { anyButton, confirmStep } from "@e2e/support/confirm";
 import { fileItem, fileRows, openProject, upload } from "@e2e/support/files";
@@ -58,6 +59,7 @@ for (const javaScriptEnabled of [true, false]) {
 
       await openAndGoBack(openInvitations(page), "Withdraw invitation", email);
       await page.goto(`/w/${wid}`);
+      await openSection(page, "People");
       await expect(openInvitations(page)).toHaveCount(1);
 
       await confirm(openInvitations(page), "Withdraw invitation");
@@ -73,9 +75,11 @@ for (const javaScriptEnabled of [true, false]) {
       await joinAsClient(other, wid);
 
       await page.goto(`/w/${wid}`);
+      await openSection(page, "People");
       const row = memberItems(page).filter({ hasText: client.email });
       await openAndGoBack(row, "Remove from workspace", client.email);
       await page.goto(`/w/${wid}`);
+      await openSection(page, "People");
       await expect(row).toHaveCount(1);
 
       await confirm(row, "Remove from workspace");
@@ -94,10 +98,12 @@ for (const javaScriptEnabled of [true, false]) {
       await joinAsClient(context, wid);
 
       await page.goto(`/w/${wid}`);
+      await openSection(page, "People");
       const main = page.getByRole("main");
       await openAndGoBack(main, "Leave workspace", name);
       await page.goto(`/w/${wid}`);
-      await expect(page.getByText("You are a client of this workspace.")).toBeVisible();
+      await openSection(page, "People");
+      await expect(main.getByText("You are a client of this workspace.")).toBeVisible();
 
       await confirm(main, "Leave workspace");
       await expect(page).toHaveURL(/\/w\?notice=left-workspace$/);

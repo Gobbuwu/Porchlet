@@ -1,3 +1,4 @@
+import { openSection } from "@e2e/support/workspace-pages";
 import type { Page } from "@playwright/test";
 import {
   EMAILED,
@@ -166,6 +167,7 @@ test("an invitation accepted after the owner's page loaded can't be withdrawn", 
   await pressAndConfirm(openInvitations(page), "Withdraw invitation");
   await expect(alertIn(page)).toHaveText("This invitation was already accepted, so it can't be withdrawn.");
   await page.goto(`/w/${wid}`);
+  await openSection(page, "People");
   await expect(memberItems(page).filter({ hasText: b.email })).toContainText("client");
   await expect(openInvitations(page)).toHaveCount(0);
   await ctx.close();
@@ -251,7 +253,7 @@ test("invite links stay on the site's URL when the app is reached by another hos
 test("a replayed invite action is refused from another origin and for a client", async ({ page, browser }) => {
   const { wid } = await ownerWorkspace(page, "Invite replay");
   await waitForHydration(page);
-  const post = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/w/${wid}`);
+  const post = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname.startsWith(`/w/${wid}`));
   const invited = newUser("replayed").email;
   await inviteFromPage(page, invited, EMAILED);
   await inviteEmailLink(invited);
@@ -324,6 +326,7 @@ test("the invite link shows only from this browser's own invite, not from a craf
   await logInAsAdmin(otherPage);
   await otherPage.goto(`/w/${wid}?notice=invite-sent&invite=${"a".repeat(64)}`);
   await expect(otherPage.getByRole("status")).toHaveText(EMAILED);
+  await openSection(otherPage, "People");
   await expect(otherPage.getByLabel("Invite link")).toHaveCount(0);
   await other.close();
 });

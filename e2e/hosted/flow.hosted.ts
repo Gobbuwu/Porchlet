@@ -1,3 +1,4 @@
+import { openEdit, openSection } from "../support/workspace-pages";
 import { randomBytes } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { anyButton, pressAndConfirm } from "../support/confirm";
@@ -86,6 +87,7 @@ const workspacePath = () => `/w/${workspaceId}`;
 /** The owner invites an account that exists: no email, a link to copy. Returns the link's path. */
 async function invite(email: string): Promise<string> {
   await admin.page.goto(workspacePath());
+  await openSection(admin.page, "People");
   await admin.page.getByLabel("Client's email").fill(email);
   await admin.page.getByRole("button", { name: "Send invitation" }).click();
   await expectNotice(admin.page, HAS_ACCOUNT);
@@ -159,9 +161,11 @@ test("[M2-US1, M2-US2] the owner creates a workspace and a project, renames, arc
   workspaceId = await createWorkspace(admin.page, workspaceName);
   await expect(admin.page.getByText("You are an owner of this workspace.")).toBeVisible();
   await createProject(admin.page, PROJECT);
+  await openEdit(projectItem(admin.page, PROJECT));
   await projectItem(admin.page, PROJECT).getByLabel("New name").fill(RENAMED);
   await projectItem(admin.page, PROJECT).getByRole("button", { name: "Rename" }).click();
   await expectNotice(admin.page, "Project renamed.");
+  await openEdit(projectItem(admin.page, RENAMED));
   await projectItem(admin.page, RENAMED).getByRole("button", { name: "Archive" }).click();
   await expectNotice(admin.page, "Project archived.");
   await admin.page
@@ -238,13 +242,16 @@ test("[M2-US4, M2-US5, M2-US7, M4-US8] invite by copied link, send again, withdr
 
 test("[M2-US8] the owner sees members' emails; the client sees names only and no owner controls", async () => {
   await admin.page.goto(workspacePath());
+  await openSection(admin.page, "People");
   await expect(memberItems(admin.page)).toHaveCount(2);
   await expect(memberItems(admin.page).filter({ hasText: client.email })).toContainText("client");
 
   await client.page.goto(workspacePath());
   await expect(client.page.getByText("You are a client of this workspace.")).toBeVisible();
+  await openSection(client.page, "People");
   await expect(memberItems(client.page)).toHaveCount(2);
   await expect(client.page.getByRole("list", { name: "Members" })).not.toContainText("@");
+  await openSection(client.page, "Projects");
   await expect(projectItem(client.page, RENAMED)).toBeVisible();
   for (const button of ["Rename", "Archive", "Create project", "Remove from workspace"]) {
     await expect(anyButton(client.page.getByRole("main"), button)).toHaveCount(0);
@@ -346,6 +353,7 @@ test("[M3-US12, M4-US13] an upload works with JavaScript off", async ({ browser 
 
 test("[M3-US19] an archived project keeps its files readable and takes no new ones", async () => {
   await admin.page.goto(workspacePath());
+  await openEdit(projectItem(admin.page, RENAMED));
   await projectItem(admin.page, RENAMED).getByRole("button", { name: "Archive" }).click();
   await expectNotice(admin.page, "Project archived.");
 
@@ -423,6 +431,7 @@ test("[M2-US6, M3-US18] a client leaves; invited again and removed by the owner,
   await join(client, await invite(client.email));
   expect((await client.page.request.get(briefHref)).status()).toBe(200);
   await admin.page.goto(workspacePath());
+  await openSection(admin.page, "People");
   await pressAndConfirm(memberItems(admin.page).filter({ hasText: client.email }), "Remove from workspace");
   await expectNotice(admin.page, "Member removed.");
   await expectNotFound(client.page, workspacePath());

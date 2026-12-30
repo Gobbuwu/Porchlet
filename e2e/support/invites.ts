@@ -1,3 +1,4 @@
+import { openSection } from "./workspace-pages";
 import { expect, type Page } from "@playwright/test";
 import { confirmLink } from "./mail";
 
@@ -9,6 +10,7 @@ export const SITE = "http://127.0.0.1:3000";
 
 /** Invites `email` from the workspace page the owner is on; returns the link the page shows. */
 export async function inviteFromPage(page: Page, email: string, notice: RegExp): Promise<string> {
+  await openSection(page, "People");
   await page.getByLabel("Client's email").fill(email);
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expect(page.getByRole("status")).toHaveText(notice);
