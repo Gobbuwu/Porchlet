@@ -131,6 +131,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
                   action={setApproval}
                   initialState={answers.form(forms.approval(f.id))}
                   submitLabel="Approve"
+                  primary
                   choices={[
                     { label: "Approve", name: "decision", value: "approved" },
                     { label: "Request changes", name: "decision", value: "changes_requested" },
@@ -168,7 +169,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
               A workspace holds up to 200 MB, and each person can upload 30 files an hour. Everyone in this
               workspace can download them.
             </p>
-            <AuthForm action={uploadFile} initialState={answers.form(forms.upload)} submitLabel="Upload file">
+            <AuthForm action={uploadFile} initialState={answers.form(forms.upload)} submitLabel="Upload file" primary={owner}>
               <input type="hidden" name="workspace_id" value={wid} />
               <input type="hidden" name="project_id" value={pid} />
               <FileField />

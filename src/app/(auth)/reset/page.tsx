@@ -48,7 +48,7 @@ export default async function ResetPage({ searchParams }: PageProps<"/reset">) {
     <main className="narrow">
       <h1>Choose a new password</h1>
       <PageAnswer answer={answers.top} />
-      <AuthForm action={setNewPassword} initialState={answers.form(ONLY_FORM)} submitLabel="Save new password">
+      <AuthForm action={setNewPassword} initialState={answers.form(ONLY_FORM)} submitLabel="Save new password" primary>
         {askCurrent ? <PasswordField label="Current password" name="current_password" autoComplete="current-password" /> : null}
         <PasswordField label="New password (at least 12 characters)" autoComplete="new-password" />
       </AuthForm>

@@ -178,6 +178,7 @@ export default async function WorkspacePage({ params, searchParams }: PageProps<
               action={createProject}
               initialState={answers.form(forms.createProject)}
               submitLabel="Create project"
+              primary
             >
               {hidden}
               <label>

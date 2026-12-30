@@ -19,6 +19,8 @@ type Props = {
   confirm?: ReactNode;
   /** Show the email field first, keeping what was typed after a failed attempt. */
   withEmail?: boolean;
+  /** The page's one main action (ADR 0073): fills the button, or the first of `choices`. */
+  primary?: boolean;
   children?: ReactNode;
 };
 
@@ -47,11 +49,12 @@ function ActionForm({
   choices,
   confirm,
   withEmail = false,
+  primary = false,
   children,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, initialState);
   const submit = (
-    <button type="submit" disabled={pending}>
+    <button type="submit" className={primary ? "primary" : undefined} disabled={pending}>
       {submitLabel}
     </button>
   );
@@ -71,8 +74,8 @@ function ActionForm({
       ) : null}
       {choices ? (
         <div className="actions">
-          {choices.map((c) => (
-            <button key={c.value} type="submit" name={c.name} value={c.value} disabled={pending}>
+          {choices.map((c, i) => (
+            <button key={c.value} className={primary && i === 0 ? "primary" : undefined} type="submit" name={c.name} value={c.value} disabled={pending}>
               {c.label}
             </button>
           ))}

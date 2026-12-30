@@ -1,16 +1,97 @@
+/* The Porch light look (ADR 0073): dark only, one accent, two typefaces served by Porchlet. */
+
+@font-face {
+  font-family: "Libre Caslon Display";
+  src: url("./fonts/libre-caslon-display.woff2") format("woff2");
+  font-display: swap;
+}
+
+@font-face {
+  font-family: "Hanken Grotesk";
+  src: url("./fonts/hanken-grotesk.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
-  color-scheme: light dark;
-  font-family: system-ui, sans-serif;
-  /* Porchlet's own button colours (#247): a browser's default button style can be unreadable
-     in dark mode (Opera GX: white on light grey). Text 4.5:1 or more, border 3:1 against the page. */
-  --button-text: #111111;
-  --button-bg: #f0f0f0;
-  --button-border: #767676;
+  color-scheme: dark;
+  --page: #070605;
+  --raised: #14110e;
+  --text: #f6ece0;
+  --text-second: #c0b3a5;
+  --link: #ffd9a8;
+  --edge: #8a7c6d;
+  --error: #ff9d8a;
+  --success: #a8d8a0;
+  --focus: #7db4ff;
+  --display: "Libre Caslon Display", Georgia, serif;
+  /* The two button styles (e2e/button-colours.spec.ts): Porchlet's own, never the browser's
+     (#247). The lamplight fills only the page's one main action. */
+  --button-text: var(--text);
+  --button-bg: var(--raised);
+  --button-border: var(--edge);
+  --primary-text: #241305;
+  --primary-bg: #ffe6c4;
+  --primary-border: #ffe6c4;
+  background: var(--page);
+  color: var(--text);
+  font: 17px/1.45 "Hanken Grotesk", system-ui, sans-serif;
 }
 
 body {
   margin: 0;
   padding: 1rem;
+  background: var(--page);
+  /* A long file name or email must wrap, or a narrow page scrolls sideways. */
+  overflow-wrap: anywhere;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--display);
+  font-weight: 400;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: 2.75rem;
+}
+
+h2 {
+  font-size: 1.875rem;
+}
+
+h3 {
+  font-size: 1.5rem;
+}
+
+a {
+  color: var(--link);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.25em;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+
+code {
+  font-size: 1em;
+  font-variant-numeric: slashed-zero;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+/* The authenticator QR code is dark on nothing: it needs its own light ground to scan. */
+.qr {
+  background: #fff;
 }
 
 .narrow {
@@ -24,23 +105,79 @@ body {
   gap: 0.75rem;
 }
 
+.stack > *,
+fieldset {
+  min-width: 0;
+}
+
 label {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+  font-weight: 500;
 }
 
 input,
+select,
+textarea,
 button {
   font: inherit;
-  padding: 0.5rem;
 }
 
-button {
+input:not([type="radio"], [type="checkbox"], [type="file"]),
+select,
+textarea {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 3rem;
+  padding: 0.5rem 0.875rem;
+  color: var(--text);
+  background: var(--page);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+input[type="file"] {
+  width: 100%;
+  min-width: 0;
+}
+
+button,
+summary,
+::file-selector-button {
+  box-sizing: border-box;
+  min-height: 2.875rem;
+  padding: 0.5rem 1.125rem;
+  font-weight: 500;
   color: var(--button-text);
-  background-color: var(--button-bg);
+  background: var(--button-bg);
   border: 1px solid var(--button-border);
-  border-radius: 0.25rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+::file-selector-button {
+  margin-right: 0.75rem;
+  font: inherit;
+}
+
+summary {
+  width: fit-content;
+  list-style: none;
+  margin-bottom: 0.75rem;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+button.primary {
+  font-weight: 600;
+  color: var(--primary-text);
+  background: var(--primary-bg);
+  border-color: var(--primary-border);
+  box-shadow: 0 0 2.75rem rgb(255 196 120 / 28%);
 }
 
 /* The explicit colours above hide the browser's greyed-out disabled style; keep a visible
@@ -51,25 +188,11 @@ button:disabled {
 }
 
 .error {
-  color: #b00020;
+  color: var(--error);
 }
 
 .notice {
-  color: #1b5e20;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --button-text: #ffffff;
-    --button-bg: #3a3a3a;
-    --button-border: #8f8f8f;
-  }
-  .error {
-    color: #ff8a80;
-  }
-  .notice {
-    color: #a5d6a7;
-  }
+  color: var(--success);
 }
 
 .items {
@@ -89,11 +212,6 @@ button:disabled {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
-}
-
-textarea {
-  font: inherit;
-  padding: 0.5rem;
 }
 
 input.wide {

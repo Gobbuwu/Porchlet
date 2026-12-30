@@ -17,7 +17,7 @@ export function ErrorPage({ error, retry }: { error: unknown; retry: () => void 
     <main className="narrow">
       <h1>Something went wrong</h1>
       <p role="alert">This page could not be loaded. Try again in a moment.</p>
-      <button type="button" onClick={() => retry()}>
+      <button type="button" className="primary" onClick={() => retry()}>
         Try again
       </button>
       <p>

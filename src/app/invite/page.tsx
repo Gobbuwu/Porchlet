@@ -35,7 +35,7 @@ export default async function InvitePage({ searchParams }: PageProps<"/invite">)
             You were invited to a Porchlet workspace. You are logged in as <strong>{email}</strong>; the invitation
             must be for this address.
           </p>
-          <AuthForm action={acceptInvite} initialState={answers.form(ONLY_FORM)} submitLabel="Join workspace">
+          <AuthForm action={acceptInvite} initialState={answers.form(ONLY_FORM)} submitLabel="Join workspace" primary>
             <input type="hidden" name="token" value={token} />
           </AuthForm>
         </>
