@@ -99,6 +99,32 @@ img {
   margin: 2rem auto;
 }
 
+/* Long pages of separate parts (settings, setup): each part a bordered card (spec #299 D20). */
+.sectioned {
+  max-width: 32rem;
+  margin: 2rem auto;
+}
+
+.sectioned > section {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+.sectioned > section > :first-child {
+  margin-top: 0;
+}
+
+.sectioned > section > :last-child {
+  margin-bottom: 0;
+}
+
+.sectioned > section.stack > * {
+  margin: 0;
+}
+
 .stack {
   display: flex;
   flex-direction: column;

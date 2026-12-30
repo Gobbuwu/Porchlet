@@ -23,7 +23,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   const answer = readAnswer(await searchParams);
 
   return (
-    <main className="narrow">
+    <main className="sectioned">
       <h1>Set up Porchlet</h1>
       <p>
         Three steps, in order. Each one asks for a Supabase access token that can reach this instance&apos;s project: it is used for
