@@ -132,24 +132,26 @@ const TYPE_NAMES: Record<string, string> = {
   "image/gif": "Image",
 };
 
-// The viewer's own decision when `uid` is given, and every client's current decision with the
-// comment, as a list.
-export function Decisions({ rows, uid, names }: { rows: Decision[]; uid?: string; names: Map<string, string> }) {
-  const mine = uid === undefined ? undefined : rows.find((d) => d.client_id === uid);
+// Every client's current decision with the comment, as a list.
+export function Decisions({ rows, names }: { rows: Decision[]; names: Map<string, string> }) {
+  return rows.length > 0 ? (
+    <ul aria-label="Decisions">
+      {rows.map((d, i) => (
+        // Decisions of former members have no client id, so the key can't be it alone.
+        <li key={d.client_id ?? `former-${i}`}>
+          <DecisionLine decision={d} names={names} />
+        </li>
+      ))}
+    </ul>
+  ) : null;
+}
+
+export function DecisionLine({ decision, names }: { decision: Decision; names: Map<string, string> }) {
   return (
     <>
-      {mine ? <p>Your decision: {DECISION_LABEL[mine.decision]}</p> : null}
-      {rows.length > 0 ? (
-        <ul aria-label="Decisions">
-          {rows.map((d, i) => (
-            // Decisions of former members have no client id, so the key can't be it alone.
-            <li key={d.client_id ?? `former-${i}`}>
-              {d.client_id === null ? "a former member" : names.get(d.client_id) || "A client"}: {DECISION_LABEL[d.decision]}
-              {d.comment ? <> “{d.comment}”</> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {decision.client_id === null ? "a former member" : names.get(decision.client_id) || "A client"}:{" "}
+      {DECISION_LABEL[decision.decision]}
+      {decision.comment ? <> “{decision.comment}”</> : null}
     </>
   );
 }

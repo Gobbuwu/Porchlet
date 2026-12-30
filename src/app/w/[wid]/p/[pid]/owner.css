@@ -1,0 +1,74 @@
+/* The owner's project page (ADR 0073): the same colours and type as everywhere, no scene. */
+.owner {
+  max-width: 52rem;
+  margin: 2rem auto;
+}
+
+.owner > section {
+  margin-bottom: 1.5rem;
+}
+
+.owner form {
+  max-width: 27.5rem;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.cards > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 1.25rem;
+  padding: 1.25rem;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+/* Small, so that several files fit on a screen (M7.md section 12). */
+.cards .picture {
+  flex: none;
+  width: min(100%, 220px);
+  margin: 0;
+  background: var(--page);
+}
+
+.cards .cover {
+  padding: 0.75rem;
+}
+
+.cards .cover-name {
+  font-size: 1.25rem;
+}
+
+.cards .about {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.cards .about > * {
+  margin: 0;
+}
+
+.cards .about p {
+  color: var(--text-second);
+}
+
+.states {
+  padding: 0;
+  list-style: none;
+}
+
+.states [data-state="approved"] {
+  color: var(--success);
+}
