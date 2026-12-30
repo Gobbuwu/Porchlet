@@ -117,6 +117,12 @@ export const MESSAGES = {
   "upload-rate-limited": "You've uploaded 30 files in the last hour. Try again later.",
   // Deletes (issue #62, ADR 0036 decision 5).
   "file-deleted": "File deleted.",
+  // Preview pictures (#302, ADR 0074).
+  "preview-added": "Preview picture added.",
+  "preview-removed": "Preview picture removed.",
+  "preview-not-allowed": "This file can't have a new preview picture. Reload the page to see what it has.",
+  "preview-type-not-allowed":
+    "This type of file can't be uploaded as a preview picture. Use a PNG, JPEG, WebP or GIF.",
   "file-delete-failed": "The file couldn't be deleted. Try again.",
   "upload-in-progress": "This file is still uploading. It can be deleted 15 minutes after it was added.",
   // Approvals (issue #63, spec #48 D6).

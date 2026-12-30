@@ -5,6 +5,7 @@ import { cookies, headers } from "next/headers";
 import type { PostgrestError, SupabaseClient } from "@supabase/supabase-js";
 import { GENERIC_ERROR, type MessageCode } from "@/lib/auth/messages";
 import { field, type FormAnswer } from "@/lib/form-answer";
+import { IMAGE_TYPES, SMALL_COPY } from "@/lib/files";
 import { isHttps } from "@/lib/http";
 import { inviteLink, NEW_INVITE_MAX_AGE, newInviteCookieName, siteOrigin } from "@/lib/invites";
 import { hardenCookie } from "@/lib/supabase/config";
@@ -97,11 +98,21 @@ async function deleteAllFiles(supabase: Supabase, workspaceId: string): Promise<
     return "workspace-has-files";
   }
   if (running.data.length > 0) return "workspace-upload-in-progress";
+  // Pictures before what they were made from (ADR 0074): small copies, previews, then the files.
+  for (const kinds of [["small"], ["preview"], ["deliverable", "upload"]]) {
+    const refused = await deleteFilesOfKinds(supabase, workspaceId, kinds);
+    if (refused) return refused;
+  }
+  return null;
+}
+
+async function deleteFilesOfKinds(supabase: Supabase, workspaceId: string, kinds: string[]): Promise<MessageCode | null> {
   for (;;) {
     const { data: files, error } = await supabase
       .from("files")
       .select("id")
       .eq("workspace_id", workspaceId)
+      .in("kind", kinds)
       .limit(20);
     if (error) {
       console.warn(`workspace delete file list failed: code=${error.code}`);
@@ -409,25 +420,90 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
           p_size_bytes: file.size,
           p_content_type: fileType(file),
         })
-        .single<{ file_id: string; object_path: string }>();
+        .single<NewFile>();
     },
     returns: "value",
-    done: async (row, { supabase }, file) => {
-      const failed = () => {
+    done: async (row, { supabase, ids }, file) => {
+      if (!(await store(supabase, row, file))) {
         // The row exists now (storing), so the page's list changed even though the upload didn't
         // finish: refresh it beside the form's message (a post without JavaScript reloads anyway).
         refresh();
         return refuse("upload-failed");
-      };
-      if (!(await storeFile(row.object_path, file, fileType(file)))) return failed();
-      const { error } = await supabase.rpc("finish_upload", { p_file_id: row.file_id });
-      if (error) {
-        console.warn(`file upload finish failed: code=${error.code} message=${error.message}`);
-        return failed();
       }
+      await addSmallCopy(supabase, ids.project_id, row.file_id, formData.get("small"));
       return { notice: "file-uploaded" };
     },
   });
+}
+
+// An owner adds a preview picture to a file that can't show itself (#302, ADR 0074): add_file
+// decides, and it is stored as any file is.
+export async function addPreview(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runWorkspaceAction(formData, {
+    name: "file preview-add",
+    ids: { workspace_id: isUuid, project_id: isUuid, file_id: isUuid },
+    page: ({ workspace_id, project_id }) => projectPage(workspace_id, project_id),
+    form: ({ file_id }) => projectForms.preview(file_id),
+    input: (fd) => {
+      const file = fd.get("file");
+      if (!(file instanceof File) || file.name === "") return refuse("file-required");
+      // add_file refuses it too; this names what a preview can be.
+      return IMAGE_TYPES.includes(fileType(file)) ? file : refuse("preview-type-not-allowed");
+    },
+    call: async ({ supabase, ids }, file) => {
+      await keepSessionThroughStore(supabase);
+      return supabase
+        .rpc("add_file", {
+          p_project_id: ids.project_id,
+          p_name: file.name,
+          p_size_bytes: file.size,
+          p_content_type: fileType(file),
+          p_preview_of: ids.file_id,
+          p_picture: "preview",
+        })
+        .single<NewFile>();
+    },
+    returns: "value",
+    done: async (row, { supabase, ids }, file) => {
+      if (!(await store(supabase, row, file))) {
+        refresh();
+        return refuse("upload-failed");
+      }
+      await addSmallCopy(supabase, ids.project_id, row.file_id, formData.get("small"));
+      return { notice: "preview-added" };
+    },
+  });
+}
+
+type NewFile = { file_id: string; object_path: string };
+
+/** The bytes of a row add_file just made: stored, then recorded by finish_upload. */
+async function store(supabase: Supabase, row: NewFile, file: File): Promise<boolean> {
+  if (!(await storeFile(row.object_path, file, fileType(file)))) return false;
+  const { error } = await supabase.rpc("finish_upload", { p_file_id: row.file_id });
+  if (error) console.warn(`file upload finish failed: code=${error.code} message=${error.message}`);
+  return !error;
+}
+
+/**
+ * The small copy the browser posted beside a picture (ADR 0074 decision 8). The picture is already
+ * stored, so a failure here is logged and nothing more: its frame shows the cover.
+ */
+async function addSmallCopy(supabase: Supabase, projectId: string, ofId: string, small: FormDataEntryValue | null) {
+  if (!(small instanceof File) || small.size === 0 || small.size > SMALL_COPY.bytes) return;
+  if (!(SMALL_COPY.types as readonly string[]).includes(small.type)) return;
+  const { data, error } = await supabase
+    .rpc("add_file", {
+      p_project_id: projectId,
+      p_name: small.name,
+      p_size_bytes: small.size,
+      p_content_type: small.type,
+      p_preview_of: ofId,
+      p_picture: "small",
+    })
+    .single<NewFile>();
+  if (error) console.warn(`small copy refused: code=${error.code} message=${error.message}`);
+  else if (!(await store(supabase, data, small))) console.warn("small copy not stored");
 }
 
 // The uploader (while a member) or an owner deletes a file (issue #62, ADR 0036 decision 5):
@@ -436,12 +512,33 @@ export async function uploadFile(_state: FormAnswer, formData: FormData): Promis
 // finish_delete, again as the member, deletes the row once no object is there. A failure after
 // start_delete leaves the row deleting: it shows "file missing", and deleting again resumes.
 export async function deleteFile(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  return runFileDelete(formData, ({ file_id }) => projectForms.file(file_id), "file-deleted");
+}
+
+// Removing a preview picture is deleting its file; only the form and the words differ. of_id is the
+// deliverable it stands for, which is where the form sits.
+export async function removePreview(_state: FormAnswer, formData: FormData): Promise<FormAnswer> {
+  const of = field(formData, "of_id");
+  return runFileDelete(formData, () => projectForms.preview(of), "preview-removed");
+}
+
+function runFileDelete(
+  formData: FormData,
+  form: (ids: { workspace_id: string; project_id: string; file_id: string }) => string,
+  notice: MessageCode,
+): Promise<FormAnswer> {
   return runWorkspaceAction(formData, {
     name: "file delete",
     ids: { workspace_id: isUuid, project_id: isUuid, file_id: isUuid },
     page: ({ workspace_id, project_id }) => projectPage(workspace_id, project_id),
-    form: ({ file_id }) => projectForms.file(file_id),
-    call: ({ supabase, ids }) => supabase.rpc("start_delete", { p_file_id: ids.file_id }),
+    form,
+    call: async ({ supabase, ids }) => {
+      // Pictures first (ADR 0074): start_delete refuses a file that still has one.
+      const refused = await deletePictures(supabase, ids.file_id);
+      // Some pictures may be gone already, so the page's list is stale.
+      if (refused) refresh();
+      return refused ?? supabase.rpc("start_delete", { p_file_id: ids.file_id });
+    },
     returns: "value",
     done: async (objectPath, { supabase, ids }) => {
       const failed = () => {
@@ -455,9 +552,29 @@ export async function deleteFile(_state: FormAnswer, formData: FormData): Promis
         console.warn(`file delete finish failed: code=${error.code} message=${error.message}`);
         return failed();
       }
-      return { notice: "file-deleted" };
+      return { notice };
     },
   });
+}
+
+/**
+ * Deletes what was made from a file: its small copy, its preview and the preview's small copy,
+ * the furthest first. Each as start_delete allows the member. The failed call's answer, or null.
+ */
+async function deletePictures(supabase: Supabase, fileId: string) {
+  const own = await supabase.from("files").select("id").eq("preview_of", fileId);
+  if (own.error) return own;
+  if (own.data.length === 0) return null;
+  const theirs = await supabase.from("files").select("id").in("preview_of", own.data.map((f) => f.id));
+  if (theirs.error) return theirs;
+  for (const { id } of [...theirs.data, ...own.data]) {
+    const started = await supabase.rpc("start_delete", { p_file_id: id });
+    if (started.error) return started;
+    if (!(await removeFiles([started.data as string]))) return { data: null, error: { message: "delete_incomplete", code: "P0001" } };
+    const finished = await supabase.rpc("finish_delete", { p_file_id: id });
+    if (finished.error) return finished;
+  }
+  return null;
 }
 
 // A client approves a deliverable or asks for changes (issue #63, spec #48 D6): set_approval, as
