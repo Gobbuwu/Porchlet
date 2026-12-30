@@ -12,6 +12,26 @@ alter table public.files add constraint files_kind_check check (kind in ('delive
 alter table public.files add constraint files_picture_of check ((kind in ('preview', 'small')) = (preview_of is not null));
 create unique index files_picture_key on public.files (preview_of, kind) where preview_of is not null;
 
+-- A plain upload. The mfa check is repeated because every definer function a member can call has
+-- its own (175_aal_catalog).
+-- It stands before the function it calls because the planted-case check (ADR 0049) reads definitions
+-- by name, so the last add_file in this file must be the one that holds the rules.
+create or replace function public.add_file(p_project_id uuid, p_name text, p_size_bytes bigint, p_content_type text)
+returns table (file_id uuid, object_path text)
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+  if not private.mfa_ok() then
+    raise exception 'mfa_required' using errcode = 'P0001';
+  end if;
+  return query
+    select a.file_id, a.object_path
+      from public.add_file(p_project_id, p_name, p_size_bytes, p_content_type, null::uuid, null::text) a;
+end;
+$$;
+
 -- add_file: the upload of #61 and, with p_preview_of and p_picture, a picture of a stored file.
 create or replace function public.add_file(p_project_id uuid, p_name text, p_size_bytes bigint, p_content_type text, p_preview_of uuid, p_picture text)
  RETURNS TABLE(file_id uuid, object_path text)
@@ -127,24 +147,6 @@ $$;
 
 revoke all on function public.add_file(uuid, text, bigint, text, uuid, text) from public, anon, authenticated;
 grant execute on function public.add_file(uuid, text, bigint, text, uuid, text) to authenticated;
-
--- A plain upload. The mfa check is repeated because every definer function a member can call has
--- its own (175_aal_catalog).
-create or replace function public.add_file(p_project_id uuid, p_name text, p_size_bytes bigint, p_content_type text)
-returns table (file_id uuid, object_path text)
-language plpgsql
-security definer
-set search_path = ''
-as $$
-begin
-  if not private.mfa_ok() then
-    raise exception 'mfa_required' using errcode = 'P0001';
-  end if;
-  return query
-    select a.file_id, a.object_path
-      from public.add_file(p_project_id, p_name, p_size_bytes, p_content_type, null::uuid, null::text) a;
-end;
-$$;
 
 create or replace function public.start_delete(p_file_id uuid)
  RETURNS text
