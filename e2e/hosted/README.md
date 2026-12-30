@@ -25,6 +25,10 @@ The invite link on a preview carries the deployment's `SITE_URL`, which may be a
 
 `flow.hosted.ts` is one story in steps: a failed step skips the rest of that browser. After a failure, run the setup SQL again. When the last run is done, run `hosted-check-cleanup.sql`: it removes the check's accounts and workspaces and puts back the instance admin and setup lock it found.
 
+## Speed
+
+`speed.hosted.ts` runs with the rest (Chromium only) and prints LCP, CLS, INP and the time until an uploaded 4 MiB picture shows, on an emulated phone (M7.md, #309). It fails nothing: it is a record.
+
 ## Coverage
 
 "covered" means a hosted spec exercises the requirement as far as the note says. "local-only" means only the local suite proves it: it needs mail, a key, the database or a fault, or would use up a limit. "n/a" means it is not behaviour of a deployed site.
