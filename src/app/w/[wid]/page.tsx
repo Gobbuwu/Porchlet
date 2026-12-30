@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { List, NoList } from "@/components/moves/list";
 import { AuthForm } from "@/components/auth-form";
 import { pageAnswers, type FormAnswer } from "@/lib/form-answer";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
@@ -68,9 +69,9 @@ export default async function ProjectsPage({ params, searchParams }: PageProps<"
           </div>
         ) : null}
         {active.length === 0 ? <p>No projects yet.</p> : null}
-        <ul aria-label="Projects" className="frames">
+        <List id={`projects:${wid}`} label="Projects" className="frames">
           {active.map((p) => (
-            <li key={p.id} aria-label={p.name}>
+            <li key={p.id} data-id={p.id} aria-label={p.name}>
               <ProjectFrame wid={wid} project={p} frame={frameOf(p.id)} />
               {owner ? (
                 <Edit answers={[answers.form(forms.rename(p.id)), answers.form(forms.status(p.id))]}>
@@ -91,13 +92,13 @@ export default async function ProjectsPage({ params, searchParams }: PageProps<"
               ) : null}
             </li>
           ))}
-        </ul>
+        </List>
         {archived.length > 0 ? (
           <>
             <h3>Archived</h3>
-            <ul aria-label="Archived projects" className="frames">
+            <List id={`archived:${wid}`} label="Archived projects" className="frames">
               {archived.map((p) => (
-                <li key={p.id} aria-label={p.name}>
+                <li key={p.id} data-id={p.id} aria-label={p.name}>
                   <ProjectFrame wid={wid} project={p} frame={frameOf(p.id)} />
                   {owner ? (
                     <AuthForm action={setProjectStatus} initialState={answers.form(forms.status(p.id))} submitLabel="Restore">
@@ -108,9 +109,11 @@ export default async function ProjectsPage({ params, searchParams }: PageProps<"
                   ) : null}
                 </li>
               ))}
-            </ul>
+            </List>
           </>
-        ) : null}
+        ) : (
+          <NoList id={`archived:${wid}`} />
+        )}
       </section>
     </WorkspaceShell>
   );

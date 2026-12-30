@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
 import { LogOut } from "@/components/log-out";
+import { DimsLamp } from "@/components/moves/form-status";
 import { PageAnswer } from "@/components/page-answer";
 import { type FormAnswer, pageAnswers } from "@/lib/form-answer";
 import { projectPage, workspacePage } from "@/lib/workspaces";
@@ -72,6 +73,7 @@ export function Review(props: Props) {
       <input type="hidden" name="workspace_id" value={wid} />
       <input type="hidden" name="project_id" value={pid} />
       <input type="hidden" name="file_id" value={f.id} />
+      <DimsLamp />
     </AuthForm>
   );
   const remove = (f: FileRow) =>

@@ -78,7 +78,7 @@ export function UploadForm({ wid, pid, owner, answer }: Place & { owner: boolean
         A workspace holds up to 200 MB, and each person can upload 30 files an hour. Everyone in this
         workspace can download them.
       </p>
-      <AuthForm action={uploadFile} initialState={answer} submitLabel="Upload file" primary={owner}>
+      <AuthForm action={uploadFile} initialState={answer} submitLabel="Upload file" primary={owner} tick>
         <input type="hidden" name="workspace_id" value={wid} />
         <input type="hidden" name="project_id" value={pid} />
         <FileField withSmallCopy={owner} />

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
 import { Door } from "@/components/door";
 import { PasswordField } from "@/components/fields";
+import { ClosingDoor } from "@/components/moves/doorway";
 import { safeNext } from "@/lib/auth/redirect";
 import { PageAnswer } from "@/components/page-answer";
 import { ONLY_FORM, pageAnswers } from "@/lib/form-answer";
@@ -16,6 +17,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const answers = pageAnswers(params, [ONLY_FORM]);
   return (
     <Door>
+      {params.notice === "signed-out" ? <ClosingDoor /> : null}
       <h1>Log in</h1>
       <PageAnswer answer={answers.top} />
       <AuthForm

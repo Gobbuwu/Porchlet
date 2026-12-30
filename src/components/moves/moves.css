@@ -1,0 +1,380 @@
+/* Movement (spec #299 D15, D22, ADR 0075). Off entirely with reduced motion, at the end. */
+
+.leaving {
+  display: none;
+}
+
+button,
+.button {
+  transition: transform 0.14s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+button:active:not(:disabled),
+.button:active {
+  transform: scale(0.97);
+}
+
+/* The frame of the next page: empty places where its data will be. */
+.empty-places {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.empty-places i {
+  display: block;
+  max-width: 40rem;
+  height: 4.5rem;
+  background: var(--raised);
+  border-radius: 4px;
+}
+
+.frame-picture {
+  display: block;
+  width: min(100%, 32rem);
+  margin-bottom: 1.5rem;
+}
+
+::view-transition {
+  pointer-events: none;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(*) {
+  animation-duration: 0.3s;
+  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+::view-transition-old(*),
+::view-transition-new(*) {
+  animation-duration: 0.2s;
+}
+
+.menu > * {
+  position: relative;
+}
+
+.tab-light {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: var(--link);
+  view-transition-name: tab-light;
+}
+
+/* A position of its own, so that a removed item's picture can stay where the item was. */
+.moving {
+  position: relative;
+}
+
+.moving > .glow {
+  animation: glow 0.6s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.moving > .fade-out {
+  position: absolute;
+  margin: 0;
+  pointer-events: none;
+  animation: fade-out 0.2s ease-out forwards;
+}
+
+@keyframes glow {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75rem) scale(0.96);
+    filter: brightness(2.6);
+  }
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+/* Sending a file: the button breathes like the lamp, then a tick draws itself. */
+form:has(input[type="file"]) button:disabled {
+  opacity: 1;
+  animation: sending 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes sending {
+  to {
+    box-shadow: 0 0 2.75rem rgb(255 196 120 / 55%);
+  }
+}
+
+.tick {
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-right: 0.5rem;
+  vertical-align: -0.25rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 22;
+  animation: draw-tick 0.3s cubic-bezier(0.23, 1, 0.32, 1) 0.1s both;
+}
+
+@keyframes draw-tick {
+  from {
+    stroke-dashoffset: 22;
+  }
+}
+
+/* The client's lamp: down on Approve, up again on the next file. */
+.stage .piece,
+.stage .lit {
+  transition: filter 0.3s;
+}
+
+.stage[data-lamp="dim"] .piece {
+  filter: brightness(0.3);
+}
+
+.stage[data-lamp="on"] .piece {
+  animation: lights-up 0.3s ease-out;
+}
+
+@keyframes lights-up {
+  from {
+    filter: brightness(0.3);
+  }
+}
+
+/* The door. --u is one pixel of its picture as laid out: 1280 by 860 covering the screen at 72%
+   across, or 390 by 760 at the screen's width on a narrow one. The rectangles are the doorway's. */
+.door {
+  position: relative;
+  isolation: isolate;
+}
+
+.door-leaf-box,
+.doorway {
+  container-type: size;
+  overflow: hidden;
+  --u: max(100cqw / 1280, 100cqh / 860);
+}
+
+.door-leaf-box {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.door-picture,
+.doorway-picture {
+  position: absolute;
+  top: 0;
+  left: calc((100cqw - 1280 * var(--u)) * 0.72);
+  width: calc(1280 * var(--u));
+  height: calc(860 * var(--u));
+  background: url("../../app/scene/door.webp") 0 0 / 100% 100%;
+}
+
+.door-picture {
+  background: none;
+}
+
+.door-leaf,
+.doorway-leaf,
+.doorway-hall {
+  position: absolute;
+  left: calc(766.4 * var(--u));
+  top: calc(150.4 * var(--u));
+  width: calc(329.6 * var(--u));
+  height: calc(709.6 * var(--u));
+}
+
+.door-leaf,
+.doorway-leaf {
+  background: url("../../app/scene/door.webp") calc(-766.4 * var(--u)) calc(-150.4 * var(--u)) / calc(1280 * var(--u)) calc(860 * var(--u));
+  transform-origin: 100% 46%;
+}
+
+.doorway-hall {
+  background: url("../../app/scene/hall.webp") top center / cover;
+  box-shadow:
+    inset 0 14px 22px rgb(0 0 0 / 65%),
+    inset 10px 0 18px rgb(0 0 0 / 50%),
+    inset -10px 0 18px rgb(0 0 0 / 50%);
+}
+
+/* Fetched as the form is sent, so the hall is there when the door opens, and no visit that never
+   logs in loads it. */
+.door:has(button:disabled, [data-pending]) .door-leaf-box::after {
+  content: "";
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  background: url("../../app/scene/hall.webp");
+}
+
+.door-leaf {
+  opacity: 0;
+}
+
+.door:has([role="alert"]):not(:has(button:disabled, [data-pending])) .door-leaf {
+  animation: rattle 0.34s linear;
+}
+
+@keyframes rattle {
+  0%,
+  99% {
+    opacity: 1;
+    transform: perspective(1500px) rotateY(0);
+  }
+  18% {
+    transform: perspective(1500px) rotateY(-2.6deg);
+  }
+  38% {
+    transform: perspective(1500px) rotateY(0);
+  }
+  58% {
+    transform: perspective(1500px) rotateY(-1.7deg);
+  }
+  78% {
+    transform: perspective(1500px) rotateY(0);
+  }
+  88% {
+    transform: perspective(1500px) rotateY(-0.7deg);
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.doorway {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background: var(--page);
+  --open: 1.2s;
+  animation: door-fade var(--open) linear forwards;
+}
+
+.doorway[data-length="short"] {
+  --open: 0.5s;
+}
+
+.doorway-picture {
+  transform-origin: calc(931 * var(--u)) calc(481 * var(--u));
+  animation: door-zoom calc(var(--open) * 0.78) cubic-bezier(0.55, 0.02, 0.55, 1) calc(var(--open) * 0.22) forwards;
+}
+
+.doorway-leaf {
+  animation: door-open calc(var(--open) * 0.6) cubic-bezier(0.5, 0.02, 0.2, 1) forwards;
+}
+
+/* It never takes a click from the form behind it, and is gone by itself without JavaScript. */
+.doorway.closing {
+  pointer-events: none;
+  animation: door-gone var(--open) linear forwards;
+}
+
+.doorway.closing .doorway-picture {
+  animation: none;
+}
+
+.doorway.closing .doorway-leaf {
+  animation-direction: reverse;
+  animation-fill-mode: both;
+}
+
+@keyframes door-gone {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+
+@keyframes door-open {
+  to {
+    transform: perspective(1500px) rotateY(-76deg);
+    filter: brightness(0.62);
+  }
+}
+
+@keyframes door-zoom {
+  to {
+    transform: scale(4.4);
+  }
+}
+
+@keyframes door-fade {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (max-width: 40rem) {
+  .door-leaf-box,
+  .doorway {
+    --u: calc(100cqw / 390);
+  }
+
+  .door-picture,
+  .doorway-picture {
+    left: 0;
+    width: 100cqw;
+    height: calc(760 * var(--u));
+  }
+
+  .doorway-picture {
+    background-image: url("../../app/scene/doorp.webp");
+    transform-origin: calc(195 * var(--u)) calc(278 * var(--u));
+  }
+
+  .door-leaf,
+  .doorway-leaf,
+  .doorway-hall {
+    left: calc(96.9 * var(--u));
+    top: calc(97.5 * var(--u));
+    width: calc(196.1 * var(--u));
+    height: calc(388 * var(--u));
+  }
+
+  .door-leaf,
+  .doorway-leaf {
+    background: url("../../app/scene/doorp.webp") calc(-96.9 * var(--u)) calc(-97.5 * var(--u)) / calc(390 * var(--u)) calc(760 * var(--u));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .doorway {
+    display: none;
+  }
+
+  *,
+  *::before,
+  *::after,
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Only what travels is pictured. With the whole page, WebKit took up to 130 ms to draw the next
+   page's frame (spec #299 D15 allows 100). */
+:root {
+  view-transition-name: none;
+}

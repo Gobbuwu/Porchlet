@@ -33,6 +33,7 @@ export function WorkspaceShell({ wid, name, owner, current, answer, children }: 
         {pages.map(([key, label, href]) => (
           <Link key={key} href={href} className="button" aria-current={key === current ? "page" : undefined}>
             {label}
+            {key === current ? <span className="tab-light" /> : null}
           </Link>
         ))}
       </nav>

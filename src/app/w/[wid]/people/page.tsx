@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { AuthForm } from "@/components/auth-form";
+import { List, NoList } from "@/components/moves/list";
 import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
@@ -64,9 +65,9 @@ export default async function PeoplePage({ params, searchParams }: PageProps<"/w
             The member list could not be loaded. Reload the page to try again.
           </p>
         ) : (
-          <ul aria-label="Members" className="cards">
+          <List id={`members:${wid}`} label="Members" className="cards">
             {members.map((m) => (
-              <li key={m.userId} aria-label={m.email ?? (m.name || "A member with no display name yet")}>
+              <li key={m.userId} data-id={m.userId} aria-label={m.email ?? (m.name || "A member with no display name yet")}>
                 {m.email ? (
                   <>
                     <strong>{m.email}</strong>
@@ -90,7 +91,7 @@ export default async function PeoplePage({ params, searchParams }: PageProps<"/w
                 ) : null}
               </li>
             ))}
-          </ul>
+          </List>
         )}
         {owner ? (
           <>
@@ -116,11 +117,14 @@ export default async function PeoplePage({ params, searchParams }: PageProps<"/w
                 The invitations could not be loaded. Reload the page to try again.
               </p>
             ) : invitations.length === 0 ? (
-              <p>No open invitations.</p>
+              <>
+                <NoList id={`invitations:${wid}`} />
+                <p>No open invitations.</p>
+              </>
             ) : (
-              <ul aria-label="Open invitations" className="cards">
+              <List id={`invitations:${wid}`} label="Open invitations" className="cards">
                 {invitations.map((i) => (
-                  <li key={i.id} aria-label={i.email}>
+                  <li key={i.id} data-id={i.id} aria-label={i.email}>
                     <strong>{i.email}</strong>{" "}
                     {new Date(i.expires_at) > new Date() ? `· expires ${i.expires_at.slice(0, 10)}` : "· expired"}
                     <AuthForm action={resendInvitation} initialState={answers.form(forms.resend(i.id))} submitLabel="Send again">
@@ -138,7 +142,7 @@ export default async function PeoplePage({ params, searchParams }: PageProps<"/w
                     </AuthForm>
                   </li>
                 ))}
-              </ul>
+              </List>
             )}
           </>
         ) : (
