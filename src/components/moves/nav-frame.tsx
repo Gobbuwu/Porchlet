@@ -58,10 +58,14 @@ export function NavFrame({ children }: { children: ReactNode }) {
       }
       // The clicked project's name travels to the frame's heading.
       const name = next.project ? link.closest("h3") : null;
+      const picture = next.project ? link.closest("li")?.querySelector("img") : null;
       if (name) name.style.viewTransitionName = `project-name-${next.project!.id}`;
+      if (picture) picture.style.viewTransitionName = `project-picture-${next.project!.id}`;
       const transition = document.startViewTransition(() => flushSync(() => setFrame(next)));
       // Left on a hidden page it would clash with the same name later.
-      void transition.finished.finally(() => name?.style.removeProperty("view-transition-name"));
+      void transition.finished.finally(() => {
+        for (const el of [name, picture]) el?.style.removeProperty("view-transition-name");
+      });
     };
     const onBack = () => setFrame(null);
     addEventListener("click", onClick);
@@ -105,7 +109,14 @@ function FrameView({ frame }: { frame: Frame }) {
       {frame.project?.picture ? (
         // The picture the last page already loaded (ADR 0074 decision 9).
         // eslint-disable-next-line @next/next/no-img-element
-        <img className="frame-picture" src={frame.project.picture} alt="" />
+        <img
+          className="frame-picture"
+          src={frame.project.picture}
+          alt=""
+          ref={(img) => {
+            if (img) img.style.viewTransitionName = `project-picture-${frame.project!.id}`;
+          }}
+        />
       ) : null}
       <div className="empty-places" aria-hidden="true">
         <i />

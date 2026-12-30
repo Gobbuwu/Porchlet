@@ -51,10 +51,14 @@ function Picture() {
 export function Doorway() {
   const pathname = usePathname();
   const before = useRef(pathname);
+  // Someone already in who is asked for a code again, such as to change their password, isn't logging in.
+  const steppingUp = useRef(false);
   const [shown, setShown] = useState<{ length: Length; key: number } | null>(null);
   useLayoutEffect(() => {
     const from = before.current;
     before.current = pathname;
+    if (pathname === "/mfa") steppingUp.current = SIGNED_IN.test(from);
+    if (from === "/mfa" && steppingUp.current) return;
     if (!SIGNING_IN.includes(from) || !SIGNED_IN.test(pathname) || reducedMotion()) return;
     // It must be on screen before the page it covers is painted.
     setShown({ length: openLength(), key: performance.now() });

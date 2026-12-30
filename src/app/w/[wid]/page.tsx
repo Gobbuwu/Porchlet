@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { List } from "@/components/moves/list";
+import { List, NoList } from "@/components/moves/list";
 import { AuthForm } from "@/components/auth-form";
 import { pageAnswers, type FormAnswer } from "@/lib/form-answer";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
@@ -111,7 +111,9 @@ export default async function ProjectsPage({ params, searchParams }: PageProps<"
               ))}
             </List>
           </>
-        ) : null}
+        ) : (
+          <NoList id={`archived:${wid}`} />
+        )}
       </section>
     </WorkspaceShell>
   );

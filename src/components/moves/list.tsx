@@ -8,6 +8,23 @@ import { type ReactNode, useLayoutEffect, useRef } from "react";
 type Seen = { copy: HTMLElement; left: number; top: number; width: number };
 const listed = new Map<string, Map<string, Seen>>();
 
+function measure(list: HTMLElement) {
+  return new Map<string, Seen>(
+    [...list.querySelectorAll<HTMLElement>(":scope > li[data-id]")].map((item) => [
+      item.dataset.id!,
+      { copy: item.cloneNode(true) as HTMLElement, left: item.offsetLeft, top: item.offsetTop, width: item.offsetWidth },
+    ]),
+  );
+}
+
+/** Stands where a list is left out for being empty, so its next item is known to be new. */
+export function NoList({ id }: { id: string }) {
+  useLayoutEffect(() => {
+    listed.set(id, new Map());
+  });
+  return null;
+}
+
 export function List({ id, label, className, children }: { id: string; label: string; className: string; children: ReactNode }) {
   const ref = useRef<HTMLUListElement>(null);
   useLayoutEffect(() => {
@@ -15,12 +32,16 @@ export function List({ id, label, className, children }: { id: string; label: st
     const before = listed.get(id);
     const now = new Map<string, Seen>();
     const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    for (const item of list.querySelectorAll<HTMLElement>(":scope > li[data-id]")) {
-      const at = { copy: item.cloneNode(true) as HTMLElement, left: item.offsetLeft, top: item.offsetTop, width: item.offsetWidth };
-      now.set(item.dataset.id!, at);
-      const old = before?.get(item.dataset.id!);
+    for (const [key, at] of measure(list)) {
+      const item = list.querySelector<HTMLElement>(`:scope > li[data-id="${CSS.escape(key)}"]`)!;
+      now.set(key, at);
+      const old = before?.get(key);
       if (!before || still) continue;
-      if (!old) item.classList.add("glow");
+      if (!old) {
+        item.classList.add("glow");
+        // Left on, it would play again each time a kept page is shown again.
+        item.addEventListener("animationend", () => item.classList.remove("glow"), { once: true });
+      }
       else if (old.left !== at.left || old.top !== at.top) {
         item.animate([{ transform: `translate(${old.left - at.left}px, ${old.top - at.top}px)` }, { transform: "none" }], 300);
       }
@@ -39,6 +60,10 @@ export function List({ id, label, className, children }: { id: string; label: st
       list.append(ghost);
     }
     listed.set(id, now);
+    // A window resized or an opened form moves items without a render, so look again as a form is sent.
+    const again = () => listed.set(id, measure(list));
+    document.addEventListener("submit", again, true);
+    return () => document.removeEventListener("submit", again, true);
   });
   return (
     <ul ref={ref} aria-label={label} className={`moving ${className}`}>

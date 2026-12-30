@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { cookies, headers } from "next/headers";
 import { AuthForm } from "@/components/auth-form";
-import { List } from "@/components/moves/list";
+import { List, NoList } from "@/components/moves/list";
 import { pageAnswers } from "@/lib/form-answer";
 import { isHttps } from "@/lib/http";
 import { inviteLink, newInviteCookieName, newInviteToken, siteOrigin } from "@/lib/invites";
@@ -117,7 +117,10 @@ export default async function PeoplePage({ params, searchParams }: PageProps<"/w
                 The invitations could not be loaded. Reload the page to try again.
               </p>
             ) : invitations.length === 0 ? (
-              <p>No open invitations.</p>
+              <>
+                <NoList id={`invitations:${wid}`} />
+                <p>No open invitations.</p>
+              </>
             ) : (
               <List id={`invitations:${wid}`} label="Open invitations" className="cards">
                 {invitations.map((i) => (

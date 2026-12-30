@@ -1,6 +1,6 @@
 /* The client's review page (ADR 0073): a lit wall behind one file, then the lists. The wall's
    pictures hold the lamp and the frame, so the file's place is set in the picture's own units. */
-body:has(> main.review) {
+body:has(> div > main.review) {
   padding: 0;
 }
 
