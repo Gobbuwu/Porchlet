@@ -24,6 +24,8 @@ type Props = {
   /** A field that opens on the first press of one of `choices`; the next press sends it. Without
    * JavaScript the field is always there and the first press sends. */
   opens?: { choice: string; field: ReactNode };
+  /** A second choice on the submit button's line, such as a link to the other way in. */
+  beside?: ReactNode;
   children?: ReactNode;
 };
 
@@ -56,6 +58,7 @@ function ActionForm({
   withEmail = false,
   primary = false,
   opens,
+  beside,
   children,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, initialState);
@@ -109,6 +112,11 @@ function ActionForm({
           {typeof confirm === "string" ? <p>{confirm}</p> : <div className="stack">{confirm}</div>}
           {submit}
         </details>
+      ) : beside ? (
+        <div className="actions">
+          {submit}
+          {beside}
+        </div>
       ) : (
         submit
       )}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Door } from "@/components/door";
 import { PageAnswer } from "@/components/page-answer";
 import { pageAnswers } from "@/lib/form-answer";
 
@@ -7,13 +8,17 @@ import { pageAnswers } from "@/lib/form-answer";
 export default async function Home({ searchParams }: PageProps<"/">) {
   const answers = pageAnswers(await searchParams, []);
   return (
-    <main className="narrow">
-      <h1>Porchlet</h1>
+    <Door>
       <PageAnswer answer={answers.top} />
-      <p>A self-hosted client portal for freelancers.</p>
-      <p>
-        <Link href="/login">Log in</Link> or <Link href="/signup">create an account</Link>.
-      </p>
-    </main>
+      <h1>Where clients see your work and say yes.</h1>
+      <div className="actions">
+        <Link className="button primary" href="/login">
+          Log in
+        </Link>
+        <Link className="button" href="/signup">
+          Create an account
+        </Link>
+      </div>
+    </Door>
   );
 }
