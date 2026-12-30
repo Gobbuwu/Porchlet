@@ -1,4 +1,4 @@
-import type { Browser, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { enrolledUser, logInToChallenge } from "@e2e/support/mfa";
 import { expect, randomIp, test } from "@e2e/support/test";
 import { signUpAndConfirm } from "@e2e/support/users";
@@ -32,57 +32,57 @@ test("the front door shows the message a redirect brings", async ({ page }) => {
   await expectFrontDoor(page);
 });
 
+type State = Awaited<ReturnType<BrowserContext["storageState"]>>;
+
 // The pictures a page asks for, by address. The lamp is the only picture the signed-out pages have,
-// so this finds it however it is put on the page.
-async function pictures(page: Page, url: string): Promise<string[]> {
+// so this finds it however it is put on the page. Each page gets a context of its own: WebKit shows
+// a picture it already holds without asking again.
+async function pictures(browser: Browser, url: string, { width = 1280, height = 860, state }: { width?: number; height?: number; state?: State } = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, storageState: state, extraHTTPHeaders: { "x-forwarded-for": randomIp() } });
+  const page = await context.newPage();
   const asked: string[] = [];
-  const note = (r: { resourceType(): string; url(): string }) => {
+  page.on("request", (r) => {
     const { pathname } = new URL(r.url());
     if (r.resourceType() === "image" && pathname !== "/favicon.ico") asked.push(pathname);
-  };
-  page.on("request", note);
+  });
   await page.goto(url, { waitUntil: "networkidle" });
-  page.off("request", note);
+  // A redirect would make this another page's answer.
+  expect(new URL(page.url()).pathname).toBe(new URL(url, page.url()).pathname);
+  await context.close();
   return asked;
 }
 
-async function lampOn(browser: Browser, width: number, height: number) {
-  const context = await browser.newContext({ viewport: { width, height }, extraHTTPHeaders: { "x-forwarded-for": randomIp() } });
-  const page = await context.newPage();
-  const front = await pictures(page, "/");
-  const login = await pictures(page, "/login");
+async function stateAfter(browser: Browser, act: (page: Page) => Promise<unknown>): Promise<State> {
+  const context = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": randomIp() } });
+  await act(await context.newPage());
+  const state = await context.storageState();
   await context.close();
-  return { front, login };
+  return state;
 }
 
 test("of the signed-out pages, only the front door, log-in and the two-factor step have the lamp", async ({ browser }) => {
   test.setTimeout(90_000);
-  const wide = await lampOn(browser, 1280, 860);
-  expect(wide.front, "pictures on /").toHaveLength(1);
-  expect(wide.login, "pictures on /login").toEqual(wide.front);
+  const wide = await pictures(browser, "/");
+  expect(wide, "pictures on /").toHaveLength(1);
+  expect(await pictures(browser, "/login"), "pictures on /login").toEqual(wide);
 
   // One picture per screen size (D18): a phone loads the narrow one, and only it.
-  const phone = await lampOn(browser, 390, 760);
-  expect(phone.front, "pictures on / at phone size").toHaveLength(1);
-  expect(phone.front).not.toEqual(wide.front);
-  expect(phone.login).toEqual(phone.front);
+  const phone = { width: 390, height: 760 };
+  const narrow = await pictures(browser, "/", phone);
+  expect(narrow, "pictures on / at phone size").toHaveLength(1);
+  expect(narrow).not.toEqual(wide);
+  expect(await pictures(browser, "/login", phone)).toEqual(narrow);
 
   const user = await enrolledUser(browser, "door-mfa");
-  const challenged = await browser.newContext({ viewport: { width: 1280, height: 860 }, extraHTTPHeaders: { "x-forwarded-for": randomIp() } });
-  const challenge = await challenged.newPage();
-  await logInToChallenge(challenge, user);
-  expect(await pictures(challenge, "/mfa"), "pictures on /mfa").toEqual(wide.front);
-  await challenged.close();
+  const challenged = await stateAfter(browser, (page) => logInToChallenge(page, user));
+  expect(await pictures(browser, "/mfa", { state: challenged }), "pictures on /mfa").toEqual(wide);
 
-  const member = await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": randomIp() } });
-  const page = await member.newPage();
   const token = "0".repeat(64);
   for (const url of ["/signup", "/forgot", "/setup", `/auth/confirm?type=email&token_hash=${token}`]) {
-    expect(await pictures(page, url), `pictures on ${url}`).toEqual([]);
+    expect(await pictures(browser, url), `pictures on ${url}`).toEqual([]);
   }
-  await signUpAndConfirm(page, "door-member");
+  const member = await stateAfter(browser, (page) => signUpAndConfirm(page, "door-member"));
   for (const url of ["/reset", `/invite?token=${token}`]) {
-    expect(await pictures(page, url), `pictures on ${url}`).toEqual([]);
+    expect(await pictures(browser, url, { state: member }), `pictures on ${url}`).toEqual([]);
   }
-  await member.close();
 });
