@@ -131,6 +131,11 @@ img {
   gap: 0.75rem;
 }
 
+/* A form that follows a form starts with its button or field against the one above it. */
+form + form {
+  margin-top: 0.75rem;
+}
+
 .stack > *,
 fieldset {
   min-width: 0;
