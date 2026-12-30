@@ -66,7 +66,7 @@ test("the browser refuses to show the app inside a frame", async ({ page }) => {
   await page.goto("/");
   const app = new URL("/", test.info().project.use.baseURL).href;
   const frameDocument = page.waitForResponse((r) => r.url() === app && r.frame() !== page.mainFrame());
-  const heading = await page.evaluate(async () => {
+  const text = await page.evaluate(async () => {
     const iframe = document.createElement("iframe");
     iframe.src = "/";
     const loaded = new Promise((resolve) => iframe.addEventListener("load", resolve, { once: true }));
@@ -78,11 +78,11 @@ test("the browser refuses to show the app inside a frame", async ({ page }) => {
     } catch {
       // A blocked frame can hold an error page the parent may not touch.
     }
-    return doc?.querySelector("h1")?.textContent ?? null;
+    return doc?.body?.textContent ?? "";
   });
   await expectSecurityHeaders(await frameDocument, "framed /");
-  // Allowed, the frame would hold the app and its "Porchlet" heading.
-  expect(heading, "heading inside the frame").not.toBe("Porchlet");
+  // Allowed, the frame would hold the app, which names itself on the home page.
+  expect(text, "text inside the frame").not.toContain("Porchlet");
 });
 
 test("same-origin POSTs still send the real Origin header", async ({ page }) => {
