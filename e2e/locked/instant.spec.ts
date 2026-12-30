@@ -126,9 +126,9 @@ test("AC3: with reduced motion nothing animates and no door opens", async ({ bro
   await recordMotion(page);
   const user = await signUpAndConfirm(page, "still");
   await page.getByRole("button", { name: "Log out" }).click();
-  await expect(page.locator('[data-door="shut"]')).toBeVisible();
+  await expect(page.locator('[data-door="shut"]:visible')).toBeVisible();
   await fillLogin(page, user.email, "wrong-password-123");
-  await expect(page.locator('main [role="alert"]')).toBeVisible();
+  await expect(page.locator('main [role="alert"]:visible')).toBeVisible();
   await fillLogin(page, user.email, user.password);
   await expect(page).toHaveURL(/\/w$/);
   const at = await setUp(browser, await (await browser.newContext()).newPage(), "still");
@@ -151,9 +151,9 @@ test("AC5: the door opens only for an accepted login, ends on a key or click, an
   try {
     await recordMotion(page);
     await page.goto(`${app.url}/login`);
-    await expect(page.locator('[data-door="shut"]')).toBeVisible();
+    await expect(page.locator('[data-door="shut"]:visible')).toBeVisible();
     await fillLogin(page, user.email, "wrong-password-123");
-    await expect(page.locator('main [role="alert"]')).toBeVisible();
+    await expect(page.locator('main [role="alert"]:visible')).toBeVisible();
     await expect.poll(async () => (await recorded(page)).animations.map((a) => a.name)).toContain("rattle");
     expect((await recorded(page)).doors).toEqual([]);
 
@@ -197,10 +197,10 @@ test("AC5: with two-factor sign-in the door waits for the right code", async ({ 
   const user = await enrolledUser(browser, "door-code");
   await recordMotion(page);
   await logInToChallenge(page, user);
-  await expect(page.locator('[data-door="shut"]')).toBeVisible();
+  await expect(page.locator('[data-door="shut"]:visible')).toBeVisible();
   const right = user.factor.next();
   await submitCode(page, right === "000000" ? "000001" : "000000");
-  await expect(page.locator('main [role="alert"]')).toBeVisible();
+  await expect(page.locator('main [role="alert"]:visible')).toBeVisible();
   await expect.poll(async () => (await recorded(page)).animations.map((a) => a.name)).toContain("rattle");
   expect((await recorded(page)).doors).toEqual([]);
   await submitCode(page, right);
