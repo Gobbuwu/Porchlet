@@ -3,7 +3,7 @@
 -- their original. Race rows: supabase/tests/locked/race/302_previews.sh.
 -- Covers: public.files
 begin;
-select plan(46);
+select plan(48);
 
 -- A owns X; C is a client of X; B owns Y; E belongs to nothing. P is active in X, Q in X too.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -174,6 +174,16 @@ update public.files set state = 'stored';
 
 -- 36-44. Deleting goes picture first, leaves no row, and nothing is added to a file being deleted.
 set local role authenticated;
+-- An owner who is a client now keeps no say over pictures on someone else's file.
+reset role;
+update public.files set uploaded_by = '00000000-0000-4000-a000-00000000302c' where id in (select id from ids);
+set local role authenticated;
+select pg_temp.as_user('00000000-0000-4000-a000-00000000302c');
+select throws_ok($$ select public.start_delete(id) from ids where name = 'preview-small' $$, '42501', 'not_allowed',
+  'uploading a picture gives no right to delete it');
+select throws_ok($$ select public.start_delete(id) from ids where name = 'small' $$, '42501', 'not_allowed',
+  'nor its small copy');
+select pg_temp.as_user('00000000-0000-4000-a000-00000000302a');
 select throws_ok($$ select public.start_delete('00000000-0000-4000-f000-00000000302d') $$, 'P0001', 'file_has_pictures',
   'a file with a preview is not deleted before it');
 select throws_ok($$ select public.start_delete(id) from ids where name = 'preview' $$, 'P0001', 'file_has_pictures',
