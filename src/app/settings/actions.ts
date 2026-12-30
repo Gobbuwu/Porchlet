@@ -2,6 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { redirectToProtected } from "@/lib/auth/aal";
 import { passwordProblem, recordIdentityCheck } from "@/lib/auth/confirm-password";
 import { endSession } from "@/lib/auth/end-session";
 import { authErrorCode, GENERIC_ERROR } from "@/lib/auth/messages";
@@ -131,9 +132,10 @@ export async function cancelEnrol(): Promise<void> {
 /**
  * "Remove" on one authenticator. A right code of that factor comes first, whatever the session's
  * level: the session is at AAL2 for anyone with a factor (the proxy), so the code is the re-check
- * (spec #104 D6), and Supabase refuses an unenroll below AAL2 anyway (measured, U4). Afterwards the
- * session is refreshed, so that its aal claim drops to aal1 at once when no factor is left (ADR 0050
- * decision 6).
+ * (spec #104 D6), and Supabase refuses an unenroll below AAL2 anyway (measured, U4). Checking that
+ * code moves the session onto this factor, so removing it always drops the session to AAL1 (ADR 0050
+ * decision 6): it is refreshed at once, and with another factor left it goes to /mfa, which shows
+ * the message (spec #299 D17).
  */
 export async function removeFactor(formData: FormData): Promise<void> {
   const { supabase, uid } = await signedIn();
@@ -160,7 +162,7 @@ export async function removeFactor(formData: FormData): Promise<void> {
   securityLog("authenticator-remove", "success", { user: uid });
   const refreshed = await supabase.auth.refreshSession();
   if (refreshed.error) logAuthError("mfa-refresh", refreshed.error);
-  redirectWithAnswer(PAGE, { notice: "mfa-factor-removed" });
+  return redirectToProtected(supabase, PAGE, { notice: "mfa-factor-removed" });
 }
 
 /** "End session" (ADR 0069): one other session of the account, or all of them. */

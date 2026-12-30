@@ -32,13 +32,16 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   const email = typeof data.claims.email === "string" ? data.claims.email : "";
   const params = await searchParams;
 
-  const listed = await supabase.auth.mfa.listFactors();
+  // Together, so the page waits for the slowest read and not for their sum (#307).
+  const [listed, profile, sessions] = await Promise.all([
+    supabase.auth.mfa.listFactors(),
+    supabase.from("profiles").select("display_name").eq("id", data.claims.sub).maybeSingle(),
+    supabase.rpc("list_sessions"),
+  ]);
   redirectIfUnavailable("/settings factors", listed.error);
   if (listed.error) console.warn(`factor list failed: status=${listed.error.status} code=${listed.error.code}`);
-  const profile = await supabase.from("profiles").select("display_name").eq("id", data.claims.sub).maybeSingle();
   redirectIfUnavailable("/settings profile", profile.error, profile.status);
   if (profile.error) console.warn(`profile read failed: code=${profile.error.code}`);
-  const sessions = await supabase.rpc("list_sessions");
   redirectIfUnavailable("/settings sessions", sessions.error, sessions.status);
   if (sessions.error) console.warn(`session list failed: code=${sessions.error.code}`);
   const signedInAt = (sessions.data ?? []) as Session[];
@@ -59,7 +62,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
   ]);
 
   return (
-    <main className="narrow">
+    <main className="sectioned">
       <h1>Settings</h1>
       <PageAnswer answer={answers.top} />
       <p>
