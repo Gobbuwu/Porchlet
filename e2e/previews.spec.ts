@@ -1,3 +1,4 @@
+import { openSection } from "@e2e/support/workspace-pages";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { userClient } from "@e2e/support/clients";
 import { fileItem, objectExists, openProject, upload } from "@e2e/support/files";
@@ -193,6 +194,7 @@ test("deleting a file, or its workspace, leaves no picture behind", async ({ bro
 
   await page.goto(`/w/${wid}`);
   const name = await page.getByRole("heading", { level: 1 }).innerText();
+  await openSection(page, "Settings");
   await page.locator("summary", { hasText: "Delete workspace" }).click();
   await page.getByLabel("Type the workspace name to delete it").fill(name);
   await page.getByRole("button", { name: "Delete workspace" }).click();

@@ -1,3 +1,4 @@
+import { openSection } from "@e2e/support/workspace-pages";
 import { expect, test } from "./support/test";
 import { alertIn } from "./support/users";
 import { createWorkspace, logInAsAdmin, rpc, uniqueName } from "./support/workspaces";
@@ -25,6 +26,7 @@ test("an owner's 21st invitation in an hour is refused", async ({ page, context 
     expect(sent, "invitations accepted this hour").toBeLessThanOrEqual(20);
   }
   await page.goto(`/w/${first}`);
+  await openSection(page, "People");
   await page.getByLabel("Client's email").fill(`cap-ui-${uniqueName("x").slice(2)}@example.test`);
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expect(alertIn(page)).toHaveText("You have sent 20 invitations in the last hour. Try again later.");

@@ -1,3 +1,4 @@
+import { openSection } from "@e2e/support/workspace-pages";
 import type { Page } from "@playwright/test";
 import {
   EMAILED,
@@ -166,6 +167,7 @@ test("an invitation accepted after the owner's page loaded can't be withdrawn", 
   await pressAndConfirm(openInvitations(page), "Withdraw invitation");
   await expect(alertIn(page)).toHaveText("This invitation was already accepted, so it can't be withdrawn.");
   await page.goto(`/w/${wid}`);
+  await openSection(page, "People");
   await expect(memberItems(page).filter({ hasText: b.email })).toContainText("client");
   await expect(openInvitations(page)).toHaveCount(0);
   await ctx.close();
@@ -324,6 +326,7 @@ test("the invite link shows only from this browser's own invite, not from a craf
   await logInAsAdmin(otherPage);
   await otherPage.goto(`/w/${wid}?notice=invite-sent&invite=${"a".repeat(64)}`);
   await expect(otherPage.getByRole("status")).toHaveText(EMAILED);
+  await openSection(otherPage, "People");
   await expect(otherPage.getByLabel("Invite link")).toHaveCount(0);
   await other.close();
 });

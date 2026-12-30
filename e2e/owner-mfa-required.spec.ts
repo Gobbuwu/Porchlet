@@ -1,3 +1,4 @@
+import { openEdit, openSection } from "@e2e/support/workspace-pages";
 import { confirmedUser } from "@e2e/support/mfa";
 import { enrolOnSettings, MFA_REQUIRED } from "@e2e/support/settings";
 import { fileRows, openProject, PROJECT_URL, upload } from "@e2e/support/files";
@@ -48,9 +49,11 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
   const wid = await createWorkspace(adminPage, uniqueName("Owner without 2FA"));
   await createProject(adminPage, "Plan");
   await createProject(adminPage, "Old");
+  await openEdit(projectItem(adminPage, "Old"));
   await projectItem(adminPage, "Old").getByRole("button", { name: "Archive" }).click();
   await expect(adminPage.getByRole("status")).toHaveText("Project archived.");
   const invitee = `invitee-${wid.slice(0, 8)}@example.test`;
+  await openSection(adminPage, "People");
   await adminPage.getByLabel("Client's email").fill(invitee);
   await adminPage.getByRole("button", { name: "Send invitation" }).click();
   await expect(
@@ -79,10 +82,12 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
 
   // Rename and archive an active project.
   await page.goto(workspace);
+  await openEdit(projectItem(page, "Plan"));
   await projectItem(page, "Plan").getByLabel("New name").fill("Renamed");
   await projectItem(page, "Plan").getByRole("button", { name: "Rename" }).click();
   await expectMfaRequired(page);
   await page.goto(workspace);
+  await openEdit(projectItem(page, "Plan"));
   await projectItem(page, "Plan").getByRole("button", { name: "Archive" }).click();
   await expectMfaRequired(page);
 
@@ -94,16 +99,19 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
 
   // Invite, withdraw an invitation, remove a member.
   await page.goto(workspace);
+  await openSection(page, "People");
   await page.getByLabel("Client's email").fill(`other-${wid.slice(0, 8)}@example.test`);
   await page.getByRole("button", { name: "Send invitation" }).click();
   await expectMfaRequired(page);
   await page.goto(workspace);
+  await openSection(page, "People");
   await pressAndConfirm(
     page.getByRole("list", { name: "Open invitations" }).getByRole("listitem", { name: invitee }),
     "Withdraw invitation",
   );
   await expectMfaRequired(page);
   await page.goto(workspace);
+  await openSection(page, "People");
   await pressAndConfirm(
     page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: client.email }),
     "Remove from workspace",
@@ -123,11 +131,13 @@ test("an owner with no two-factor gets the Settings answer on each owner form, a
   await expect(projectItem(page, "Renamed")).toHaveCount(0);
   await expect(projectItem(page, "Sneaky")).toHaveCount(0);
   await expect(page.getByRole("list", { name: "Archived projects" }).getByRole("listitem", { name: "Old" })).toBeVisible();
+  await openSection(page, "People");
   await expect(page.getByRole("list", { name: "Open invitations" }).getByRole("listitem", { name: invitee })).toBeVisible();
   await expect(page.getByRole("list", { name: "Open invitations" }).getByRole("listitem")).toHaveCount(1);
   await expect(page.getByRole("list", { name: "Members" }).getByRole("listitem").filter({ hasText: client.email })).toBeVisible();
 
   // The link in the answer leads to Settings; with two-factor on (AAL2) the same action works.
+  await openSection(page, "Projects");
   await page.getByLabel("Project name").fill("Sneaky");
   await page.getByRole("button", { name: "Create project" }).click();
   await alertIn(page).getByRole("link", { name: "Settings" }).click();

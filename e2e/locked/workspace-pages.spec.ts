@@ -26,6 +26,9 @@ import {
 //     "Picture of <file>" (its small copy), the cover "Cover of <file>", or the words "Waiting for
 //     its first file"; its state is in words.
 
+// Next.js keeps pages already visited in the document, hidden; a label query finds those too.
+const shown = (page: Page, label: string) => page.getByLabel(label, { exact: true }).filter({ visible: true });
+
 const menu = (page: Page) => page.getByRole("navigation", { name: "Workspace" });
 const menuLink = (page: Page, name: string) => menu(page).getByRole("link", { name, exact: true });
 
@@ -107,12 +110,12 @@ for (const javaScriptEnabled of [true, false]) {
         await expect(page.getByRole("heading", { level: 1 })).toHaveText(name);
       }
       await expect(page.getByRole("list", { name: "Members" })).toHaveCount(0);
-      await expect(page.getByLabel("Client's email")).toHaveCount(0);
-      await expect(page.getByLabel("Workspace name")).toHaveCount(0);
+      await expect(shown(page, "Client's email")).toHaveCount(0);
+      await expect(shown(page, "Workspace name")).toHaveCount(0);
       await page.goto(`/w/${wid}/people`);
       await expect(page.getByRole("list", { name: "Members" })).toBeVisible();
       await expect(page.getByLabel("Client's email")).toBeVisible();
-      await expect(page.getByLabel("Project name")).toHaveCount(0);
+      await expect(shown(page, "Project name")).toHaveCount(0);
       await page.goto(`/w/${wid}/settings`);
       await expect(page.getByRole("button", { name: "Rename workspace" })).toBeVisible();
       await expect(page.getByRole("list", { name: "Members" })).toHaveCount(0);
@@ -161,7 +164,7 @@ test("a client gets the 404 on owner-only pages and sees no link to them", async
   await menuLink(page, "People").click();
   await expectCurrent(page, "People");
   await expect(page.getByRole("list", { name: "Members" }).getByRole("listitem")).toHaveCount(2);
-  await expect(page.getByLabel("Client's email")).toHaveCount(0);
+  await expect(shown(page, "Client's email")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Leave workspace", includeHidden: true })).toHaveCount(1);
   await expect(menuLink(page, "Settings")).toHaveCount(0);
   await expectNotFound(page, `/w/${wid}/settings`);
@@ -266,7 +269,8 @@ test("no frame asks for a full picture, and going back asks for no picture again
   expect(asked).toEqual([]);
 
   await open("Second");
-  await upload(page, "three.png", "image/png", png(800, 600));
+  await shown(page, "File").setInputFiles({ name: "three.png", mimeType: "image/png", buffer: png(800, 600) });
+  await page.getByRole("button", { name: "Upload file" }).click();
   await expect(page.getByRole("status")).toHaveText("File uploaded.");
   const three = await smallOf(page.context(), wid, "three.png");
   asked = [];

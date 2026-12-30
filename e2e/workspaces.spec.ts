@@ -1,3 +1,4 @@
+import { openEdit, openSection } from "@e2e/support/workspace-pages";
 import type { Page } from "@playwright/test";
 import { alertIn, signUpAndConfirm } from "./support/users";
 import { expect, test, waitForHydration } from "./support/test";
@@ -33,10 +34,12 @@ test("the admin creates a workspace and manages its projects", async ({ page }) 
 
   await createProject(page, "Website");
   const website = projectItem(page, "Website");
+  await openEdit(website);
   await website.getByLabel("New name").fill("Website redesign");
   await website.getByRole("button", { name: "Rename" }).click();
   await expect(page.getByRole("status")).toHaveText("Project renamed.");
   const renamed = projectItem(page, "Website redesign");
+  await openEdit(renamed);
   await renamed.getByRole("button", { name: "Archive" }).click();
   await expect(page.getByRole("status")).toHaveText("Project archived.");
   await expect(renamed).toHaveCount(0);
@@ -53,6 +56,7 @@ test("the admin creates a workspace and manages its projects", async ({ page }) 
   await expect(alertIn(page)).toHaveCount(1);
 
   // The admin is the only member, listed with their email.
+  await openSection(page, "People");
   const members = page.getByRole("list", { name: "Members" }).getByRole("listitem");
   await expect(members).toHaveCount(1);
   await expect(members.first()).toContainText(adminUser().email);
@@ -100,6 +104,7 @@ test("a client sees projects read-only and co-members without emails, then leave
     await expect(anyButton(page.getByRole("main"), button)).toHaveCount(0);
   }
   // Clients see display names only (decision D3): neither the owner's email nor their own.
+  await openSection(page, "People");
   const members = page.getByRole("list", { name: "Members" });
   await expect(members.getByRole("listitem")).toHaveCount(2);
   await expect(members).not.toContainText("@");
@@ -123,6 +128,7 @@ test("an owner removes a client, whose next page load is refused", async ({ brow
   await expect(page.getByText("You are a client of this workspace.")).toBeVisible();
 
   await adminPage.reload();
+  await openSection(adminPage, "People");
   const row = adminPage.getByRole("list", { name: "Members" }).getByRole("listitem", { name: client.email });
   await expect(row).toContainText("client");
   await pressAndConfirm(row, "Remove from workspace");
@@ -200,6 +206,7 @@ test("each form shows its message when the text rule refuses a hidden character"
 
   await createProject(page, "Plain");
   const plain = projectItem(page, "Plain");
+  await openEdit(plain);
   await plain.getByLabel("New name").fill(`Pla${hidden}in`);
   await plain.getByRole("button", { name: "Rename" }).click();
   await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
@@ -207,6 +214,7 @@ test("each form shows its message when the text rule refuses a hidden character"
 
   // With JavaScript each form keeps its last answer, so the rename refusal stays until a reload.
   await page.reload();
+  await openSection(page, "People");
   const email = page.getByLabel("Client's email");
   await email.evaluate((input: HTMLInputElement) => {
     input.form!.noValidate = true;
@@ -232,6 +240,7 @@ test.describe("without JavaScript", () => {
     await expect(alertIn(page)).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
     await expect(alertIn(page)).toHaveCount(1);
     const plain = projectItem(page, "Plain");
+    await openEdit(plain);
     await plain.getByLabel("New name").fill(" ");
     await plain.getByRole("button", { name: "Rename" }).click();
     await expect(plain.getByRole("alert")).toHaveText("Enter a project name of 1 to 120 characters, without hidden or control characters.");
@@ -246,9 +255,11 @@ test.describe("without JavaScript", () => {
     const client = await signUpAndConfirm(page, "stale");
     await joinAsClient(context, wid);
     await stale.reload();
+    await openSection(stale, "People");
     // Removed from a second tab first, so the first tab's Remove button is for a member who is gone.
     const other = await admin.newPage();
     await other.goto(`/w/${wid}`);
+    await openSection(other, "People");
     await pressAndConfirm(other.getByRole("listitem", { name: client.email }), "Remove from workspace");
     await expect(other.getByRole("status")).toHaveText("Member removed.");
     await pressAndConfirm(stale.getByRole("listitem", { name: client.email }), "Remove from workspace");

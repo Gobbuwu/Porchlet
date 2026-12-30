@@ -1,3 +1,4 @@
+import { openSection } from "@e2e/support/workspace-pages";
 import type { Page } from "@playwright/test";
 import { anyButton, confirmStep } from "@e2e/support/confirm";
 import { fileItem, fileRows, objectExists, openProject, upload } from "@e2e/support/files";
@@ -30,6 +31,7 @@ for (const javaScriptEnabled of [true, false]) {
     test("an owner renames a workspace; a name of spaces is refused", async ({ page }) => {
       await logInAsAdmin(page);
       await createWorkspace(page, uniqueName("Before"));
+      await openSection(page, "Settings");
       const name = uniqueName("After");
       await settings(page).getByLabel("Workspace name", { exact: true }).fill("   ");
       await settings(page).getByRole("button", { name: "Rename workspace" }).click();
@@ -56,6 +58,7 @@ for (const javaScriptEnabled of [true, false]) {
 
       // A wrong name deletes nothing, the files included.
       await page.goto(`/w/${wid}`);
+      await openSection(page, "Settings");
       await deleteWorkspace(page, `${name}x`);
       await expect(alertIn(page)).toHaveText("That isn't this workspace's name, so nothing was deleted.");
       expect(await fileRows(context, projectId)).toHaveLength(2);
@@ -91,6 +94,7 @@ for (const javaScriptEnabled of [true, false]) {
       await expect(page.getByRole("status")).toHaveText("Display name saved.");
       await expect(form.getByLabel("Display name")).toHaveValue("Sam Client");
       await adminPage.goto(`/w/${wid}`);
+      await openSection(adminPage, "People");
       await expect(memberItems(adminPage).filter({ hasText: email })).toContainText("(Sam Client)");
 
       await save("");
@@ -112,6 +116,7 @@ test("an upload still running stops the delete, and the workspace stays", async 
   const added = await rpc(context, "add_file", { p_project_id: projectId, p_name: "busy.zip", p_size_bytes: 10, p_content_type: "application/zip" });
   expect(added.status).toBe(200);
   await page.goto(`/w/${wid}`);
+  await openSection(page, "Settings");
   await deleteWorkspace(page, name);
   await expect(alertIn(page)).toHaveText("A file is still uploading. Try again 15 minutes after it was added.");
   await page.goto(`/w/${wid}`);
@@ -123,6 +128,7 @@ test("a client is offered neither, and the owner is", async ({ browser, page, co
   const adminPage = await admin.newPage();
   await logInAsAdmin(adminPage);
   const wid = await createWorkspace(adminPage, uniqueName("Settings"));
+  await openSection(adminPage, "Settings");
   await expect(settings(adminPage)).toBeVisible();
   await signUpAndConfirm(page, "no-settings");
   await joinAsClient(context, wid);
