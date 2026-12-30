@@ -253,7 +253,7 @@ test("invite links stay on the site's URL when the app is reached by another hos
 test("a replayed invite action is refused from another origin and for a client", async ({ page, browser }) => {
   const { wid } = await ownerWorkspace(page, "Invite replay");
   await waitForHydration(page);
-  const post = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname === `/w/${wid}`);
+  const post = page.waitForRequest((r) => r.method() === "POST" && new URL(r.url()).pathname.startsWith(`/w/${wid}`));
   const invited = newUser("replayed").email;
   await inviteFromPage(page, invited, EMAILED);
   await inviteEmailLink(invited);

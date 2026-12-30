@@ -103,7 +103,7 @@ for (const javaScriptEnabled of [true, false]) {
       await openAndGoBack(main, "Leave workspace", name);
       await page.goto(`/w/${wid}`);
       await openSection(page, "People");
-      await expect(page.getByText("You are a client of this workspace.")).toBeVisible();
+      await expect(main.getByText("You are a client of this workspace.")).toBeVisible();
 
       await confirm(main, "Leave workspace");
       await expect(page).toHaveURL(/\/w\?notice=left-workspace$/);
