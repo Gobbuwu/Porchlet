@@ -10,7 +10,7 @@ import { isHttps } from "@/lib/http";
 import { inviteLink, NEW_INVITE_MAX_AGE, newInviteCookieName, siteOrigin } from "@/lib/invites";
 import { hardenCookie } from "@/lib/supabase/config";
 import { removeFiles, sendInviteEmail, storeFile } from "@/lib/supabase/admin";
-import { isUuid, nameProblem, projectPage, workspacePage } from "@/lib/workspaces";
+import { isUuid, nameProblem, peoplePage, projectPage, settingsPage, workspacePage } from "@/lib/workspaces";
 import { type Refusal, refuse, runWorkspaceAction, type Supabase } from "@/lib/workspace-action";
 import { workspaceForms } from "./[wid]/forms";
 import { projectForms } from "./[wid]/p/[pid]/forms";
@@ -46,7 +46,7 @@ export async function renameWorkspace(_state: FormAnswer, formData: FormData): P
   return runWorkspaceAction(formData, {
     name: "workspace rename",
     ids: { workspace_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => settingsPage(workspace_id),
     form: workspaceForms.renameWorkspace,
     owner: ({ workspace_id }) => workspace_id,
     input: (fd) => {
@@ -67,7 +67,7 @@ export async function deleteWorkspace(_state: FormAnswer, formData: FormData): P
   return runWorkspaceAction(formData, {
     name: "workspace delete",
     ids: { workspace_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => settingsPage(workspace_id),
     form: workspaceForms.deleteWorkspace,
     input: (fd) => field(fd, "name").trim(),
     call: async ({ supabase, ids }, name): Promise<{ data: { refused: MessageCode | null }; error: PostgrestError | null }> => {
@@ -201,7 +201,7 @@ export async function removeMember(_state: FormAnswer, formData: FormData): Prom
   return runWorkspaceAction(formData, {
     name: "workspace member-remove",
     ids: { workspace_id: isUuid, user_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => peoplePage(workspace_id),
     form: ({ user_id }) => workspaceForms.member(user_id),
     owner: ({ workspace_id }) => workspace_id,
     call: ({ supabase, ids }) =>
@@ -221,7 +221,7 @@ export async function leaveWorkspace(_state: FormAnswer, formData: FormData): Pr
   return runWorkspaceAction(formData, {
     name: "workspace leave",
     ids: { workspace_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => peoplePage(workspace_id),
     form: workspaceForms.leave,
     call: ({ supabase, uid, ids }) =>
       supabase
@@ -245,7 +245,7 @@ export async function inviteClient(_state: FormAnswer, formData: FormData): Prom
   return runWorkspaceAction(formData, {
     name: "workspace invite",
     ids: { workspace_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => peoplePage(workspace_id),
     form: workspaceForms.invite,
     email: inviteEmail,
     input: (fd) => {
@@ -305,7 +305,7 @@ export async function resendInvitation(_state: FormAnswer, formData: FormData): 
   return runWorkspaceAction(formData, {
     name: "workspace invite-resend",
     ids: { workspace_id: isUuid, invitation_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => peoplePage(workspace_id),
     form: ({ invitation_id }) => workspaceForms.resend(invitation_id),
     input: () => {
       const origin = siteOrigin();
@@ -364,7 +364,7 @@ export async function revokeInvitation(_state: FormAnswer, formData: FormData): 
   return runWorkspaceAction(formData, {
     name: "workspace invite-revoke",
     ids: { workspace_id: isUuid, invitation_id: isUuid },
-    page: ({ workspace_id }) => workspacePage(workspace_id),
+    page: ({ workspace_id }) => peoplePage(workspace_id),
     form: ({ invitation_id }) => workspaceForms.invitation(invitation_id),
     owner: ({ workspace_id }) => workspace_id,
     call: ({ supabase, ids }) =>

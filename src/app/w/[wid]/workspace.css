@@ -1,0 +1,97 @@
+/* A workspace's three pages: projects as framed pictures, people and settings in cards (ADR 0073). */
+
+.workspace {
+  max-width: 66rem;
+  margin: 2rem auto;
+}
+
+.workspace form {
+  max-width: 26rem;
+}
+
+.menu {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 2rem;
+}
+
+.menu [aria-current="page"] {
+  color: var(--link);
+  box-shadow: inset 0 -3px 0 var(--link);
+}
+
+.new-project {
+  margin-bottom: 2rem;
+}
+
+.frames {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 2.75rem 2rem;
+  padding: 0;
+  list-style: none;
+}
+
+/* The box keeps the frame's shape, so nothing jumps while a picture loads. */
+.frame {
+  position: relative;
+  aspect-ratio: 8 / 5.225;
+  background: url("../../scene/frame.webp") 0 0 / 100% 100%;
+  filter: drop-shadow(0 1.375rem 1.25rem rgb(0 0 0 / 85%));
+}
+
+.mat {
+  position: absolute;
+  inset: 5.742% 3.75%;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--page);
+  color: var(--text-second);
+  text-align: center;
+}
+
+.mat img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.mat figure {
+  margin: 0;
+  padding: 0.75rem;
+  font: 1.5rem/1.15 var(--display);
+  color: var(--text);
+}
+
+.frames h3 {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 2rem;
+}
+
+.state {
+  margin: 0 0 0.75rem;
+  color: var(--text-second);
+}
+
+.cards {
+  padding: 0;
+  list-style: none;
+}
+
+.cards > li,
+.card {
+  box-sizing: border-box;
+  max-width: 40rem;
+  margin: 0 0 1rem;
+  padding: 1.375rem;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+}
+
+.cards form {
+  margin-top: 0.75rem;
+}
