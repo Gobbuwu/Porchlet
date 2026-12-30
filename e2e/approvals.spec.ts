@@ -1,4 +1,5 @@
 import { download, fileItem, openProject, upload } from "@e2e/support/files";
+import { answerFile } from "@e2e/support/review";
 import { signUpAndConfirm } from "@e2e/support/users";
 import { expect, test } from "@e2e/support/test";
 import { createProject, createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "@e2e/support/workspaces";
@@ -32,13 +33,11 @@ test("owner delivers, client downloads, approves, changes the decision and uploa
 
   await openProject(page, wid, "Launch");
   expect((await download(page, "design.pdf")).bytes.equals(brief)).toBe(true);
-  const item = fileItem(page, "design.pdf");
-  await item.getByLabel("Comment (optional)").fill("Bigger logo");
-  await item.getByRole("button", { name: "Request changes" }).click();
+  await answerFile(page, "design.pdf", "Request changes", "Bigger logo");
   await expect(page.getByRole("status")).toHaveText("Decision saved.");
   await expect(fileItem(page, "design.pdf")).toContainText("Your decision: Changes requested");
 
-  await fileItem(page, "design.pdf").getByRole("button", { name: "Approve" }).click();
+  await answerFile(page, "design.pdf", "Approve");
   await expect(page.getByRole("status")).toHaveText("Decision saved.");
   await expect(fileItem(page, "design.pdf")).toContainText("Your decision: Approved");
 
@@ -72,10 +71,9 @@ test("a comment with a bidi control is refused and the earlier decision stands",
   await expect(ownerPage.getByRole("status")).toHaveText("File uploaded.");
 
   await openProject(page, wid, "Launch");
-  await fileItem(page, "design.pdf").getByRole("button", { name: "Approve" }).click();
+  await answerFile(page, "design.pdf", "Approve");
   await expect(fileItem(page, "design.pdf")).toContainText("Your decision: Approved");
-  await fileItem(page, "design.pdf").getByLabel("Comment (optional)").fill("ok \u202edcba");
-  await fileItem(page, "design.pdf").getByRole("button", { name: "Request changes" }).click();
+  await answerFile(page, "design.pdf", "Request changes", "ok \u202edcba");
   await expect(page.getByRole("alert")).toBeVisible();
   await page.reload();
   await expect(fileItem(page, "design.pdf")).toContainText("Your decision: Approved");
