@@ -159,7 +159,7 @@ Source: M2.md section 4. T17 is merged into M4-T1 and T10 into M0-T2, T14 into M
 | M2-T11 | M3-T4 |
 | M4-T1 | M2-T17, M3-T16 |
 
-Ten rows were merged into five kept rows, so 91 rows read give 81. The tables above hold M0 8, M1 26 (P 11, A 15), M2 14, M3 11, M4 12 and M5 10.
+Ten rows were merged into five kept rows, so 101 rows read give 91. The tables above hold M0 8, M1 26 (P 11, A 15), M2 14, M3 11, M4 12, M5 10 and M7 10.
 
 ## M3 rows of the first model with no successor
 
