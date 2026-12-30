@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { AuthForm } from "@/components/auth-form";
+import { Door } from "@/components/door";
 import { PasswordField } from "@/components/fields";
 import { safeNext } from "@/lib/auth/redirect";
 import { PageAnswer } from "@/components/page-answer";
@@ -14,19 +15,24 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
   const next = safeNext(params.next);
   const answers = pageAnswers(params, [ONLY_FORM]);
   return (
-    <main className="narrow">
+    <Door>
       <h1>Log in</h1>
       <PageAnswer answer={answers.top} />
-      <AuthForm action={logIn} initialState={answers.form(ONLY_FORM)} submitLabel="Log in" primary withEmail>
+      <AuthForm
+        action={logIn}
+        initialState={answers.form(ONLY_FORM)}
+        submitLabel="Log in"
+        primary
+        withEmail
+        beside={
+          <Link className="button" href="/signup">
+            Create an account
+          </Link>
+        }
+      >
         <input type="hidden" name="next" value={next} />
-        <PasswordField label="Password" autoComplete="current-password" />
+        <PasswordField label="Password" autoComplete="current-password" aside={<Link href="/forgot">Forgot your password?</Link>} />
       </AuthForm>
-      <p>
-        <Link href="/forgot">Forgot your password?</Link>
-      </p>
-      <p>
-        New here? <Link href="/signup">Create an account</Link>
-      </p>
-    </main>
+    </Door>
   );
 }

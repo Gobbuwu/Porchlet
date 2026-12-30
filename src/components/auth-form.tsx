@@ -21,6 +21,8 @@ type Props = {
   withEmail?: boolean;
   /** The page's one main action (ADR 0073): fills the button, or the first of `choices`. */
   primary?: boolean;
+  /** A second choice on the submit button's line, such as a link to the other way in. */
+  beside?: ReactNode;
   children?: ReactNode;
 };
 
@@ -50,6 +52,7 @@ function ActionForm({
   confirm,
   withEmail = false,
   primary = false,
+  beside,
   children,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, initialState);
@@ -86,6 +89,11 @@ function ActionForm({
           {typeof confirm === "string" ? <p>{confirm}</p> : <div className="stack">{confirm}</div>}
           {submit}
         </details>
+      ) : beside ? (
+        <div className="actions">
+          {submit}
+          {beside}
+        </div>
       ) : (
         submit
       )}
