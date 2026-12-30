@@ -144,6 +144,10 @@ jobs:
       - name: Release documents (SECURITY.md, CHANGELOG, setup guide, settings, legal; ADR 0060)
         if: ${{ !cancelled() }}
         run: scripts/release/check-docs.sh .
+      # Also lints sample files with the project's ESLint config (the no-style-attribute rule).
+      - name: Page weight check self-test (spec #299 D18)
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/ci/page-weight/test.py
       - name: Locked script tests fail (ADR 0049)
         if: ${{ !cancelled() }}
         run: scripts/ci/locked-must-fail.sh scripts
@@ -305,6 +309,14 @@ jobs:
         # The <browser>-cap project runs after <browser> (a Playwright project dependency): it uses
         # up the admin's hourly invitation cap, which the other tests need (ADR 0024).
         run: scripts/ci/in-playwright-image.sh npx playwright test --project=${{ matrix.browser }} --project=${{ matrix.browser }}-cap
+      # What each page loads first, from the build above (spec #299 D18). Chromium only: the bytes
+      # don't depend on the engine. A fresh admin, since each run enrols its TOTP factor once.
+      - name: Page weight limits
+        if: ${{ !cancelled() && matrix.browser == 'chromium' }}
+        run: |
+          scripts/e2e/make-admin.sh
+          scripts/ci/in-playwright-image.sh npx playwright test --config scripts/ci/page-weight/playwright.config.ts
+          python3 -I scripts/ci/page-weight/check.py --app src/app --measure page-weight-out | tee -a "$GITHUB_STEP_SUMMARY"
       # ADR 0049: every locked spec must fail until its code lands. A fresh admin first, since the
       # run above used up the admin's hourly invitations.
       - name: Locked Playwright tests fail (ADR 0049)

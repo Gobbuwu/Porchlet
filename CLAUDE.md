@@ -35,6 +35,8 @@ scripts/e2e/write-env.sh         # rewrites .env.local (URL, keys incl. local se
 scripts/e2e/make-admin.sh        # fresh instance admin (.env.e2e-admin); re-run before each E2E run
 scripts/ci/session-limit-check.sh  # session limits against the real Auth server
 npm run build && npx playwright test --project=chromium --project=chromium-cap  # -cap: invite cap, runs last
+scripts/e2e/make-admin.sh && npx playwright test --config scripts/ci/page-weight/playwright.config.ts \
+  && python3 -I scripts/ci/page-weight/check.py --app src/app --measure page-weight-out   # page weight (D18)
 scripts/ci/check-secret-key-use.sh   # secret key only in src/lib/supabase/admin.ts (ADR 0005)
 ```
 
