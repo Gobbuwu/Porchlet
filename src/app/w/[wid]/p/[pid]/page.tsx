@@ -5,15 +5,16 @@ import { AuthForm } from "@/components/auth-form";
 import { FileField } from "@/components/file-field";
 import { LogOut } from "@/components/log-out";
 import { PageAnswer } from "@/components/page-answer";
-import { type FileState, fileStatus, IMAGE_TYPES } from "@/lib/files";
-import { formatTime } from "@/lib/format-time";
+import { fileStatus, IMAGE_TYPES } from "@/lib/files";
 import { type FormAnswer, pageAnswers } from "@/lib/form-answer";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { pageTitle, projectRow, workspaceRow } from "@/lib/workspace-rows";
-import { fileDownload, isUuid, projectPage, workspacePage } from "@/lib/workspaces";
-import { addPreview, deleteFile, removePreview, setApproval, uploadFile } from "../../../actions";
+import { isUuid, projectPage, workspacePage } from "@/lib/workspaces";
+import { addPreview, removePreview } from "../../../actions";
 import { projectForms as forms } from "./forms";
+import { type Decision, Decisions, DeleteForm, type FileRow, Meta, Picture, UploadForm } from "./parts";
+import { Review } from "./review";
 
 export async function generateMetadata({ params }: PageProps<"/w/[wid]/p/[pid]">): Promise<Metadata> {
   const { wid, pid } = await params;
@@ -22,38 +23,14 @@ export async function generateMetadata({ params }: PageProps<"/w/[wid]/p/[pid]">
   return { title: pageTitle(project.data?.name, workspace.data?.name) };
 }
 
-type FileRow = {
-  id: string;
-  name: string;
-  kind: "deliverable" | "upload" | "preview" | "small";
-  content_type: string;
-  preview_of: string | null;
-  size_bytes: number;
-  state: FileState;
-  created_at: string;
-  // Null once the uploader deleted their account (ADR 0052).
-  uploaded_by: string | null;
-};
-
-type Decision = {
-  file_id: string;
-  // Null once the client deleted their account (ADR 0052).
-  client_id: string | null;
-  decision: "approved" | "changes_requested";
-  comment: string | null;
-};
-
-const DECISION_LABEL = { approved: "Approved", changes_requested: "Changes requested" } as const;
-
 // One project: its files, and the upload form while it is active (issue #60, ADR 0036). Everything
 // comes through RLS as the signed-in member (ADR 0004): a project of a workspace they aren't in
 // looks the same as one that doesn't exist, a 404 (threat model T1). Owners' files are
 // deliverables, clients' are uploads; every member of the workspace sees and downloads both. The
 // owner, and the uploader for their own files, get a Delete button (issue #62), archived projects
-// too; start_delete decides again, so the button is only a hint. On a stored deliverable of an
-// active project a client gets the approve / request changes form (issue #63); every member sees
-// each client's current decision, by email for an owner (the only one who gets emails, decision
-// D3) and by display name for a client. set_approval decides again.
+// too; start_delete decides again, so the button is only a hint. A client gets the review page
+// (review.tsx, spec #299). Every member sees each client's current decision, by email for an owner
+// (the only one who gets emails, decision D3) and by display name for a client.
 export default async function ProjectPage({ params, searchParams }: PageProps<"/w/[wid]/p/[pid]">) {
   const { wid, pid } = await params;
   if (!isUuid(wid) || !isUuid(pid)) notFound();
@@ -82,15 +59,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const owner = membership.data.role === "owner";
   // A null uploader (a former member) is nobody's own file: only the owner can delete it.
   const deletable = list.filter((f) => owner || (f.uploaded_by !== null && f.uploaded_by === uid));
-  const decidable = active && !owner ? list.filter((f) => f.kind === "deliverable" && f.state === "stored") : [];
   const { byFile, names } = await loadDecisions(supabase, wid, owner, list);
-  // A message for a file that is gone (just deleted) shows at the top (ADR 0025).
-  const answers = pageAnswers(query, [
-    ...(active ? [forms.upload] : []),
-    ...deletable.map((f) => forms.file(f.id)),
-    ...(owner ? list.filter((f) => hasPreviewForm(f, previews.get(f.id), active)).map((f) => forms.preview(f.id)) : []),
-    ...decidable.map((f) => forms.approval(f.id)),
-  ]);
   // A null uploader is already shown as a former member. Names follow the decisions' rule: emails for
   // an owner, display names for a client, and the role when there is no name.
   const uploader = (f: FileRow) =>
@@ -98,7 +67,31 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
       ? "you"
       : (f.uploaded_by !== null && names.get(f.uploaded_by)) || (f.kind === "deliverable" ? "an owner" : "a client");
   const canDelete = new Set(deletable.map((f) => f.id));
-  const canDecide = new Set(decidable.map((f) => f.id));
+  if (!owner) {
+    return (
+      <Review
+        wid={wid}
+        pid={pid}
+        uid={uid}
+        workspaceName={workspace.data.name}
+        projectName={project.data.name}
+        active={active}
+        files={list}
+        previews={previews}
+        byFile={byFile}
+        names={names}
+        uploader={uploader}
+        canDelete={canDelete}
+        query={query}
+      />
+    );
+  }
+  // A message for a file that is gone (just deleted) shows at the top (ADR 0025).
+  const answers = pageAnswers(query, [
+    ...(active ? [forms.upload] : []),
+    ...deletable.map((f) => forms.file(f.id)),
+    ...list.filter((f) => hasPreviewForm(f, previews.get(f.id), active)).map((f) => forms.preview(f.id)),
+  ]);
 
   return (
     <main className="narrow">
@@ -115,18 +108,9 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
         <ul aria-label="Files" className="items">
           {list.map((f) => (
             <li key={f.id} aria-label={f.name}>
-              <strong>{f.name}</strong> · {formatSize(f.size_bytes)} ·{" "}
-              {f.kind === "deliverable" ? "deliverable" : f.uploaded_by === null ? "from a former member" : "from a client"} · uploaded{" "}
-              <time dateTime={f.created_at}>{formatTime(f.created_at)}</time> {f.uploaded_by === null ? null : <>by {uploader(f)} </>}
-              {f.status === null ? (
-                <>
-                  · <a href={fileDownload(f.id)}>Download</a>
-                </>
-              ) : (
-                <>· {f.status}</>
-              )}
+              <strong>{f.name}</strong> · <Meta file={f} uploader={uploader(f)} />
               {f.kind === "deliverable" ? <Picture file={f} preview={previews.get(f.id)} /> : null}
-              {owner && hasPreviewForm(f, previews.get(f.id), active) ? (
+              {hasPreviewForm(f, previews.get(f.id), active) ? (
                 <PreviewForm
                   wid={wid}
                   pid={pid}
@@ -135,113 +119,17 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
                   answer={answers.form(forms.preview(f.id))}
                 />
               ) : null}
-              {f.kind === "deliverable" ? (
-                <Decisions
-                  rows={byFile.get(f.id) ?? []}
-                  uid={uid}
-                  names={names}
-                />
-              ) : null}
-              {canDecide.has(f.id) ? (
-                <AuthForm
-                  action={setApproval}
-                  initialState={answers.form(forms.approval(f.id))}
-                  submitLabel="Approve"
-                  primary
-                  choices={[
-                    { label: "Approve", name: "decision", value: "approved" },
-                    { label: "Request changes", name: "decision", value: "changes_requested" },
-                  ]}
-                >
-                  <input type="hidden" name="workspace_id" value={wid} />
-                  <input type="hidden" name="project_id" value={pid} />
-                  <input type="hidden" name="file_id" value={f.id} />
-                  <label>
-                    Comment (optional)
-                    <textarea name="comment" rows={2} />
-                  </label>
-                </AuthForm>
-              ) : null}
-              {canDelete.has(f.id) ? (
-                <AuthForm
-                  action={deleteFile}
-                  initialState={answers.form(forms.file(f.id))}
-                  submitLabel="Delete"
-                  confirm={`Delete ${f.name}${f.kind === "deliverable" ? " and the decisions on it" : ""}? This can't be undone.`}
-                >
-                  <input type="hidden" name="workspace_id" value={wid} />
-                  <input type="hidden" name="project_id" value={pid} />
-                  <input type="hidden" name="file_id" value={f.id} />
-                </AuthForm>
-              ) : null}
+              {f.kind === "deliverable" ? <Decisions rows={byFile.get(f.id) ?? []} uid={uid} names={names} /> : null}
+              {canDelete.has(f.id) ? <DeleteForm wid={wid} pid={pid} file={f} answer={answers.form(forms.file(f.id))} /> : null}
             </li>
           ))}
         </ul>
-        {active ? (
-          <>
-            <h3>Add a file</h3>
-            <p>
-              Files up to 4 MB: PDF, Office or OpenDocument, text, CSV, PNG, JPEG, WebP, GIF, MP3, MP4 or ZIP.
-              A workspace holds up to 200 MB, and each person can upload 30 files an hour. Everyone in this
-              workspace can download them.
-            </p>
-            <AuthForm action={uploadFile} initialState={answers.form(forms.upload)} submitLabel="Upload file" primary={owner}>
-              <input type="hidden" name="workspace_id" value={wid} />
-              <input type="hidden" name="project_id" value={pid} />
-              <FileField withSmallCopy={owner} />
-            </AuthForm>
-          </>
-        ) : null}
+        {active ? <UploadForm wid={wid} pid={pid} owner answer={answers.form(forms.upload)} /> : null}
       </section>
       <LogOut />
     </main>
   );
 }
-
-// The file itself when it is an image, else its preview picture, else its cover (ADR 0074). Every
-// address is the download route's, which decides again who may read it.
-function Picture({ file, preview }: { file: FileRow; preview: FileRow | undefined }) {
-  const shown = IMAGE_TYPES.includes(file.content_type) ? file : preview;
-  if (shown?.state === "stored") {
-    return (
-      <div className="picture">
-        {/* next/image would fetch through the optimizer, without the member's session. */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={fileDownload(shown.id)} alt={`Picture of ${file.name}`} loading="lazy" />
-      </div>
-    );
-  }
-  return (
-    <figure className="picture cover" aria-label={`Cover of ${file.name}`}>
-      <span className="cover-name">{file.name}</span>
-      <span>
-        {TYPE_NAMES[file.content_type] ?? "File"} · {formatSize(file.size_bytes)}
-      </span>
-    </figure>
-  );
-}
-
-const TYPE_NAMES: Record<string, string> = {
-  "application/pdf": "PDF",
-  "text/plain": "Text",
-  "text/csv": "CSV",
-  "application/msword": "Word",
-  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word",
-  "application/vnd.ms-excel": "Excel",
-  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel",
-  "application/vnd.ms-powerpoint": "PowerPoint",
-  "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint",
-  "application/vnd.oasis.opendocument.text": "OpenDocument text",
-  "application/vnd.oasis.opendocument.spreadsheet": "OpenDocument spreadsheet",
-  "application/vnd.oasis.opendocument.presentation": "OpenDocument presentation",
-  "application/zip": "ZIP",
-  "audio/mpeg": "MP3",
-  "video/mp4": "MP4",
-  "image/png": "Image",
-  "image/jpeg": "Image",
-  "image/webp": "Image",
-  "image/gif": "Image",
-};
 
 // A deliverable that can't show itself has one while there is a picture to remove, or room to add one.
 function hasPreviewForm(file: FileRow, preview: FileRow | undefined, active: boolean): boolean {
@@ -260,7 +148,7 @@ function PreviewForm({
   wid: string;
   pid: string;
   file: FileRow;
-  preview: (FileRow & { status: string | null }) | undefined;
+  preview: FileRow | undefined;
   answer: FormAnswer;
 }) {
   const hidden = (fileId: string) => (
@@ -284,27 +172,6 @@ function PreviewForm({
       {hidden(file.id)}
       <FileField label="Preview picture" accept={IMAGE_TYPES.join(",")} withSmallCopy />
     </AuthForm>
-  );
-}
-
-// The viewer's own decision, and every client's current decision with the comment, as a list.
-function Decisions({ rows, uid, names }: { rows: Decision[]; uid: string; names: Map<string, string> }) {
-  const mine = rows.find((d) => d.client_id !== null && d.client_id === uid);
-  return (
-    <>
-      {mine ? <p>Your decision: {DECISION_LABEL[mine.decision]}</p> : null}
-      {rows.length > 0 ? (
-        <ul aria-label="Decisions">
-          {rows.map((d, i) => (
-            // Decisions of former members have no client id, so the key can't be it alone.
-            <li key={d.client_id ?? `former-${i}`}>
-              {d.client_id === null ? "a former member" : names.get(d.client_id) || "A client"}: {DECISION_LABEL[d.decision]}
-              {d.comment ? <> “{d.comment}”</> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-    </>
   );
 }
 
@@ -354,7 +221,7 @@ async function loadFiles(
   supabase: Awaited<ReturnType<typeof createClient>>,
   workspaceId: string,
   projectId: string,
-): Promise<(FileRow & { status: string | null })[]> {
+): Promise<FileRow[]> {
   const { data, error } = await supabase
     .from("files")
     .select("id, name, kind, content_type, preview_of, size_bytes, state, created_at, uploaded_by")
@@ -364,11 +231,6 @@ async function loadFiles(
     .order("id");
   if (error) throw new Error(`project page failed: code=${error.code}`);
   const now = Date.now();
-  return (data as FileRow[]).map((f) => ({ ...f, status: fileStatus(f.state, f.created_at, now) }));
+  return (data as Omit<FileRow, "status">[]).map((f) => ({ ...f, status: fileStatus(f.state, f.created_at, now) }));
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}

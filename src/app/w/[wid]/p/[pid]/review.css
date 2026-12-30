@@ -1,0 +1,256 @@
+/* The client's review page (ADR 0073): a lit wall behind one file, then the lists. The wall's
+   pictures hold the lamp and the frame, so the file's place is set in the picture's own units. */
+body:has(> main.review) {
+  padding: 0;
+}
+
+/* Before React takes over, the field and its button would post a request for changes with no
+   comment. Without scripting they are how that request is made. */
+@media (scripting: enabled) {
+  form[data-opens]:not([data-ready]) .opens-field {
+    display: none;
+  }
+  form[data-opens]:not([data-ready]) .opener {
+    visibility: hidden;
+  }
+}
+
+.stage {
+  /* The picture is 1280 by 860, with the frame 771px wide around y 391. */
+  --unit: min(1px, 100vw / 860);
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-height: calc(860 * var(--unit));
+  padding-bottom: 3rem;
+  background: var(--page) url("../../../../scene/porch1.webp") top center / auto calc(860 * var(--unit)) no-repeat;
+}
+
+.stage[data-lamp="off"] {
+  background-image: url("../../../../scene/porch0.webp");
+}
+
+/* The wall runs out into the page below. */
+.stage::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 12rem;
+  z-index: -1;
+  background: linear-gradient(to top, var(--page) 4rem, rgb(7 6 5 / 0%));
+}
+
+.stage > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 2rem 3rem 0;
+}
+
+/* The lamp hangs in the middle; names stay clear of it. */
+.stage > header > * {
+  max-width: calc(50% - min(180px, 100vw * 180 / 860));
+  margin: 0;
+}
+
+.stage h1,
+.stage .mark {
+  font: 1.625rem/1.2 var(--display);
+}
+
+.stage h1 {
+  color: var(--text-second);
+}
+
+.messages {
+  height: 0;
+  padding: 0 3rem;
+}
+
+.messages > * {
+  margin: 0.5rem 0 0;
+}
+
+.lit {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.piece {
+  position: relative;
+  width: calc(771 * var(--unit));
+  aspect-ratio: 760 / 475;
+  /* The header above is about 4rem high; the frame's top edge is at 150 in the picture. */
+  margin: calc(150 * var(--unit) - 4rem) auto 0;
+}
+
+.piece .picture {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  aspect-ratio: auto;
+  margin: 0;
+  overflow: hidden;
+}
+
+/* The lamp's light falling over the file. */
+.piece:has(.picture)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(90% 105% at 50% -8%, rgb(255 214 160 / 20%), rgb(30 14 4 / 0%) 45%, rgb(14 6 2 / 50%) 100%);
+  pointer-events: none;
+}
+
+.caption {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 1.5rem 2rem;
+  padding: 2rem 3rem 0;
+}
+
+/* The wall is still lit where the words are: darken it, so they keep their contrast. */
+.caption::before {
+  content: "";
+  position: absolute;
+  inset: -3rem 0;
+  z-index: -1;
+  background: linear-gradient(to bottom, rgb(7 6 5 / 0%), rgb(7 6 5 / 85%) 5rem, var(--page));
+}
+
+.caption > div {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.caption h2 {
+  margin: 0 0 0.5rem;
+  font-size: clamp(2.5rem, 6.5vw, 4.5rem);
+  line-height: 1;
+}
+
+.caption p {
+  margin: 0;
+}
+
+.answer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.answer textarea {
+  width: min(26rem, 100%);
+}
+
+.answer .actions {
+  justify-content: flex-end;
+}
+
+.answer .actions button {
+  min-height: 3.5rem;
+  min-width: 10rem;
+  flex: 1 1 auto;
+}
+
+.waiting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1.5rem 3rem 0;
+  color: var(--text-second);
+}
+
+.waiting a {
+  padding: 0.625rem 1rem;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  background: var(--raised);
+  text-decoration: none;
+}
+
+.rest {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr));
+  align-items: start;
+  gap: 2.5rem 4.5rem;
+  padding: 3rem;
+}
+
+.rest section {
+  min-width: 0;
+}
+
+.rest ul[aria-label$="files"],
+.rest ul[aria-label="Files you sent"] {
+  list-style: none;
+  padding: 0;
+}
+
+.rest ul[aria-label$="files"] > li,
+.rest ul[aria-label="Files you sent"] > li {
+  margin-bottom: 2rem;
+}
+
+.rest details {
+  margin-top: 0.75rem;
+}
+
+.rest .picture {
+  max-width: 16rem;
+}
+
+.rest .cover-name {
+  font-size: 1.25rem;
+}
+
+@media (max-width: 500px) {
+  .stage {
+    /* The phone picture is 390 by 760, with the frame 342px wide around y 322. */
+    min-height: 760px;
+    background-image: url("../../../../scene/porchp1.webp");
+    background-size: auto 760px;
+  }
+
+  .stage[data-lamp="off"] {
+    background-image: url("../../../../scene/porchp0.webp");
+  }
+
+  .stage > header {
+    padding: 1.25rem 1.25rem 0;
+  }
+
+  .stage > header > * {
+    max-width: 50%;
+  }
+
+  .messages {
+    padding: 0 1.25rem;
+  }
+
+  .piece {
+    width: min(342px, 100vw - 2.5rem);
+    margin-top: calc(214px - 4rem);
+  }
+
+  .caption {
+    padding: 1.5rem 1.25rem 0;
+  }
+
+  .answer {
+    width: 100%;
+  }
+
+  .waiting,
+  .rest {
+    padding-inline: 1.25rem;
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useLayoutEffect, useState, type ReactNode } from "react";
+import { useActionState, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import type { FormAnswer } from "@/lib/form-answer";
 import { AnswerText } from "./answer-text";
 import { EmailField } from "./fields";
@@ -21,8 +21,13 @@ type Props = {
   withEmail?: boolean;
   /** The page's one main action (ADR 0073): fills the button, or the first of `choices`. */
   primary?: boolean;
+  /** A field that opens on the first press of one of `choices`; the next press sends it. Without
+   * JavaScript the field is always there and the first press sends. */
+  opens?: { choice: string; field: ReactNode };
   children?: ReactNode;
 };
+
+const never = () => () => {};
 
 // A form posted to a Server Action. With JavaScript, the result shows without a full page load.
 // Posted without it (or before React hydrated), the action redirects back with a message code and
@@ -50,18 +55,27 @@ function ActionForm({
   confirm,
   withEmail = false,
   primary = false,
+  opens,
   children,
 }: Props) {
   const [state, formAction, pending] = useActionState(action, initialState);
+  const ready = useSyncExternalStore(never, () => true, () => false);
+  const [asked, setAsked] = useState(false);
+  const closed = opens !== undefined && ready && !asked && state.error === undefined;
+  const form = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    if (asked) form.current?.querySelector("textarea")?.focus();
+  }, [asked]);
   const submit = (
     <button type="submit" className={primary ? "primary" : undefined} disabled={pending}>
       {submitLabel}
     </button>
   );
   return (
-    <form action={formAction} className="stack">
+    <form ref={form} action={formAction} className="stack" data-ready={opens && ready ? "" : undefined} data-opens={opens ? "" : undefined}>
       {withEmail ? <EmailField defaultValue={state.email} /> : null}
       {children}
+      {opens && !closed ? <div className="opens-field">{opens.field}</div> : null}
       {state.error ? (
         <p role="alert" className="error">
           <AnswerText text={state.error} />
@@ -74,11 +88,20 @@ function ActionForm({
       ) : null}
       {choices ? (
         <div className="actions">
-          {choices.map((c, i) => (
-            <button key={c.value} className={primary && i === 0 ? "primary" : undefined} type="submit" name={c.name} value={c.value} disabled={pending}>
-              {c.label}
-            </button>
-          ))}
+          {choices.map((c, i) => {
+            const className = primary && i === 0 ? "primary" : c.value === opens?.choice ? "opener" : undefined;
+            // Keyed apart: React would turn the pressed button into a submit button mid-click, and
+            // the same click would then send the form.
+            return closed && c.value === opens?.choice ? (
+              <button key={`open-${c.value}`} className={className} type="button" onClick={() => setAsked(true)}>
+                {c.label}
+              </button>
+            ) : (
+              <button key={c.value} className={className} type="submit" name={c.name} value={c.value} disabled={pending}>
+                {c.label}
+              </button>
+            );
+          })}
         </div>
       ) : confirm ? (
         <details>
