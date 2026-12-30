@@ -118,6 +118,7 @@ select results_eq(
        from pg_proc p join pg_namespace n on n.oid = p.pronamespace
       where n.nspname = 'public' and has_function_privilege('authenticated', p.oid, 'execute')
         and p.proname not in ('start_delete', 'finish_delete', 'set_approval', 'resend_invitation', 'delete_account', 'delete_workspace', 'list_sessions', 'end_other_sessions', 'record_identity_check', 'setup_locked') -- later M3, M4 and M5 RPCs are pinned in their own tests
+        and p.oid::regprocedure::text <> 'add_file(uuid,text,bigint,text,uuid,text)' -- #302's, pinned by 302_previews
       order by 1 $$,
   $$ values ('accept_invitation(text)'), ('add_file(uuid,text,bigint,text)'), ('clear_unconfirmed_signup(uuid)'),
             ('create_invitation(uuid,text)'), ('create_workspace(text)'), ('finish_upload(uuid)'),

@@ -56,7 +56,10 @@ select ok((select relrowsecurity from pg_class where oid = 'storage.buckets'::re
 
 -- 5-12. The table: columns, states, the generated path, foreign keys, the select policy, grants.
 select has_table('public', 'files', 'public.files exists');
-select columns_are('public', 'files',
+-- preview_of is #302's, pinned by 302_previews.
+select set_eq(
+  $$ select attname::text from pg_attribute where attrelid = 'public.files'::regclass and attnum > 0
+        and not attisdropped and attname <> 'preview_of' $$,
   array['id', 'workspace_id', 'project_id', 'kind', 'name', 'content_type', 'size_bytes', 'state',
         'uploaded_by', 'created_at', 'object_path'],
   'public.files has exactly the expected columns');
@@ -68,7 +71,8 @@ select is(
   'object_path is a stored generated column: workspace_id/project_id/id (ADR 0036 decision 3)');
 select results_eq(
   $$ select c.conname::text collate "default", pg_get_constraintdef(c.oid) from pg_constraint c
-      where c.conrelid = 'public.files'::regclass and c.contype = 'f' order by 1 $$,
+      where c.conrelid = 'public.files'::regclass and c.contype = 'f'
+        and c.conname <> 'files_preview_of_fkey' order by 1 $$,
   $$ values
        ('files_project_id_workspace_id_fkey'::text,
         'FOREIGN KEY (project_id, workspace_id) REFERENCES projects(id, workspace_id) ON DELETE RESTRICT'),
