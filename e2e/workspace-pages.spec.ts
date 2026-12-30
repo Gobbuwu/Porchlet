@@ -235,6 +235,9 @@ test("no frame asks for a full picture, and going back asks for no picture again
   const one = await smallOf(page.context(), wid, "one.png");
   const two = await smallOf(page.context(), wid, "two.png");
 
+  // The page left by the last upload loads its full picture lazily: leave it before counting, or
+  // that request is counted as the workspace page's.
+  await page.goto("about:blank");
   let asked: string[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
