@@ -1,10 +1,18 @@
-import type { BrowserContext, Page } from "@playwright/test";
+import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { userClient } from "@e2e/support/clients";
 import { fileItem, objectExists, openProject, upload } from "@e2e/support/files";
+import { enrolledUser, logInToChallenge, submitCode } from "@e2e/support/mfa";
 import { png } from "@e2e/support/png";
 import { expect, test } from "@e2e/support/test";
 import { signUpAndConfirm } from "@e2e/support/users";
-import { createProject, createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "@e2e/support/workspaces";
+import {
+  addMember,
+  createProject,
+  createWorkspace,
+  joinAsClient,
+  logInAsAdmin,
+  uniqueName,
+} from "@e2e/support/workspaces";
 
 // M7 issue #302, spec #299 D6, D7, D8, D21, D23, ADR 0074: images show themselves, an owner adds a
 // preview picture to other files, a file without one shows its cover, and the owner's browser makes
@@ -42,10 +50,21 @@ async function expectDrawn(page: Page, file: string, id: string) {
   await expect.poll(() => img.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
 }
 
-async function workspaceWithProject(page: Page, tag: string) {
-  await logInAsAdmin(page);
-  const wid = await createWorkspace(page, uniqueName(tag));
-  await createProject(page, "Launch");
+// Each test uploads as an owner of its own: the hourly cap is per account, and the E2E admin's 30
+// uploads are shared with every other spec.
+async function workspaceWithProject(browser: Browser, page: Page, tag: string) {
+  const admin = await browser.newContext();
+  const adminPage = await admin.newPage();
+  await logInAsAdmin(adminPage);
+  const wid = await createWorkspace(adminPage, uniqueName(tag));
+  await createProject(adminPage, "Launch");
+  await admin.close();
+
+  const owner = await enrolledUser(browser, "pictures-owner");
+  await logInToChallenge(page, owner);
+  await submitCode(page, owner.factor.next());
+  await expect(page).toHaveURL(/\/w$/);
+  await addMember(page.context(), wid, "owner");
   await openProject(page, wid, "Launch");
   return wid;
 }
@@ -68,7 +87,7 @@ test("an image shows itself and gets one small copy that is stored, small, unlis
 }) => {
   const owner = await browser.newContext();
   const ownerPage = await owner.newPage();
-  const wid = await workspaceWithProject(ownerPage, "Pictures");
+  const wid = await workspaceWithProject(browser, ownerPage, "Pictures");
   await uploadFile(ownerPage, "shot.png", "image/png", png(1200, 900, { noise: true }));
 
   await expect.poll(async () => (await rows(owner, wid)).map((r) => [r.kind, r.state])).toEqual([
@@ -119,7 +138,7 @@ test("an owner adds and removes a preview picture; without one the file shows it
 }) => {
   const owner = await browser.newContext();
   const ownerPage = await owner.newPage();
-  const wid = await workspaceWithProject(ownerPage, "Previews");
+  const wid = await workspaceWithProject(browser, ownerPage, "Previews");
   await uploadFile(ownerPage, "brief.pdf", "application/pdf", Buffer.from("%PDF-1.4\n"));
   await expect(cover(ownerPage, "brief.pdf")).toContainText("brief.pdf");
   await expect(cover(ownerPage, "brief.pdf")).toContainText("PDF");
@@ -157,8 +176,8 @@ test("an owner adds and removes a preview picture; without one the file shows it
   await owner.close();
 });
 
-test("deleting a file, or its workspace, leaves no picture behind", async ({ page, context }) => {
-  const wid = await workspaceWithProject(page, "Delete pictures");
+test("deleting a file, or its workspace, leaves no picture behind", async ({ browser, page, context }) => {
+  const wid = await workspaceWithProject(browser, page, "Delete pictures");
   await uploadFile(page, "shot.png", "image/png", png(400, 300));
   await uploadFile(page, "brief.pdf", "application/pdf", Buffer.from("%PDF-1.4\n"));
   await addPreview(page, "brief.pdf", "front.png", "image/png", png(400, 300));
@@ -181,8 +200,8 @@ test("deleting a file, or its workspace, leaves no picture behind", async ({ pag
   for (const r of all) expect(await objectExists(r.object_path)).toBe(false);
 });
 
-test("a picture that can't be drawn still uploads, without a small copy", async ({ page, context }) => {
-  const wid = await workspaceWithProject(page, "Broken picture");
+test("a picture that can't be drawn still uploads, without a small copy", async ({ browser, page, context }) => {
+  const wid = await workspaceWithProject(browser, page, "Broken picture");
   await uploadFile(page, "broken.png", "image/png", Buffer.from("not a picture"));
   await expect(picture(page, "broken.png")).toHaveCount(1);
   expect((await rows(context, wid)).map((r) => [r.kind, r.state])).toEqual([["deliverable", "stored"]]);
@@ -191,7 +210,7 @@ test("a picture that can't be drawn still uploads, without a small copy", async 
 test("without JavaScript the upload and the preview work, and no small copy is made", async ({ browser }) => {
   const withJs = await browser.newContext();
   const setup = await withJs.newPage();
-  const wid = await workspaceWithProject(setup, "No script");
+  const wid = await workspaceWithProject(browser, setup, "No script");
   const projectPath = new URL(setup.url()).pathname;
   const owner = await browser.newContext({ javaScriptEnabled: false, storageState: await withJs.storageState() });
   const page = await owner.newPage();
