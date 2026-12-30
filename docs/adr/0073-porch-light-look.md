@@ -1,6 +1,6 @@
-# 0073. The Porch light look: dark only, one typeface, a lamp as the only accent
+# 0073. The Porch light look: dark only, two typefaces, a lamp as the only accent
 
-- Status: Accepted (2026-12-30, Gobbu picked "Porch light" from three working wireframes and answered "all yes" to the six questions behind this record; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D1 to D5, D18, D19).
+- Status: Accepted (2026-12-30, Gobbu picked "Porch light" from three working wireframes and answered "all yes" to the six questions behind this record; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D1 to D5, D18, D19). Amended the same day, before any code: decisions 1 and 5 changed, 8 and 9 added, after Gobbu tried a clickable drawing ("looks great. i like it").
 
 ## Context
 
@@ -14,7 +14,7 @@ What limits the look:
 
 ## Decision
 
-1. **The scene.** A lamp on a dark plaster wall lights what is under it. It is two still pictures of one wall, lamp on and lamp off, and the page fades between them. It appears where a client reviews a file, on `/` and on `/login`. Other pages use the colours and type without it.
+1. **The scene.** A lamp on a dark plaster wall lights what is under it. It is two still pictures of one wall, lamp on and lamp off, and the page fades between them. It appears where a client reviews a file, on `/`, on `/login` and on the two-factor step of logging in; on the last three the lamp hangs over a door. Other pages use the colours and type without it.
 2. **Dark only.** `color-scheme: dark`, and no light rules. A light version is a later spec.
 3. **Colours** are named once in `globals.css`. Contrast on the page and raised backgrounds, computed with WCAG's formula:
 
@@ -31,9 +31,11 @@ What limits the look:
 
    Text is at least 16px and 7:1 (WCAG's AAA level), because a dark page is harder to read for some people and there is no light one to switch to.
 4. **One accent.** The lamplight fills the one main action on a page. Workspaces don't pick a colour: the client's work brings it.
-5. **One typeface**, Mona Sans, a variable font under the SIL Open Font License, kept in the repo with its licence. `next/font/google` would also serve it from Porchlet, but fetches it during the build, and a self-hoster's build shouldn't need a font host.
+5. **Two typefaces**, both under the SIL Open Font License and kept in the repo with their licences: Libre Caslon Display for headings and names, Hanken Grotesk (variable) for everything else. Their Latin files are 24 KB and 35 KB. Headings in Mona Sans, the first choice, "look out of place" (Gobbu). `next/font/google` would also serve them from Porchlet, but fetches them during the build, and a self-hoster's build shouldn't need a font host.
 6. **Weight limits per page**, checked in CI: 165 KB of JavaScript and 15 KB of CSS (gzip), 80 KB of fonts, 60 KB of scene pictures. Today's public pages load 147 to 151 KB of JavaScript and 0.5 KB of CSS (measured 2026-12-30, `main` 22acd93, local production build). The wireframe's lamp on and lamp off pictures are 26 KB and 7 KB at desktop size, 29 KB and 8 KB for a phone.
 7. **No `style` attributes in `src`**: a lint rule, because the browser drops them without failing a test.
+8. **Projects are framed pictures.** Each project hangs in a wooden frame that holds its newest file's small copy (ADR 0074), or its cover. A project without files is an empty frame that says so. People and settings sit in bordered cards. The first drawing, a plain list, "looks empty" (Gobbu).
+9. **Every button has a visible edge**: the main one is filled, the others and the page menu have the 1px border above. Links inside text stay links.
 
 ## Options not taken
 
