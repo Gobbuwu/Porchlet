@@ -208,8 +208,9 @@ form:has(input[type="file"]) button:disabled {
     inset -10px 0 18px rgb(0 0 0 / 50%);
 }
 
-/* Fetched with the login page, so the hall is there when the door opens. */
-.door-leaf-box::after {
+/* Fetched as the form is sent, so the hall is there when the door opens, and no visit that never
+   logs in loads it. */
+.door:has(button:disabled, [data-pending]) .door-leaf-box::after {
   content: "";
   position: absolute;
   width: 1px;
