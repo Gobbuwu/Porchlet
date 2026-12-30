@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import { anyButton, pressAndConfirm } from "../support/confirm";
 import { download, fileItem, openProject, upload } from "../support/files";
+import { answerFile } from "../support/review";
 import { HAS_ACCOUNT, memberItems, openInvitations } from "../support/invites";
 import { alertIn, fillLogin, isAuthCookie } from "../support/users";
 import { createProject, createWorkspace, projectItem, uniqueName } from "../support/workspaces";
@@ -316,13 +317,12 @@ test("[M3-US6, M3-US7, M3-US8, M3-US17] the client approves, then asks for chang
   // Only the owner's deliverable can be decided, and only the client's own file deleted.
   await expect(fileItem(client.page, NOTES.name).getByRole("button", { name: "Approve" })).toHaveCount(0);
   await expect(anyButton(fileItem(client.page, BRIEF.name), "Delete")).toHaveCount(0);
-  await fileItem(client.page, BRIEF.name).getByRole("button", { name: "Approve" }).click();
+  await answerFile(client.page, BRIEF.name, "Approve");
   await expectNotice(client.page, "Decision saved.");
   await client.page.goto(projectPath);
   await expect(fileItem(client.page, BRIEF.name)).toContainText("Your decision: Approved");
 
-  await fileItem(client.page, BRIEF.name).getByLabel("Comment (optional)").fill("Bigger title, please");
-  await fileItem(client.page, BRIEF.name).getByRole("button", { name: "Request changes" }).click();
+  await answerFile(client.page, BRIEF.name, "Request changes", "Bigger title, please");
   await expectNotice(client.page, "Decision saved.");
 
   await admin.page.goto(projectPath);
@@ -424,6 +424,7 @@ test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes t
 
 test("[M2-US6, M3-US18] a client leaves; invited again and removed by the owner, loses access at once", async () => {
   await client.page.goto(workspacePath());
+  await openSection(client.page, "People");
   await pressAndConfirm(client.page.getByRole("main"), "Leave workspace");
   await expect(client.page).toHaveURL(/\/w\?notice=left-workspace$/);
   await expectNotFound(client.page, workspacePath());
