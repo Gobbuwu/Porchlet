@@ -105,8 +105,9 @@ select results_eq(
             ('finish_upload(uuid)', true, true, false, true) $$,
   'add_file and finish_upload: security definer, empty search_path, authenticated only');
 select results_eq(
-  $$ select pg_get_constraintdef(c.oid) from pg_constraint c
-      where c.conrelid = 'public.files'::regclass and c.contype = 'c' order by 1 $$,
+  -- #302 adds two kinds for pictures and its own files_picture_* checks, pinned by 302_previews.
+  $$ select regexp_replace(pg_get_constraintdef(c.oid), ', ''(preview|small)''::text', '', 'g') from pg_constraint c
+      where c.conrelid = 'public.files'::regclass and c.contype = 'c' and c.conname not like 'files\_picture%' order by 1 $$,
   $$ values ('CHECK ((content_type ~ ''^[!-~]+$''::text))'::text),
             ('CHECK ((kind = ANY (ARRAY[''deliverable''::text, ''upload''::text])))'),
             ('CHECK ((size_bytes >= 0))'),
