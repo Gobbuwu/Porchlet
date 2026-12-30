@@ -99,25 +99,33 @@ test("AC2: the movements run and the security policy reports nothing", async ({ 
   test.setTimeout(90_000);
   await recordMotion(page);
   const at = await setUp(browser, page, "motion");
-  await page.goto(`/w/${at.wid}`);
-  await projectItem(page, "Launch").getByRole("link", { name: "Launch", exact: true }).click();
-  await expect(fileItem(page, "first.pdf")).toBeVisible();
-  await expect.poll(async () => (await recorded(page)).animations.map((a) => a.pseudo).join()).toContain(`(project-name-${at.pid})`);
-  await page.getByRole("link", { name: at.name, exact: true }).click();
-  await openSection(page, "People");
-  await expect.poll(async () => (await recorded(page)).animations.map((a) => a.pseudo).join()).toContain("(tab-light)");
-  await openSection(page, "Projects");
-  await createProject(page, "Second");
-  await expect.poll(async () => (await recorded(page)).animations.map((a) => a.name)).toContain("glow");
-  const second = projectItem(page, "Second");
-  await second.locator("summary", { hasText: "Edit project" }).click();
-  await second.getByRole("button", { name: "Archive" }).click();
-  await expect.poll(async () => (await recorded(page)).animations.map((a) => a.name)).toContain("fade-out");
-  for (const a of (await recorded(page)).animations) expect(a.duration, `${a.name} ${a.pseudo}`).toBeLessThanOrEqual(1200);
-  for (const a of (await recorded(page)).animations.filter((a) => a.pseudo.includes("view-transition"))) {
-    expect(a.duration, `${a.name} ${a.pseudo}`).toBeLessThanOrEqual(320);
+  // The pages' data is held back a second: the browser photographs the old page on its next frame,
+  // and on a loaded machine a page that answers at once can replace it first, so there is nothing to
+  // move from (seen in CI on #339, reproduced by delaying that photograph).
+  const app = await slowApp({ "/rest/v1/files": 1000, "/rest/v1/invitations": 1000 });
+  try {
+    await page.goto(`${app.url}/w/${at.wid}`);
+    await projectItem(page, "Launch").getByRole("link", { name: "Launch", exact: true }).click();
+    await expect(fileItem(page, "first.pdf")).toBeVisible();
+    await expect.poll(async () => (await recorded(page)).animations.map((a) => a.pseudo).join()).toContain(`(project-name-${at.pid})`);
+    await page.getByRole("link", { name: at.name, exact: true }).click();
+    await openSection(page, "People");
+    await expect.poll(async () => (await recorded(page)).animations.map((a) => a.pseudo).join()).toContain("(tab-light)");
+    await openSection(page, "Projects");
+    await createProject(page, "Second");
+    await expect.poll(async () => (await recorded(page)).animations.map((a) => a.name)).toContain("glow");
+    const second = projectItem(page, "Second");
+    await second.locator("summary", { hasText: "Edit project" }).click();
+    await second.getByRole("button", { name: "Archive" }).click();
+    await expect.poll(async () => (await recorded(page)).animations.map((a) => a.name)).toContain("fade-out");
+    for (const a of (await recorded(page)).animations) expect(a.duration, `${a.name} ${a.pseudo}`).toBeLessThanOrEqual(1200);
+    for (const a of (await recorded(page)).animations.filter((a) => a.pseudo.includes("view-transition"))) {
+      expect(a.duration, `${a.name} ${a.pseudo}`).toBeLessThanOrEqual(320);
+    }
+    expect((await recorded(page)).violations).toEqual([]);
+  } finally {
+    await app.stop();
   }
-  expect((await recorded(page)).violations).toEqual([]);
 });
 
 test("AC3: with reduced motion nothing animates and no door opens", async ({ browser, page }) => {
