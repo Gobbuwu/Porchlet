@@ -50,11 +50,12 @@ export default defineConfig({
     // e2e/instant.spec.ts times the app's own speed (100 ms from a click to the next heading), which
     // another worker on the same runner can push past: WebKit in CI took 125 ms beside one. So it
     // runs alone, after the main project; what follows depends on it, never running beside it.
-    { ...project, testIgnore: [/(invite-cap|store-failure|setup-locked-log|setup-wizard|setup-usability|instant)\.spec\.ts/, "**/locked/**"] },
+    // e2e/login-wait.spec.ts too (400 ms from "Log in" to the lit button, issue #352).
+    { ...project, testIgnore: [/(invite-cap|store-failure|setup-locked-log|setup-wizard|setup-usability|instant|login-wait)\.spec\.ts/, "**/locked/**"] },
     {
       ...project,
       name: `${project.name}-timing`,
-      testMatch: /instant\.spec\.ts/,
+      testMatch: /(instant|login-wait)\.spec\.ts/,
       testIgnore: "**/locked/**",
       dependencies: [project.name],
     },
