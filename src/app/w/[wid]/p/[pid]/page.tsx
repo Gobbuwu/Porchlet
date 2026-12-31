@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { fileStatus } from "@/lib/files";
+import { readAll, readDisplayNames } from "@/lib/supabase/reads";
 import { createClient } from "@/lib/supabase/server";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import { pageTitle, projectRow, workspaceRow } from "@/lib/workspace-rows";
@@ -35,7 +36,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const uid = auth.claims.sub;
   const query = await searchParams;
 
-  const [workspace, membership, project, rows] = await Promise.all([
+  const [workspace, membership, project, { rows, byFile }] = await Promise.all([
     workspaceRow(wid),
     supabase.from("workspace_members").select("role").eq("workspace_id", wid).eq("user_id", uid).maybeSingle(),
     projectRow(wid, pid),
@@ -52,7 +53,7 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   const owner = membership.data.role === "owner";
   // A null uploader (a former member) is nobody's own file: only the owner can delete it.
   const deletable = list.filter((f) => owner || (f.uploaded_by !== null && f.uploaded_by === uid));
-  const { byFile, names, clients } = await loadDecisions(supabase, wid, owner, list);
+  const { names, clients } = await loadNames(supabase, wid, owner, list, byFile);
   // A null uploader is already shown as a former member. Names follow the decisions' rule: emails for
   // an owner, display names for a client, and the role when there is no name.
   const uploader = (f: FileRow) =>
@@ -77,31 +78,21 @@ export default async function ProjectPage({ params, searchParams }: PageProps<"/
   return owner ? <OwnerView {...shared} clients={clients} /> : <Review {...shared} uid={uid} />;
 }
 
-// The current decisions on these files by file (RLS: members of the workspace), and the names of who
-// made them and who uploaded the files:
-// an owner gets emails (list_workspace_members is owner-only), a client the display names of
-// co-members. A name that can't be read shows as "A client"; the decisions themselves must load.
-async function loadDecisions(
+// The names of who decided on these files and who uploaded them: an owner gets emails
+// (list_workspace_members is owner-only), a client the display names of co-members. A name that
+// can't be read shows as "A client"; the decisions themselves come with the files and must load.
+async function loadNames(
   supabase: Awaited<ReturnType<typeof createClient>>,
   workspaceId: string,
   owner: boolean,
   files: FileRow[],
-): Promise<{ byFile: Map<string, Decision[]>; names: Map<string, string>; clients: string[] | null }> {
-  const byFile = new Map<string, Decision[]>();
-  const names = new Map<string, string>();
+  byFile: Map<string, Decision[]>,
+): Promise<{ names: Map<string, string>; clients: string[] | null }> {
+  let names = new Map<string, string>();
   // The clients of the workspace, oldest member first: who an owner can be waiting for. Null when
   // they couldn't be read, so that the page says so instead of showing nobody as waited for.
   let clients: string[] | null = [];
-  if (files.length === 0) return { byFile, names, clients };
-  const { data, error } = await supabase
-    .from("approvals")
-    .select("file_id, client_id, decision, comment")
-    .in("file_id", files.map((f) => f.id))
-    .order("updated_at")
-    .order("client_id");
-  if (error) throw new Error(`project page failed: code=${error.code}`);
-  const rows = data as Decision[];
-  for (const d of rows) byFile.set(d.file_id, [...(byFile.get(d.file_id) ?? []), d]);
+  if (files.length === 0) return { names, clients };
   if (owner) {
     const members = await supabase.rpc("list_workspace_members", { p_workspace_id: workspaceId });
     if (members.error) {
@@ -113,33 +104,40 @@ async function loadDecisions(
       if (m.role === "client") clients?.push(m.user_id);
     }
   } else {
-    const people = [...rows.map((d) => d.client_id), ...files.map((f) => f.uploaded_by)];
-    const ids = [...new Set(people.filter((id) => id !== null))];
-    const profiles = await supabase.from("profiles").select("id, display_name").in("id", ids);
+    const deciders = files.flatMap((f) => byFile.get(f.id) ?? []).map((d) => d.client_id);
+    const profiles = await readDisplayNames(supabase, [...deciders, ...files.map((f) => f.uploaded_by)]);
     if (profiles.error) console.warn(`member profiles failed: code=${profiles.error.code}`);
-    for (const p of (profiles.data ?? []) as { id: string; display_name: string | null }[]) {
-      names.set(p.id, p.display_name ?? "");
-    }
+    else names = profiles.data;
   }
-  return { byFile, names, clients };
+  return { names, clients };
 }
 
 // The project's files, each with how it shows when it can't be downloaded (fileStatus, which reads
-// the clock, so it runs here rather than in the render).
+// the clock, so it runs here rather than in the render), and the current decisions on them by file
+// (RLS: members of the workspace).
 async function loadFiles(
   supabase: Awaited<ReturnType<typeof createClient>>,
   workspaceId: string,
   projectId: string,
-): Promise<FileRow[]> {
-  const { data, error } = await supabase
-    .from("files")
-    .select("id, name, kind, content_type, preview_of, size_bytes, state, created_at, uploaded_by")
-    .eq("project_id", projectId)
-    .eq("workspace_id", workspaceId)
-    .order("created_at")
-    .order("id");
+): Promise<{ rows: FileRow[]; byFile: Map<string, Decision[]> }> {
+  const { data, error } = await readAll<Omit<FileRow, "status"> & { approvals: Decision[] }>((from, to) =>
+    supabase
+      .from("files")
+      .select(
+        "id, name, kind, content_type, preview_of, size_bytes, state, created_at, uploaded_by, approvals(client_id, decision, comment)",
+      )
+      .eq("project_id", projectId)
+      .eq("workspace_id", workspaceId)
+      .order("created_at")
+      .order("id")
+      .order("updated_at", { referencedTable: "approvals" })
+      .order("client_id", { referencedTable: "approvals" })
+      .range(from, to),
+  );
   if (error) throw new Error(`project page failed: code=${error.code}`);
   const now = Date.now();
-  return (data as Omit<FileRow, "status">[]).map((f) => ({ ...f, status: fileStatus(f.state, f.created_at, now) }));
+  return {
+    rows: data.map((f) => ({ ...f, status: fileStatus(f.state, f.created_at, now) })),
+    byFile: new Map(data.filter((f) => f.approvals.length > 0).map((f) => [f.id, f.approvals])),
+  };
 }
-

@@ -1,3 +1,4 @@
+import { readDisplayNames } from "@/lib/supabase/reads";
 import type { createClient } from "@/lib/supabase/server";
 
 export type Member = { userId: string; role: "owner" | "client"; name: string; email?: string };
@@ -32,12 +33,10 @@ export async function loadMembers(
     console.warn(`member list failed: code=${rows.error.code}`);
     return null;
   }
-  const ids = rows.data.map((m) => m.user_id as string);
-  const profiles = await supabase.from("profiles").select("id, display_name").in("id", ids);
+  const profiles = await readDisplayNames(supabase, rows.data.map((m) => m.user_id as string));
   if (profiles.error) {
     console.warn(`member profiles failed: code=${profiles.error.code}`);
     return null;
   }
-  const names = new Map(profiles.data.map((p) => [p.id as string, (p.display_name as string | null) ?? ""]));
-  return rows.data.map((m) => ({ userId: m.user_id as string, role: m.role as Member["role"], name: names.get(m.user_id) ?? "" }));
+  return rows.data.map((m) => ({ userId: m.user_id as string, role: m.role as Member["role"], name: profiles.data.get(m.user_id) ?? "" }));
 }
