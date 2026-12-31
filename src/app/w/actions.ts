@@ -112,6 +112,7 @@ async function deleteFilesOfKinds(supabase: Supabase, workspaceId: string, kinds
       .from("files")
       .select("id")
       .eq("workspace_id", workspaceId)
+      // eslint-disable-next-line no-restricted-syntax -- kinds, a fixed list, not ids
       .in("kind", kinds)
       .limit(20);
     if (error) {
@@ -565,6 +566,7 @@ async function deletePictures(supabase: Supabase, fileId: string) {
   const own = await supabase.from("files").select("id").eq("preview_of", fileId);
   if (own.error) return own;
   if (own.data.length === 0) return null;
+  // eslint-disable-next-line no-restricted-syntax -- one file's pictures: at most two ids
   const theirs = await supabase.from("files").select("id").in("preview_of", own.data.map((f) => f.id));
   if (theirs.error) return theirs;
   for (const { id } of [...theirs.data, ...own.data]) {

@@ -1,5 +1,6 @@
 import type { createClient } from "@/lib/supabase/server";
 import { IMAGE_TYPES } from "@/lib/files";
+import { readAll } from "@/lib/supabase/reads";
 import { redirectIfUnavailable } from "@/lib/supabase/unavailable";
 import type { Member } from "./members";
 
@@ -21,12 +22,9 @@ export type Frame =
   | { shows: "picture"; file: string; src: string; state: string }
   | { shows: "cover"; file: string; state: string };
 
-const PAGE = 1000; // PostgREST's row limit (supabase/config.toml max_rows).
-
 async function loadFiles(supabase: Awaited<ReturnType<typeof createClient>>, workspaceId: string): Promise<File[]> {
-  const files: File[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error, status } = await supabase
+  const { data, error, status } = await readAll<File>((from, to) =>
+    supabase
       .from("files")
       .select("id, project_id, name, kind, content_type, preview_of, approvals(client_id, decision)")
       .eq("workspace_id", workspaceId)
@@ -34,12 +32,11 @@ async function loadFiles(supabase: Awaited<ReturnType<typeof createClient>>, wor
       .in("kind", ["deliverable", "preview", "small"])
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
-      .range(from, from + PAGE - 1);
-    redirectIfUnavailable("workspace page", error, status);
-    if (error) throw new Error(`workspace page failed: code=${error.code}`);
-    files.push(...(data as File[]));
-    if (data.length < PAGE) return files;
-  }
+      .range(from, to),
+  );
+  redirectIfUnavailable("workspace page", error, status);
+  if (error) throw new Error(`workspace page failed: code=${error.code}`);
+  return data;
 }
 
 export async function loadFrames(

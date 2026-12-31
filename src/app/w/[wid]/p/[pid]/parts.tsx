@@ -24,7 +24,6 @@ export type FileRow = {
 };
 
 export type Decision = {
-  file_id: string;
   // Null once the client deleted their account (ADR 0052).
   client_id: string | null;
   decision: "approved" | "changes_requested";
