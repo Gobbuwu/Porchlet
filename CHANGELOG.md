@@ -4,6 +4,31 @@ All notable changes to Porchlet are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+Upgrade: apply migration `20261230000000_previews.sql` before you deploy (`docs/operations.md` "Upgrade").
+
+### Added
+
+- A new look, dark only: a drawn front door and login page, bordered cards and buttons, two typefaces served from your own site (ADR 0073).
+- Images show themselves on the project page, and an owner can add a preview picture to a PDF, ZIP or other file; without one the page shows a cover with the file's name (ADR 0074).
+- Clients review one waiting file at a time, with Approve and Request changes beside it, and links to the others.
+- Owners see for each file what every client answered or who has yet to answer.
+- Pages answer a click at once and move between each other; nothing moves with reduced motion on, and everything works without JavaScript (ADR 0075).
+- A preview picture and description for shared links, which never name a workspace or project.
+
+### Changed
+
+- The workspace page is split into Projects, People and Settings. Projects hang as framed pictures.
+- An owner's upload of an image also stores a small copy of it (at most 100 KB, counted towards the workspace's 200 MB).
+
+### Fixed
+
+- "Authenticator removed." always shows after you remove one.
+
+### Known gaps
+
+- Not tried on a real phone or with a screen reader.
+- The review page sends a picture whole: 4 MB takes about 23 seconds on slow 4G.
+
 ## [0.1.1] - 2026-12-29
 
 A pre-release, with one change to how account changes are checked. Upgrade: `docs/operations.md` "Upgrade".
