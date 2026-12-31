@@ -1,9 +1,10 @@
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import { openProject, upload } from "@e2e/support/files";
+import { enrolledUser, logInToChallenge, submitCode } from "@e2e/support/mfa";
 import { answerFile } from "@e2e/support/review";
 import { expect, test } from "@e2e/support/test";
 import { signUpAndConfirm } from "@e2e/support/users";
-import { createProject, createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "@e2e/support/workspaces";
+import { addMember, createProject, createWorkspace, joinAsClient, logInAsAdmin, uniqueName } from "@e2e/support/workspaces";
 
 // Issue #350, spec #299 D1, D9, D10: what a real phone showed on the client's review page.
 // UI contract:
@@ -21,10 +22,18 @@ let long: { path: string; state: State };
 let short: { path: string; state: State };
 
 async function setUp(browser: Browser, workspace: string, project: string) {
+  const admin = await (await browser.newContext()).newPage();
+  await logInAsAdmin(admin);
+  const wid = await createWorkspace(admin, workspace);
+  await createProject(admin, project);
+  await admin.context().close();
+  // An owner of its own: every spec shares the admin's 30 uploads an hour, and this runs per worker.
+  const user = await enrolledUser(browser, "layout-owner");
   const owner = await (await browser.newContext()).newPage();
-  await logInAsAdmin(owner);
-  const wid = await createWorkspace(owner, workspace);
-  await createProject(owner, project);
+  await logInToChallenge(owner, user);
+  await submitCode(owner, user.factor.next());
+  await expect(owner).toHaveURL(/\/w$/);
+  await addMember(owner.context(), wid, "owner");
   const path = await openProject(owner, wid, project);
   await upload(owner, "first.pdf", "application/pdf", PDF);
   await expect(owner.getByRole("status")).toHaveText("File uploaded.");
