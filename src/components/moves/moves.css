@@ -97,15 +97,20 @@ button:active:not(:disabled),
   }
 }
 
-/* Sending a file: the button breathes like the lamp, then a tick draws itself. */
-form:has(input[type="file"]) button:disabled {
+/* Sending a file, or checking a password or a code: the button breathes like the lamp. It is lit from
+   the first frame, so that it answers the press and still does with reduced motion. After a file, a
+   tick draws itself. */
+form:has(input[type="file"]) button:disabled,
+.door button:disabled,
+.door form:has([data-pending]) button {
   opacity: 1;
+  box-shadow: 0 0 1.25rem rgb(255 196 120 / 75%);
   animation: sending 0.9s ease-in-out infinite alternate;
 }
 
 @keyframes sending {
   to {
-    box-shadow: 0 0 2.75rem rgb(255 196 120 / 55%);
+    box-shadow: 0 0 2.75rem rgb(255 196 120 / 90%);
   }
 }
 

@@ -7,6 +7,7 @@ All notable changes to Porchlet are recorded here. The format follows [Keep a Ch
 ### Fixed
 
 - On a client's review page, long names and messages no longer run into the lamp or push the file out of its frame, the wall fades into the page without an edge, and the answers line up (#350).
+- "Log in" and "Verify" light up as soon as they are pressed, and logging in waits less: the server's checks after a right password run together (#352).
 
 ## [0.2.0] - 2026-12-31
 

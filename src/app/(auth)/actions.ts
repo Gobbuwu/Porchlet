@@ -128,16 +128,22 @@ export async function logIn(_state: FormAnswer, formData: FormData): Promise<For
     if (error.status === 429) await releaseLimits(supabase, taken.hits);
     return answer(page, { error: authErrorCode(error), email });
   }
-  await releaseLimits(supabase, taken.hits);
   securityLog("sign-in", "success", { user: data.user.id, email });
-  // A user with a verified factor goes to the code page first, ahead of any password change: a
-  // redirect from a Server Action renders its target without the proxy, and verifyMfa forwards a
-  // flagged session to /reset after the code. An unknown level counts as "required" (fail closed).
-  const step = await secondFactorStep(supabase, data.session?.access_token);
-  // The new-password check runs again at every login (ADR 0021), only after the password proved
-  // right. It catches passwords set by calling Supabase Auth directly, set before ADR 0019, or
-  // breached since. A flagged session can't use the app until the password is changed.
-  if (await loginNeedsPasswordChange(password)) {
+  // The person is waiting at the door, and these don't depend on each other (#352). All of them wait
+  // for the password to have proved right:
+  // - The attempt's slot is given back (ADR 0022).
+  // - A user with a verified factor goes to the code page first, ahead of any password change: a
+  //   redirect from a Server Action renders its target without the proxy, and verifyMfa forwards a
+  //   flagged session to /reset after the code. An unknown level counts as "required" (fail closed).
+  // - The new-password check runs again at every login (ADR 0021). It catches passwords set by calling
+  //   Supabase Auth directly, set before ADR 0019, or breached since. A flagged session can't use the
+  //   app until the password is changed.
+  const [step, mustChange] = await Promise.all([
+    secondFactorStep(supabase, data.session?.access_token),
+    loginNeedsPasswordChange(password),
+    releaseLimits(supabase, taken.hits),
+  ]);
+  if (mustChange) {
     if (!(await flagSession(supabase, data.session?.access_token))) return answer(page, { error: GENERIC_ERROR, email });
     if (step !== "none") redirect(mfaUrl(next));
     redirectWithAnswer("/reset", { error: "password-change-required" });
