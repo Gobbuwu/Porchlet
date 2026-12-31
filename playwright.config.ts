@@ -47,13 +47,24 @@ export default defineConfig({
     // e2e/setup-wizard.spec.ts (M5 #150) locks the instance and swaps its admin for a while, so it
     // runs alone: on Chromium only (plain forms; the engine doesn't matter), after `chromium` and
     // before `chromium-cap`, which therefore pulls it in with `--project=chromium-cap`.
-    { ...project, testIgnore: [/(invite-cap|store-failure|setup-locked-log|setup-wizard|setup-usability)\.spec\.ts/, "**/locked/**"] },
+    // e2e/instant.spec.ts times the app's own speed (100 ms from a click to the next heading), which
+    // another worker on the same runner can push past: WebKit in CI took 125 ms beside one. So it
+    // runs alone, after the main project; what follows depends on it, never running beside it.
+    { ...project, testIgnore: [/(invite-cap|store-failure|setup-locked-log|setup-wizard|setup-usability|instant)\.spec\.ts/, "**/locked/**"] },
+    {
+      ...project,
+      name: `${project.name}-timing`,
+      testMatch: /instant\.spec\.ts/,
+      testIgnore: "**/locked/**",
+      dependencies: [project.name],
+    },
     {
       ...project,
       name: `${project.name}-cap`,
       testMatch: /(invite-cap|store-failure|setup-locked-log)\.spec\.ts/,
       testIgnore: "**/locked/**",
-      dependencies: project.name === "chromium" ? [project.name, "chromium-setup", "chromium-setup-usability"] : [project.name],
+      dependencies:
+        project.name === "chromium" ? ["chromium-setup", "chromium-setup-usability"] : [`${project.name}-timing`],
     },
   ]).concat([
     {
@@ -64,7 +75,7 @@ export default defineConfig({
       name: "chromium-setup",
       testMatch: /setup-wizard\.spec\.ts/,
       testIgnore: "**/locked/**",
-      dependencies: ["chromium"],
+      dependencies: ["chromium-timing"],
     },
     // M5 #190: also changes instance-wide state (the lock, the rate-limit key's use), so it runs
     // after chromium-setup, never beside it.
