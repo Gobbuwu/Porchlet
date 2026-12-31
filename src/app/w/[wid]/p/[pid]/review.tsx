@@ -105,48 +105,53 @@ export function Review(props: Props) {
   return (
     <main className="review">
       <section aria-label="Review" className="stage" data-lamp={current ? "on" : "off"}>
-        <header>
-          <p className="mark">
-            <Link href={workspacePage(wid)}>{props.workspaceName}</Link>
-          </p>
-          <h1>{props.projectName}</h1>
-        </header>
-        <div className="messages">
-          {active ? null : <p>This project is archived: its files stay available, and no files can be added.</p>}
-          <PageAnswer answer={answers.top} />
+        <div className="above">
+          <header>
+            <p className="mark">
+              <Link href={workspacePage(wid)}>{props.workspaceName}</Link>
+            </p>
+            <h1>{props.projectName}</h1>
+          </header>
+          <div className="messages">
+            {active ? null : <p>This project is archived: its files stay available, and no files can be added.</p>}
+            <PageAnswer answer={answers.top} />
+          </div>
         </div>
-        {current ? (
-          <ul aria-label="Waiting files" className="lit">
-            <li key={current.id} aria-label={current.name}>
-              <div className="piece">
-                <Picture file={current} preview={previews.get(current.id)} />
-              </div>
+        <div className="scene">
+          <div className="wall" aria-hidden="true" />
+          {current ? (
+            <ul aria-label="Waiting files" className="lit">
+              <li key={current.id} aria-label={current.name}>
+                <div className="piece">
+                  <Picture file={current} preview={previews.get(current.id)} />
+                </div>
+                <div className="caption">
+                  <div>
+                    <h2>{current.name}</h2>
+                    <p>
+                      <Meta file={current} uploader={uploader(current)} />
+                    </p>
+                    <Decisions rows={byFile.get(current.id) ?? []} names={names} />
+                  </div>
+                  <div className="answer">
+                    {approval(current, answers.form(forms.approval(current.id)), true)}
+                    {remove(current)}
+                  </div>
+                </div>
+              </li>
+            </ul>
+          ) : (
+            <div className="lit">
+              <div className="piece" />
               <div className="caption">
                 <div>
-                  <h2>{current.name}</h2>
-                  <p>
-                    <Meta file={current} uploader={uploader(current)} />
-                  </p>
-                  <Decisions rows={byFile.get(current.id) ?? []} names={names} />
+                  <h2>Nothing needs you</h2>
+                  {active ? <p>The light comes back on when there is something new.</p> : null}
                 </div>
-                <div className="answer">
-                  {approval(current, answers.form(forms.approval(current.id)), true)}
-                  {remove(current)}
-                </div>
-              </div>
-            </li>
-          </ul>
-        ) : (
-          <div className="lit">
-            <div className="piece" />
-            <div className="caption">
-              <div>
-                <h2>Nothing needs you</h2>
-                {active ? <p>The light comes back on when there is something new.</p> : null}
               </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
       </section>
 
       {others.length > 0 ? (

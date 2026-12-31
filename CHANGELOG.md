@@ -4,6 +4,10 @@ All notable changes to Porchlet are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Fixed
+
+- On a client's review page, long names and messages no longer run into the lamp or push the file out of its frame, the wall fades into the page without an edge, and the answers line up (#350).
+
 ## [0.2.0] - 2026-12-31
 
 A pre-release, with the new front end. Upgrade: apply migration `20261230000000_previews.sql` before you deploy (`docs/operations.md` "Upgrade").

@@ -18,16 +18,54 @@ body:has(> div > main.review) {
 .stage {
   /* The picture is 1280 by 860, with the frame 771px wide around y 391. */
   --unit: min(1px, 100vw / 860);
+  --wall-width: 1280;
+  --wall-height: 860;
+  /* How far down the picture the lit file's block starts: at the frame, since the names stand
+     beside the lamp. */
+  --above: 150;
+  --wall: url("../../../../scene/porch1.webp");
   position: relative;
   isolation: isolate;
+  overflow: clip;
   box-sizing: border-box;
-  min-height: calc(860 * var(--unit));
+  min-height: calc(var(--wall-height) * var(--unit));
   padding-bottom: 3rem;
-  background: var(--page) url("../../../../scene/porch1.webp") top center / auto calc(860 * var(--unit)) no-repeat;
+  /* Names or a message that need more room push the wall down with the file. The picture's top rows,
+     stretched, fill the gap that leaves. */
+  background: var(--page) var(--wall) top center / calc(var(--wall-width) * var(--unit)) calc(20 * var(--wall-height) * var(--unit)) no-repeat;
 }
 
 .stage[data-lamp="off"] {
-  background-image: url("../../../../scene/porch0.webp");
+  --wall: url("../../../../scene/porch0.webp");
+}
+
+.above {
+  min-height: calc(var(--above) * var(--unit));
+}
+
+.scene {
+  display: flow-root;
+  position: relative;
+}
+
+.wall {
+  position: absolute;
+  z-index: -1;
+  top: calc(-1 * var(--above) * var(--unit));
+  left: calc(50% - var(--wall-width) / 2 * var(--unit));
+  width: calc(var(--wall-width) * var(--unit));
+  height: calc(var(--wall-height) * var(--unit));
+  background: var(--wall) top center / 100% 100% no-repeat;
+}
+
+/* A screen wider than the picture: the wall runs out into the page at both sides too. */
+@media (min-width: 1281px) {
+  .wall::after {
+    content: "";
+    position: absolute;
+    inset: -100vh 0 0;
+    background: linear-gradient(to right, var(--page), rgb(7 6 5 / 0%) 18%, rgb(7 6 5 / 0%) 82%, var(--page));
+  }
 }
 
 /* The wall runs out into the page below. */
@@ -40,7 +78,7 @@ body:has(> div > main.review) {
   background: linear-gradient(to top, var(--page) 4rem, rgb(7 6 5 / 0%));
 }
 
-.stage > header {
+.stage header {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
@@ -48,9 +86,9 @@ body:has(> div > main.review) {
   padding: 2rem 3rem 0;
 }
 
-/* The lamp hangs in the middle; names stay clear of it. */
-.stage > header > * {
-  max-width: calc(50% - min(180px, 100vw * 180 / 860));
+/* The lamp hangs in the middle; names and messages stay clear of it. */
+.stage header > * {
+  max-width: calc(50% - 180 * var(--unit));
   margin: 0;
 }
 
@@ -64,8 +102,9 @@ body:has(> div > main.review) {
 }
 
 .messages {
-  height: 0;
-  padding: 0 3rem;
+  max-width: calc(50% - 180 * var(--unit));
+  box-sizing: border-box;
+  padding: 0 0 0.5rem 3rem;
 }
 
 .messages > * {
@@ -82,8 +121,7 @@ body:has(> div > main.review) {
   position: relative;
   width: calc(771 * var(--unit));
   aspect-ratio: 760 / 475;
-  /* The header above is about 4rem high; the frame's top edge is at 150 in the picture. */
-  margin: calc(150 * var(--unit) - 4rem) auto 0;
+  margin: 0 auto;
 }
 
 .piece .picture {
@@ -115,13 +153,14 @@ body:has(> div > main.review) {
   padding: 2rem 3rem 0;
 }
 
-/* The wall is still lit where the words are: darken it, so they keep their contrast. */
+/* The wall is still lit where the words are: darken it, so they keep their contrast, and keep it
+   dark to the stage's end, however short the words are. */
 .caption::before {
   content: "";
   position: absolute;
-  inset: -3rem 0;
+  inset: -3rem 0 -100vh;
   z-index: -1;
-  background: linear-gradient(to bottom, rgb(7 6 5 / 0%), rgb(7 6 5 / 85%) 5rem, var(--page));
+  background: linear-gradient(to bottom, rgb(7 6 5 / 0%), rgb(7 6 5 / 85%) 5rem, var(--page) 16rem);
 }
 
 .caption > div {
@@ -189,6 +228,7 @@ body:has(> div > main.review) {
   min-width: 0;
 }
 
+.review ul[aria-label="Decisions"],
 .rest ul[aria-label$="files"],
 .rest ul[aria-label="Files you sent"] {
   list-style: none;
@@ -214,31 +254,35 @@ body:has(> div > main.review) {
 
 @media (max-width: 500px) {
   .stage {
-    /* The phone picture is 390 by 760, with the frame 342px wide around y 322. */
-    min-height: 760px;
-    background-image: url("../../../../scene/porchp1.webp");
-    background-size: auto 760px;
+    /* The phone picture is 390 by 760, with the frame 342px wide around y 322. Names and messages
+       go above its lamp. */
+    --unit: calc(100vw / 390);
+    --wall-width: 390;
+    --wall-height: 760;
+    --above: 111;
+    --wall: url("../../../../scene/porchp1.webp");
   }
 
   .stage[data-lamp="off"] {
-    background-image: url("../../../../scene/porchp0.webp");
+    --wall: url("../../../../scene/porchp0.webp");
   }
 
-  .stage > header {
+  .stage header {
     padding: 1.25rem 1.25rem 0;
   }
 
-  .stage > header > * {
+  .stage header > * {
     max-width: 50%;
   }
 
   .messages {
-    padding: 0 1.25rem;
+    max-width: none;
+    padding: 0 1.25rem 0.25rem;
   }
 
   .piece {
-    width: min(342px, 100vw - 2.5rem);
-    margin-top: calc(214px - 4rem);
+    width: calc(342 * var(--unit));
+    margin-top: calc(103 * var(--unit));
   }
 
   .caption {
