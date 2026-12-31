@@ -1,6 +1,6 @@
 # 0075. Pages answer a click at once; movement comes from the browser
 
-- Status: Accepted (2026-12-30; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D10, D15, D22). Amended the same day, before any code: decision 3 lists the movements and 6 adds the door, after Gobbu asked for "animations for more things where it makes sense". Amended again at #308, before its code: decision 1 (the frame is drawn by the browser) and the upload movement in decision 3. Extends [ADR 0014](0014-server-side-auth.md): every full page load still renders per request, for its nonce.
+- Status: Accepted (2026-12-30; spec [#299](https://github.com/Gobbuwu/Porchlet/issues/299), D10, D15, D22). Amended the same day, before any code: decision 3 lists the movements and 6 adds the door, after Gobbu asked for "animations for more things where it makes sense". Amended again at #308, before its code: decision 1 (the frame is drawn by the browser) and the upload movement in decision 3. Amended 2026-12-31 (#352): decision 3 adds the lit button while a password or code is checked. Extends [ADR 0014](0014-server-side-auth.md): every full page load still renders per request, for its nonce.
 
 ## Context
 
@@ -25,6 +25,7 @@ Measured on 2026-12-30 on `main` 22acd93 plus three test pages (Next.js 16.5.3, 
    - sending a file: the button glows like the lamp while it sends, then a tick draws itself. No progress figure: a Server Action reports none, and an upload route of its own would be a new way in for one animation;
    - a new project or invitation glows once as it appears; an archived or removed one fades and the rest close the gap;
    - the light under the page menu slides to the chosen page;
+   - checking a password or a code: the button lights up at the press and glows like the lamp until the server answers. It says "checking", never "accepted", so decision 4 holds. With reduced motion it is lit and still;
    - a wrong password or code: the door rattles while the message shows.
 4. **Approve shows before the server replies** (`useOptimistic`): the lamp dims at once. A refusal brings the file back with its message. Deletes, invitations and account security never do this.
 5. **Without JavaScript** every link and form works as today, without the movement.
