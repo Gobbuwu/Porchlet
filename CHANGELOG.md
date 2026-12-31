@@ -4,7 +4,9 @@ All notable changes to Porchlet are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-Upgrade: apply migration `20261230000000_previews.sql` before you deploy (`docs/operations.md` "Upgrade").
+## [0.2.0] - 2026-12-31
+
+A pre-release, with the new front end. Upgrade: apply migration `20261230000000_previews.sql` before you deploy (`docs/operations.md` "Upgrade").
 
 ### Added
 
@@ -23,6 +25,7 @@ Upgrade: apply migration `20261230000000_previews.sql` before you deploy (`docs/
 ### Fixed
 
 - "Authenticator removed." always shows after you remove one.
+- A project page shows every file, however many there are, and a large workspace shows every member's name (#343).
 
 ### Known gaps
 
