@@ -31,6 +31,7 @@ A pre-release, with the new front end. Upgrade: apply migration `20261230000000_
 
 - Not tried on a real phone or with a screen reader.
 - The review page sends a picture whole: 4 MB takes about 23 seconds on slow 4G.
+- SiegeKit has not replayed the new pages as other accounts, nor scanned a hosted deploy of this version (`docs/milestones/M7.md` section 18).
 
 ## [0.1.1] - 2026-12-29
 
