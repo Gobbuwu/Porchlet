@@ -113,6 +113,8 @@ test("without JavaScript an owner adds, removes and replaces a preview on a page
   const plain = await owner.newPage();
   await plain.goto(path);
   await upload(plain, "brief.pdf", "application/pdf", Buffer.from("%PDF-1.4\n"));
+  // On a busy machine the click returns before its POST is sent; the next file would go to the old page.
+  await expect(fileItem(plain, "brief.pdf")).toBeVisible();
   await upload(plain, "shot.png", "image/png", png(1200, 900));
   await expect(fileItem(plain, "shot.png")).toBeVisible();
 
