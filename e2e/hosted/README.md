@@ -41,7 +41,9 @@ The invite link on a preview carries the deployment's `SITE_URL`, which may be a
 | M3 | 16 | 5 | 1 |
 | M4 | 11 | 1 | 3 |
 | M5 | 2 | 8 | 6 |
-| **Total (83)** | **46** | **22** | **15** |
+| Audit | 5 | 1 | 5 |
+| M7 | 10 | 0 | 1 |
+| **Total (105)** | **61** | **23** | **21** |
 
 | ID | Hosted | Spec and note, or the reason |
 |---|---|---|
@@ -128,3 +130,25 @@ The invite link on a preview carries the deployment's `SITE_URL`, which may be a
 | M5-US14 | n/a | race check |
 | M5-US15 | n/a | the record of hosted checks |
 | M5-US16 | n/a | SiegeKit run |
+| AU-US1 | n/a | operator documents |
+| AU-US2 | n/a | CI |
+| AU-US3 | local-only | as M5-US1; a fresh deploy by the setup guide runs it on a host |
+| AU-US4 | covered | `flow.hosted.ts` |
+| AU-US5 | covered | `public.hosted.ts`: the page for an unknown address; `flow.hosted.ts`: titles and "Log out". The page for a failed query needs fault injection |
+| AU-US6 | covered | `flow.hosted.ts`: withdrawing an invitation and deleting a workspace. The other actions' steps are pressed through, not checked |
+| AU-US7 | covered | `flow.hosted.ts`. That the stored bytes are gone needs the secret key |
+| AU-US8 | n/a | operator script |
+| AU-US9 | n/a | the local stack's rights |
+| AU-US10 | n/a | a document |
+| AU-US11 | covered | `flow.hosted.ts` |
+| M7-US1 | covered | `flow.hosted.ts` |
+| M7-US2 | covered | `flow.hosted.ts` |
+| M7-US3 | covered | `flow.hosted.ts` |
+| M7-US4 | covered | `flow.hosted.ts` |
+| M7-US5 | covered | `flow.hosted.ts`: adding. Removing and the small copy are in `e2e/previews.spec.ts` |
+| M7-US6 | covered | `flow.hosted.ts` |
+| M7-US7 | covered | `flow.hosted.ts` |
+| M7-US8 | covered | `public.hosted.ts` |
+| M7-US9 | covered | `flow.hosted.ts`: phone width and, in other steps, JavaScript off. Timing, keyboard and reduced motion are in the local suite |
+| M7-US10 | covered | `flow.hosted.ts` |
+| M7-US11 | n/a | CI |

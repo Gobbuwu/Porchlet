@@ -1,8 +1,9 @@
 import { openEdit, openSection } from "../support/workspace-pages";
 import { randomBytes } from "node:crypto";
-import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { anyButton, pressAndConfirm } from "../support/confirm";
+import { expect, test, type BrowserContext, type Locator, type Page } from "@playwright/test";
+import { anyButton, confirmStep, pressAndConfirm } from "../support/confirm";
 import { download, fileItem, openProject, upload } from "../support/files";
+import { png } from "../support/png";
 import { answerFile } from "../support/review";
 import { HAS_ACCOUNT, memberItems, openInvitations } from "../support/invites";
 import { alertIn, fillLogin, isAuthCookie } from "../support/users";
@@ -46,11 +47,13 @@ const RENAMED = "Launch site";
 const BRIEF = { name: "Résumé-v2-brief.txt", bytes: Buffer.from("the owner's brief\n") };
 const NOTES = { name: "notes.txt", bytes: Buffer.from("notes from the client\n") };
 const LEFT_BEHIND = "left-behind.txt";
+const REVIEW = "Logo review";
 
 let workspaceName: string;
 let workspaceId: string;
 let projectPath: string;
 let briefHref: string;
+let reviewPath: string;
 
 test.beforeAll(async ({ browser }, testInfo) => {
   const all = creds();
@@ -114,6 +117,13 @@ async function uploadIn(who: Person, name: string, bytes: Buffer, type = "text/p
   await expectNotice(who.page, "File uploaded.");
 }
 
+/** The file's picture is there and the browser could draw it. */
+async function expectDrawn(scope: Locator, file: string) {
+  const picture = scope.getByRole("img", { name: `Picture of ${file}` });
+  await picture.scrollIntoViewIfNeeded();
+  await expect.poll(() => picture.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
+}
+
 test("[M1-US2, M4-US4, M4-US5] the owner logs in; without two-factor every owner action is refused", async () => {
   await logIn(admin.page, admin);
   await admin.page.getByLabel("Workspace name").fill(workspaceName);
@@ -122,25 +132,20 @@ test("[M1-US2, M4-US4, M4-US5] the owner logs in; without two-factor every owner
   await expect(alertIn(admin.page).getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
 });
 
-test("[M4-US1, M4-US3, M4-US9] the owner turns two-factor on in /settings, adds a backup and removes it", async () => {
+test("[M4-US1, M4-US3, M4-US9, M7-US10] the owner turns two-factor on in /settings, adds a backup and removes it", async () => {
   await admin.page.goto("/settings");
   await expect(admin.page.getByText(admin.email)).toBeVisible();
   await expect(admin.page.getByRole("link", { name: "Change password" })).toHaveAttribute("href", "/reset");
   factor = await enrol(admin.page, "Hosted check", admin.password, true);
   const backup = await enrol(admin.page, "Backup", admin.password, false);
   await removeAuthenticator(admin.page, "Backup", backup);
-  // Removing the factor the session was verified with drops it to AAL1, and with another factor
-  // left the app then asks for that one's code before /settings shows again. Wait for the answer,
-  // then load /settings afresh, so the proxy decides which of the two this session gets.
-  const removed = admin.page.getByRole("status").filter({ hasText: "Authenticator removed." });
-  const challenge = admin.page.getByRole("button", { name: "Verify" });
-  await expect(removed.or(challenge).first()).toBeVisible();
-  await admin.page.goto("/settings");
-  if (new URL(admin.page.url()).pathname === "/mfa") {
-    await admin.page.getByLabel("Code from your authenticator app").fill(await factor.next());
-    await challenge.click();
-    await expect(admin.page).toHaveURL(/\/settings$/);
-  }
+  // Checking Backup's code moved the session onto it, so removing it leaves the other factor's code owed (#307).
+  await expect(admin.page).toHaveURL((url) => url.pathname === "/mfa");
+  await expectNotice(admin.page, "Authenticator removed.");
+  await admin.page.getByLabel("Code from your authenticator app").fill(await factor.next());
+  await admin.page.getByRole("button", { name: "Verify" }).click();
+  await expect(admin.page).toHaveURL((url) => url.pathname === "/settings");
+  await expectNotice(admin.page, "Authenticator removed.");
   await expect(admin.page.getByRole("list", { name: "Authenticators" }).getByRole("listitem")).toHaveCount(1);
 });
 
@@ -221,7 +226,7 @@ async function logInTo(who: Person, path: string) {
   await expect(who.page).toHaveURL((url) => url.pathname === path);
 }
 
-test("[M2-US4, M2-US5, M2-US7, M4-US8] invite by copied link, send again, withdraw, wrong account, used link", async () => {
+test("[M2-US4, M2-US5, M2-US7, M4-US8, AU-US6] invite by copied link, send again, withdraw, wrong account, used link", async () => {
   await logIn(outsider.page, outsider);
   await expect(outsider.page.getByText("You are not in any workspace yet.")).toBeVisible();
 
@@ -233,7 +238,10 @@ test("[M2-US4, M2-US5, M2-US7, M4-US8] invite by copied link, send again, withdr
   await expectNotice(admin.page, HAS_ACCOUNT);
   const second = await inviteLinkPath(admin.page, first);
   await refusedInvite(outsider, first, /^This invite link is not valid/);
-  await pressAndConfirm(openInvitations(admin.page).filter({ hasText: outsider.email }), "Withdraw invitation");
+  const open = openInvitations(admin.page).filter({ hasText: outsider.email });
+  await expect(anyButton(open, "Withdraw invitation")).toBeHidden();
+  await expect(confirmStep(open, "Withdraw invitation")).toContainText("can't be undone");
+  await pressAndConfirm(open, "Withdraw invitation");
   await expectNotice(admin.page, "Invitation withdrawn.");
   await refusedInvite(outsider, second, /^This invite link is not valid/);
 
@@ -260,12 +268,15 @@ test("[M2-US8] the owner sees members' emails; the client sees names only and no
   }
 });
 
-test("[M3-US1, M3-US2, M3-US3, M3-US4, M3-US5] owner and client upload and download, as attachments", async ({ browserName }) => {
+test("[M3-US1, M3-US2, M3-US3, M3-US4, M3-US5, AU-US4] owner and client upload and download, as attachments", async ({ browserName }) => {
   await uploadIn(admin, BRIEF.name, BRIEF.bytes);
   await uploadIn(client, NOTES.name, NOTES.bytes);
   await expect(fileItem(client.page, NOTES.name)).toContainText("from a client");
   await expect(fileItem(client.page, BRIEF.name)).toContainText("deliverable");
   await expect(fileItem(client.page, BRIEF.name)).toContainText(`${BRIEF.bytes.length} B`);
+  await expect(fileItem(client.page, NOTES.name)).toContainText("by you");
+  await expect(fileItem(client.page, BRIEF.name)).toContainText("by an owner");
+  await expect(fileItem(client.page, BRIEF.name).locator("time")).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
 
   const got = await download(client.page, BRIEF.name);
   // Playwright's WebKit on Windows suggests "_" for each non-ASCII character (measured on the #207
@@ -382,6 +393,138 @@ test("[M3-US9, M3-US10] the client deletes their own file; the owner deletes any
   await expect(fileItem(admin.page, "no-js.txt")).toHaveCount(0);
 });
 
+test("[M7-US5, M7-US6] the owner adds a preview picture, and sees which files wait for the client", async () => {
+  await admin.page.goto(workspacePath());
+  await createProject(admin.page, REVIEW);
+  reviewPath = await openProject(admin.page, workspaceId, REVIEW);
+  for (const [name, type, bytes] of [
+    ["first.pdf", "application/pdf", Buffer.from("%PDF-1.4\n")],
+    ["shot.png", "image/png", png(900, 600)],
+  ] as const) {
+    await admin.page.goto(reviewPath);
+    await upload(admin.page, name, type, bytes);
+    await expectNotice(admin.page, "File uploaded.");
+  }
+  const first = fileItem(admin.page, "first.pdf");
+  await expect(first.getByRole("figure", { name: "Cover of first.pdf" })).toBeVisible();
+  await first.getByLabel("Preview picture").setInputFiles({ name: "front.png", mimeType: "image/png", buffer: png(600, 400) });
+  await first.getByRole("button", { name: "Add preview picture" }).click();
+  await expectDrawn(first, "first.pdf");
+  await expect(first.getByRole("list", { name: "Decisions" }).getByRole("listitem")).toHaveText([`Waiting for ${client.email}`]);
+});
+
+test("[M7-US1, M7-US2, M7-US3, M7-US4] the client reviews one file at a time, changes an answer, and is told when nothing waits", async () => {
+  const page = client.page;
+  const review = page.getByRole("region", { name: "Review" });
+  const lit = review.getByRole("heading", { level: 2 });
+  const others = page.getByRole("navigation", { name: "Also waiting" }).getByRole("link");
+  const answered = (name: string) =>
+    page.getByRole("list", { name: "Answered files" }).getByRole("listitem", { name, exact: true });
+
+  await page.goto(reviewPath);
+  await expect(lit).toHaveText("first.pdf");
+  await expectDrawn(review, "first.pdf");
+  await expect(others).toHaveText(["shot.png"]);
+  await others.click();
+  await expect(lit).toHaveText("shot.png");
+  await expectDrawn(review, "shot.png");
+
+  await page.goto(reviewPath);
+  await review.getByRole("button", { name: "Approve" }).click();
+  await expect(answered("first.pdf")).toContainText("Your decision: Approved");
+  await expect(lit).toHaveText("shot.png");
+  await answerFile(page, "first.pdf", "Request changes", "Bigger logo");
+  await expect(answered("first.pdf")).toContainText("Your decision: Changes requested");
+
+  await page.goto(reviewPath);
+  await review.getByRole("button", { name: "Approve" }).click();
+  await expect(lit).toHaveText("Nothing needs you");
+  await expect(review).toHaveAttribute("data-lamp", "off");
+
+  await admin.page.goto(reviewPath);
+  const said = (name: string) => fileItem(admin.page, name).getByRole("list", { name: "Decisions" }).getByRole("listitem");
+  await expect(said("first.pdf")).toHaveText([`${client.email}: Changes requested “Bigger logo”`]);
+  await expect(said("shot.png")).toHaveText([`${client.email}: Approved`]);
+});
+
+test("[M7-US7, AU-US5] projects, people and settings are pages with titles and Log out; the client gets no settings", async () => {
+  await admin.page.goto(workspacePath());
+  for (const name of ["People", "Settings", "Projects"] as const) await openSection(admin.page, name);
+  await expect(admin.page).toHaveTitle(`${workspaceName} · Porchlet`);
+  await admin.page.goto(reviewPath);
+  await expect(admin.page).toHaveTitle(`${REVIEW} · ${workspaceName} · Porchlet`);
+
+  await client.page.goto(workspacePath());
+  await openSection(client.page, "People");
+  await expect(client.page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expectNotFound(client.page, `${workspacePath()}/settings`);
+  for (const path of ["/w", "/settings", workspacePath(), `${workspacePath()}/people`, reviewPath]) {
+    await client.page.goto(path);
+    await expect(client.page.getByRole("button", { name: "Log out" }), path).toHaveCount(1);
+  }
+});
+
+test("[M7-US9] no page scrolls sideways on a phone", async () => {
+  for (const [who, paths] of [
+    [admin, ["/w", "/settings", workspacePath(), `${workspacePath()}/people`, `${workspacePath()}/settings`, reviewPath]],
+    [client, ["/w", workspacePath(), reviewPath]],
+  ] as const) {
+    const before = who.page.viewportSize()!;
+    await who.page.setViewportSize({ width: 390, height: 844 });
+    for (const path of paths) {
+      await who.page.goto(path);
+      await expect(who.page.getByRole("heading", { level: 1 })).toBeVisible();
+      const over = await who.page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(over, path).toBeLessThanOrEqual(0);
+    }
+    await who.page.setViewportSize(before);
+  }
+});
+
+test("[AU-US7] a member sets a display name, and the owner renames the workspace", async () => {
+  const name = client.page.getByRole("region", { name: "Display name" });
+  await client.page.goto("/settings");
+  await name.getByLabel("Display name").fill("Sam Client");
+  await name.getByRole("button", { name: "Save display name" }).click();
+  await expectNotice(client.page, "Display name saved.");
+
+  await admin.page.goto(workspacePath());
+  await openSection(admin.page, "People");
+  await expect(memberItems(admin.page).filter({ hasText: client.email })).toContainText("(Sam Client)");
+  workspaceName = `${workspaceName} renamed`;
+  await openSection(admin.page, "Settings");
+  const settings = admin.page.getByRole("region", { name: "Workspace settings" });
+  await settings.getByLabel("Workspace name", { exact: true }).fill(workspaceName);
+  await settings.getByRole("button", { name: "Rename workspace" }).click();
+  await expectNotice(admin.page, "Workspace renamed.");
+  await expect(admin.page.getByRole("heading", { level: 1 })).toHaveText(workspaceName);
+});
+
+test("[AU-US11] a member ends their other sessions with their password", async ({ browser }) => {
+  const elsewhere = await browser.newContext();
+  const other = await elsewhere.newPage();
+  await logIn(other, client);
+
+  await client.page.goto("/settings");
+  const section = client.page.getByRole("region", { name: "Where you're signed in" });
+  const sessions = section.getByRole("list", { name: "Sessions" }).getByRole("listitem");
+  const before = await sessions.count();
+  expect(before).toBeGreaterThanOrEqual(2);
+  const end = async (password: string) => {
+    await section.getByLabel("Current password").fill(password);
+    await section.getByRole("button", { name: "End session" }).click();
+  };
+  await end("not-the-password");
+  await expect(alertIn(client.page)).toHaveText("Your current password is wrong.");
+  await expect(sessions).toHaveCount(before);
+  await end(client.password);
+  await expectNotice(client.page, "Ended. Any browser you signed out has to log in again.");
+  await expect(sessions).toHaveCount(1);
+  await other.goto("/w");
+  await expect(other).toHaveURL(/\/login\?next=%2Fw$/);
+  await elsewhere.close();
+});
+
 test("[M1-US9, M1-US12, M4-US10] a client changes their password, then deletes their account; the upload and the decision stay", async () => {
   await logIn(leaver.page, leaver);
   await join(leaver, await invite(leaver.email));
@@ -440,11 +583,18 @@ test("[M2-US6, M3-US18] a client leaves; invited again and removed by the owner,
   expect((await client.page.request.get(briefHref)).status()).toBe(404);
 });
 
-// The workspace itself stays: the app has no way to delete one; hosted-check-cleanup.sql does.
-test("[M4-US3] clean up: delete the last file and turn the owner's two-factor off", async () => {
-  await admin.page.goto(projectPath);
-  await pressAndConfirm(fileItem(admin.page, BRIEF.name), "Delete");
-  await expect(fileItem(admin.page, BRIEF.name)).toHaveCount(0);
+test("[AU-US7, AU-US6, M4-US3] clean up: delete the workspace with its files, and turn the owner's two-factor off", async () => {
+  await admin.page.goto(workspacePath());
+  await openSection(admin.page, "Settings");
+  const settings = admin.page.getByRole("region", { name: "Workspace settings" });
+  await expect(anyButton(settings, "Delete workspace")).toBeHidden();
+  const step = confirmStep(settings, "Delete workspace");
+  await step.locator("summary").click();
+  await step.getByLabel("Type the workspace name to delete it").fill(workspaceName);
+  await anyButton(settings, "Delete workspace").click();
+  await expect(admin.page).toHaveURL(/\/w\?notice=workspace-deleted$/);
+  await expectNotFound(admin.page, projectPath);
+  expect((await admin.page.request.get(briefHref)).status()).toBe(404);
   await removeAuthenticator(admin.page, "Hosted check", factor!);
   await expectNotice(admin.page, "Authenticator removed.");
   factor = undefined;
