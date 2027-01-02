@@ -88,6 +88,26 @@ test("[M1-US6] a signed-out visitor is sent from protected pages to login", asyn
   }
 });
 
+test("[M7-US8] the front door is one sentence with two links, with and without JavaScript", async ({ browser }) => {
+  for (const javaScriptEnabled of [true, false]) {
+    const context = await browser.newContext({ javaScriptEnabled });
+    const page = await context.newPage();
+    await page.goto("/");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading")).toHaveText(["Where clients see your work and say yes."]);
+    await expect(main.getByRole("link")).toHaveText(["Log in", "Create an account"]);
+    await page.goto("/login");
+    await expect(page.getByRole("button", { name: "Log in" })).toBeVisible();
+    await context.close();
+  }
+});
+
+test("[AU-US5] an address that leads nowhere gets Porchlet's own page", async ({ page }) => {
+  const response = await page.goto("/no-such-page");
+  expect(response!.status()).toBe(404);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Page not found");
+});
+
 test("[M5-US11] /api/health answers 200 and only the status", async ({ request }) => {
   const response = await request.get("/api/health");
   expect(response.status()).toBe(200);
