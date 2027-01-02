@@ -42,8 +42,16 @@ export async function recordMotion(page: Page) {
   });
 }
 
+// The recorder looks once a frame, so a page can change just before it does. Two frames later it has
+// looked: without the wait, a door that had just gone was read as still open (#364's CI).
 export const recorded = (page: Page): Promise<Recorded> =>
-  page.evaluate(() => (window as unknown as { porchletRecord: Recorded }).porchletRecord);
+  page.evaluate(
+    () =>
+      new Promise<Recorded>((resolve) => {
+        const answer = () => resolve((window as unknown as { porchletRecord: Recorded }).porchletRecord);
+        requestAnimationFrame(() => requestAnimationFrame(answer));
+      }),
+  );
 
 /** Milliseconds from a click on `link` until a heading of this level with this text can be seen. */
 export async function headingAfterClick(page: Page, link: ReturnType<Page["getByRole"]>, level: number, text: string): Promise<number> {
