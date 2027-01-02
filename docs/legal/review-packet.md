@@ -66,7 +66,7 @@ Numbered so answers can be matched.
 
 - **No lawyer.** The owner dropped the review as a requirement on 2026-12-28 (ADR 0064). The questions above stay open; the licence terms in question 1 still apply (#257).
 - `SECURITY.md`, `docs/setup.md`, the notices file and the licence exceptions file are in other PRs; re-check the list in section 2 when they merge and update the statuses.
-- Data inventory items marked "unverified": Supabase Auth's stored columns and log retention; what the app server's IP means in `auth.sessions`; host log retention; whether quiet instances keep rate-limit rows past a day; whether `private.invitation_sends` and `private.file_uploads` rows of a deleted account are ever cleaned; Have I Been Pwned's own logging.
+- Data inventory items that were open when this packet was written are answered in [M8.md](../milestones/M8.md) (2027-01-02), except cookies that a host adds on its own.
 - Invited-email retention (Q4) is a known property, not a bug fix in progress.
 - Which `@img/*` binary each supported host installs is not measured.
 - The terms of service are out of scope: operators use their own contracts.
