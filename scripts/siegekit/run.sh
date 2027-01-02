@@ -2,10 +2,12 @@
 # The SiegeKit run against a LOCAL copy of Porchlet (docs/siegekit-schedule.md). Linux or WSL, from a
 # Porchlet checkout:
 #   scripts/siegekit/run.sh prepare   no questions: builds SiegeKit, starts the stack and the app, runs
-#       the repository checks and the web checks that change nothing
+#       the repository checks and the web checks that change nothing. Checks whose tool image is missing
+#       are skipped
 #   scripts/siegekit/run.sh confirm   run it YOURSELF in a terminal, after prepare. SiegeKit asks you to
-#       type "write test files", "test accounts", "change test data" and "yes". Nobody else types them.
-# SiegeKit asks before it downloads a tool image. SK_REV picks another SiegeKit revision.
+#       type "write test files", "test accounts", "change test data" and "yes", and whether it may
+#       download its tool images. Nobody else answers
+# SK_REV picks another SiegeKit revision.
 # Output: $OUT (default ~/siegekit-run). Share $OUT/summary-*.txt and the report folders. $OUT/private
 # holds live session cookies, a password, A's recording and a backup of .env.local: never share it.
 # It replaces .env.local (restored at the end), rebuilds the local database in prepare, and makes a
@@ -80,12 +82,13 @@ for _ in $(seq 60); do curl -sf -o /dev/null http://127.0.0.1:3000/api/health &&
 curl -sf -o /dev/null http://127.0.0.1:3000/api/health || { echo "the app did not become healthy; see $OUT/next.log" >&2; exit 1; }
 SITE=http://127.0.0.1:3000
 
+# confirm repeats these: only a person can agree to download the tool images that prepare then lacked.
+# A clean copy, so build output and .env.local are not what gets scanned.
+clean=$(mktemp -d); git clone -q . "$clean/porchlet"
+scan repo "$clean/porchlet"
+rm -rf "$clean"
+SIEGEKIT_SUPABASE_KEY="$local_key" scan web --profile quick --backend-url "$local_url" --source . "$SITE/"
 if [ "$mode" = prepare ]; then
-  # A clean copy, so build output and .env.local are not what gets scanned.
-  clean=$(mktemp -d); git clone -q . "$clean/porchlet"
-  scan repo "$clean/porchlet"
-  rm -rf "$clean"
-  SIEGEKIT_SUPABASE_KEY="$local_key" scan web --profile quick --backend-url "$local_url" --source . "$SITE/"
   say "Prepared. Now run, yourself, in this terminal: scripts/siegekit/run.sh confirm"
   exit 0
 fi

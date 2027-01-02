@@ -15,6 +15,7 @@ export default defineConfig({
   use: {
     ...devices["Desktop Chrome"],
     baseURL: "http://127.0.0.1:3000",
+    actionTimeout: 15_000,
     trace: "off",
     ...(chromiumPath ? { launchOptions: { executablePath: chromiumPath } } : {}),
   },

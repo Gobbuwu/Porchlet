@@ -92,10 +92,10 @@ test("record the HAR as A", async ({ browser, page: bPage, context: bContext }) 
   const one = projectItem(a, "SK project one");
   await openEdit(one);
   await one.getByLabel("New name").fill("SK project one renamed");
-  await submit(a, one, "Rename");
+  await one.getByRole("button", { name: "Rename" }).click();
   await expect(a.getByRole("status")).toHaveText("Project renamed.");
   await openEdit(projectItem(a, "SK project one renamed"));
-  await submit(a, projectItem(a, "SK project one renamed"), "Archive");
+  await projectItem(a, "SK project one renamed").getByRole("button", { name: "Archive" }).click();
   await expect(a.getByRole("status")).toHaveText(/archived/i);
   await submit(a, a.getByRole("list", { name: "Archived projects" }).getByRole("listitem", { name: "SK project one renamed" }), "Restore");
   await expect(a.getByRole("status")).toHaveText(/restored/i);
@@ -167,7 +167,7 @@ test("record the HAR as A", async ({ browser, page: bPage, context: bContext }) 
   await expect(a).toHaveURL(/\/w\?notice=workspace-deleted$/);
   await a.goto("/settings");
   await waitForHydration(a);
-  await a.getByLabel("Display name").fill("SK Owner");
+  await a.getByRole("textbox", { name: "Display name" }).fill("SK Owner");
   await a.getByRole("button", { name: "Save display name" }).click();
   await expect(a.getByRole("status")).toHaveText("Display name saved.");
 
