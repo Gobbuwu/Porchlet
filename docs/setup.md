@@ -133,14 +133,6 @@ Then open `https://<your site>/setup` again: it answers 404, and will for good. 
 - **Upgrading later:** [operations.md](operations.md), "Upgrade".
 
 <!--
-Not run by the author of this guide; the R6 run (#206) follows it literally and records each deviation here.
-Unverified:
-- Supabase dashboard labels and navigation in steps 3 and 7 (Project Settings, API / API Keys, access-token page, scoped token permissions screen), and that the project ref is 20 lowercase letters.
-- Step 4 end to end: `npx supabase login`, `link --project-ref`, `db push --remote` against a hosted project (the flags exist in CLI 3.7.0 per `--help`; a prompt for the database password on link and a y/n on push are assumed from the CLI's behaviour).
-- Netlify UI labels and the order of step 6b (read in Netlify's docs on 2026-12-27, not run by following this guide; the Developer settings name was seen in the dashboard that day).
-- Vercel UI labels (Add New, Project, Environment Variables, Redeploy), that Hobby accepts the import of a fork, and that the default address is `<project-name>.vercel.app`.
-- Brevo: the sender-menu name. Measured on porchlet-test 2026-12-09 (#205): host `smtp-relay.brevo.com`, port 587, login and key from SMTP & API > SMTP keys, sender must be verified, confirmation email delivered.
-- The sign-up and confirmation path through the wizard's SMTP on a hosted project (M5 #157 used Add user instead).
-- The curl check of /api/health on a deployed instance.
-- 2FA enrolment wording ("Set up two-factor sign-in") was read in src/app/settings/page.tsx, not run here.
+Followed from nothing on Vercel on 2026-12-28 (M6.md, #206); its findings are fixed. Steps changed since, and
+step 6b (Netlify), are followed in #361 (M8.md).
 -->
