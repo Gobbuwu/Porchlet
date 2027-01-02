@@ -7,7 +7,7 @@
 #   scripts/siegekit/run.sh confirm   run it YOURSELF in a terminal, after prepare. SiegeKit asks you to
 #       type "write test files", "test accounts", "change test data" and "yes", and whether it may
 #       download its tool images. Nobody else answers
-# SK_REV picks another SiegeKit revision.
+# SK_REV picks another SiegeKit branch, tag or full commit id.
 # Output: $OUT (default ~/siegekit-run). Share $OUT/summary-*.txt and the report folders. $OUT/private
 # holds live session cookies, a password, A's recording and a backup of .env.local: never share it.
 # It replaces .env.local (restored at the end), rebuilds the local database in prepare, and makes a
@@ -37,7 +37,7 @@ say() { echo "$*" | tee -a "$OUT/summary-$mode.txt"; }
 if [ "$mode" = prepare ]; then
   [ -d "$SK_DIR/.git" ] || git clone -q https://github.com/Gobbuwu/SiegeKit.git "$SK_DIR"
   git -C "$SK_DIR" fetch -q origin "$SK_REV"
-  git -C "$SK_DIR" -c advice.detachedHead=false checkout -q "$SK_REV"
+  git -C "$SK_DIR" -c advice.detachedHead=false checkout -q --detach FETCH_HEAD
   go_v=$(grep -m1 -oP 'GO_VERSION:\s*"?\K[0-9.]+' "$SK_DIR/.github/workflows/ci.yml")
   (cd "$SK_DIR" && GOTOOLCHAIN="go$go_v" CGO_ENABLED=0 go build -trimpath -o "$SK" ./cmd/siegekit)
 fi
@@ -45,6 +45,8 @@ say "== SiegeKit run ($mode) $(date -u +%FT%TZ) on $(uname -srm); Porchlet $(git
 
 scan() { # name, then siegekit scan arguments
   local name=$1 code=0; shift
+  rm -rf "${OUT:?}/$name" # an older report must not pass for this run's
+  [ "$mode" = confirm ] || set -- --no-install "$@"
   "$SK" scan --no-save --fail-on info --report-dir "$OUT/$name" "$@" || code=$?
   say "-- $name: exit $code"
   [ -f "$OUT/$name/report.json" ] || { say "no report written"; return; }
