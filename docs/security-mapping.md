@@ -129,7 +129,7 @@ Source: M2.md section 4. T17 is merged into M4-T1 and T10 into M0-T2, T14 into M
 | M5-T6 | Server used as a relay to guess tokens | 2.2.1, 11.1.4 | Rule `setup`, 10 per 10 minutes per IP | `e2e/setup-wizard.spec.ts` (11th post limited) | Pass, with a recorded change: before a key hash exists the limiter cannot count and the wizard goes on and logs (ADR 0056 d7; M5 converge D8) |
 | M5-T7 | Wrong Auth settings (weak passwords, shared mailer, bad site URL) | 2.1.1, 2.5.1 | One PATCH with fixed values; claim refused until read-back matches | `e2e/setup-wizard.spec.ts` (body equals D4); hosted read-back (V5) | Pass (M5 converge D4; V5 measured on `porchlet-throwaway`, #157) |
 | M5-T9 | Orphan script deletes a live file | 8.3.2 | Only paths with no row, older than 24 h; dry run by default | `scripts/ci/orphan-objects/test-orphan-objects.sh` | Pass on the local stack (CI). Pass on a hosted project in R6 (M6.md #206 AC3) |
-| M5-T10 | Outage pages leak internals | 7.4.1 | Fixed 503 page, cause in the server log only | `e2e/unavailable.spec.ts` (closed port) | Pass for network errors and 5xx. A paused project: measured in R6, a network error and so the same page (M6.md #206 AC4) |
+| M5-T10 | Outage pages leak internals | 7.4.1 | Fixed 503 page, cause in the server log only | `e2e/unavailable.spec.ts` (closed port) | Pass for network errors and 5xx. A paused project, measured in R6 (M6.md #206 AC4): `/api/health` 503, a sign-in "Something went wrong", no internals shown. That signed-in pages then show the 503 page is inferred from the closed-port test |
 | M5-T11 | Health URL leaks data | 1.14.6 | Body is one fixed word | `e2e/health.spec.ts` | Pass (M5 converge US11) |
 
 ## M7. The Porch light front end
