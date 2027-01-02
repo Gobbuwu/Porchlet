@@ -59,6 +59,7 @@ Within the portal, other members of a workspace can see what the workspace holds
 - **If you were invited by email and later delete your account, the invited email address stays in our records unless we remove it.** To have it removed, ask us (section 8).
 - **Invitation and upload counters:** the records that count how many invitations you sent and files you uploaded in the last hour are deleted when you delete your account.
 - **When you delete your account:** your login, profile, memberships, sessions and those counters are deleted. Files you uploaded stay in the workspace marked as from "a former member", and your approvals and comments stay on the file marked the same way, unless we delete them on request. A workspace owner must delete their workspaces first; that deletes everything in them, for everyone.
+- **Sign-in audit log:** [DELETE this line if your Supabase project doesn't write audit logs to the database (Authentication > Audit Logs).] The log of sign-ins and account changes keeps the email address of a deleted account until we remove it.
 - **Backups and provider logs:** [STATE THE BACKUP PERIOD OF YOUR SUPABASE PLAN, HOW LONG YOU KEEP BACKUPS YOU MAKE YOURSELF, AND YOUR HOST'S LOG PERIOD].
 
 ## 6. Cookies and browser storage
