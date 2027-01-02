@@ -33,8 +33,8 @@ The app does not read these. They steer the test suites and the maintenance scri
 | `MAILPIT_URL` | `e2e/support/mail.ts` | Local mail catcher's URL (default: the local stack's) |
 | `FAULT_LOG` | `e2e/support/fail-verify.cjs` | File the E2E fault-injection helper appends to |
 | `M3_BYPASS`, `M3_CHANNEL`, `M3_REPEATS`, `M3_SIZES` | `scripts/measure/hosted-upload.mjs` | Settings of the hosted upload measurement (M3) |
-| `R2_OUT`, `R3_OUT` | `scripts/siegekit/r2-record.spec.ts`, `r3-record.spec.ts` | Output folders of the SiegeKit milestone runs |
-| `SK_REV`, `SK_GO`, `OUT`, `HOSTED_URL`, `HOSTED_KEY` | `scripts/siegekit/r2-run.sh`, `r3-run.sh` | SiegeKit revision, Go version, output folder, and the hosted target for run R3 |
+| `SK_OUT` | `scripts/siegekit/record.spec.ts` | Output folder of the recording for SiegeKit |
+| `SK_REV`, `OUT` | `scripts/siegekit/run.sh` | SiegeKit revision and output folder of the SiegeKit run |
 | `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | `scripts/ops/orphan-objects.mjs` | Project URL and secret key for the orphan-objects script ([docs/operations.md](operations.md)); the script sends the key only to `https:` or loopback |
 | `PGCONNECT_TIMEOUT` | `scripts/ops/pending-migrations.sh` | Connection timeout in seconds (default 10) |
 | `PLAYWRIGHT_IMAGE` | `scripts/ci/in-playwright-image.sh` | Digest-pinned Playwright image CI runs the browsers in |
